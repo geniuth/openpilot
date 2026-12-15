@@ -31,6 +31,7 @@ from openpilot.kovapilot.config.longitudinal_personality import (CruiseGapLevels
                                                               normalize_longitudinal_personality)
 from openpilot.kovapilot.config.parked_setting import stopped_in_park
 from openpilot.kovapilot.engagement.settings_not_applied import boot_settings_not_applied  # KOVA kova_kovaweb_1216_fix3b (D9 A)
+from openpilot.kovapilot.myid4 import PROCESS_NAMES as MYID4_PROCESSES  # MyID4 phone app processes
 from openpilot.kovapilot.engagement.park_cancel_hold import (DASHCAM_MODE_PARAM, ParkCancelHold, ParkCancelHoldInputs,
                                                              dashcam_mode_after_hold)
 from openpilot.selfdrive.controls.lib.latcontrol_angle import angle_held_at_limit, get_angle_hold_limit, steer_saturated_alert
@@ -256,7 +257,8 @@ class SelfdriveDAddon:
     """The processes that should run and do not, from the current managerState (looked at once per message)."""
     msg = self.sm['managerState']
     if msg is not self._manager_state_msg:
-      self._not_running_names = {p.name for p in msg.processes if not p.running and p.shouldBeRunning}
+      self._not_running_names = {p.name for p in msg.processes if not p.running and p.shouldBeRunning
+                                 and p.name not in MYID4_PROCESSES}  # phone monitoring only, never a driving fault
       self._manager_state_msg = msg
     return self._not_running_names
 

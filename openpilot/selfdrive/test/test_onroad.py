@@ -60,6 +60,9 @@ PROCS = {
   "openpilot.kovapilot.navigation.navcamd": 3.0,
   "openpilot.kovapilot.hud.bev_udp": 13.0,  # KOVA VW MEB: ID.4 BEV app / Navdy feed, VW only; 10% in recorded drives
   "openpilot.kovapilot.hud.bev_video": 5.0,  # KOVA VW MEB: road camera video to the BEV app, VW only; 3-4% offroad at low clocks, idle without a phone
+  "openpilot.kovapilot.myid4.local_cloud": 2.0,  # MyID4 phone app link, only with /data/wayon_cloud/config.json
+  "openpilot.kovapilot.myid4.live_stream": 1.0,
+  "openpilot.kovapilot.myid4.telemetry": 8.0,  # 6.8 measured replaying a drive on a comma 4
   "openpilot.selfdrive.modeld.modeld": 22.0,
   "openpilot.selfdrive.modeld.dmonitoringmodeld": 18.0,
   "openpilot.system.hardware.hardwared": 4.0,
