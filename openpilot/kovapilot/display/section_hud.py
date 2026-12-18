@@ -272,7 +272,10 @@ class SectionHud:
         return self._draw(rect.x + 9, top, 28, rect.width - 18, pieces, False, paint)
       # KOVA kova_sectionbig_1217 (janpoo 12/17 12:26:06): under the limit display's place first (not when it went under the set speed).
       # KOVA: 제한 표시 자리 밑 두 줄 먼저(제한 표시가 설정 속도 밑으로 갔으면 안 함), 안 맞으면 예전 자리.
-      below = None if under else (x, y + 112 + BELOW_GAP, rect, pieces)
+      # kova_sectionmerge_1217: nor while route guidance is on (the clock page draws it 8 px under our box, its ink then over the two lines;
+      # the comma's NAVIGATION_OFF keeps it off). KOVA: 길 안내가 켜진 동안은 예전 자리(콤마는 NAVIGATION_OFF 라 안 생김).
+      route = ui_state.navigation_enabled and ui_state.nav_destination_set
+      below = None if under or route else (x, y + 112 + BELOW_GAP, rect, pieces)
 
       def place(paint: bool = True) -> rl.Rectangle:  # kova_sectionleft_1217: what the limit display draws, whether 'MAX' can show
         box = self._below(*below, paint, limit.shown(ui_state), 0 < set_kph < 255) if below is not None else None

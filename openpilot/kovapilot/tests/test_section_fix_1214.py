@@ -15,6 +15,8 @@ c. The section pieces are stacked one per line right of the limit display's plac
    limit display rule), route guidance goes below it, nothing under an alert; outside a zone the clock page is as before. Drawn
    headless with the real widgets, as test_limit_display_clock_1211. kova_sectionfix_1214_p2 (janpoo 12/14 05:27:32 'f.'): the clock
    page draws the block only with the set speed number or the limit display, the comma four's without its box (lines marked so).
+   kova_sectionmerge_1217 (janpoo 12/17 13:54:33 'master-jh에 머지'): the comma four's block is now two lines under the limit display's
+   place from its left line (kova_sectionbig_1217, kova_sectionleft_1217) — the c tests keep their names and meaning, their place now that.
 KOVA: a 앱 구간(블록 2·3) 상한을 남은 50 km 안부터(그 밖 항목은 5 km·바이트 그대로, 플래너 쪽 그대로) · b 이미 목표 평균보다 천천히 왔으면
 위 상한·ok(진짜 못 맞춤은 그대로) · c 구간 표시는 제한 표시 자리 오른쪽에 조각마다 한 줄(운전·시계 화면 같음, 겹칠 때만 시계 숨김·길 안내 그 밑).
 """
@@ -30,7 +32,7 @@ import raylib_nb as rl
 from openpilot.kovapilot.bridges.camera_runtime import camera_cruise_speed
 from openpilot.kovapilot.display import section_hud
 from openpilot.kovapilot.display.screen_mode import SCREEN_MODE_CLOCK, SCREEN_MODE_DRIVING
-from openpilot.kovapilot.display.section_hud import MIN_SIZE, RIGHT_MARGIN, section_pieces
+from openpilot.kovapilot.display.section_hud import BELOW_BOTTOM, BELOW_GAP, BELOW_MIN, BELOW_TOP, RIGHT_MARGIN, section_pieces
 from openpilot.kovapilot.gateway.navigation_status import section_average_fields
 from openpilot.kovapilot.longitudinal import limit_display as ld
 from openpilot.kovapilot.navigation import kova_navi_udp, kova_navi_v2
@@ -377,9 +379,9 @@ def lines(page, view=None):  # noqa: F811
 
 
 def spy_boxes(monkeypatch):
-  """(screen mode, box) of every section block or line drawn"""
+  """(screen mode, box) of every section block or line drawn (the two lines under the limit display too: kova_sectionmerge_1217)"""
   drawn = []
-  for name in ("_stack", "_draw"):
+  for name in ("_stack", "_draw", "_below"):
     real = getattr(section_hud.SectionHud, name)
 
     def draw(self, *args, real=real):
@@ -451,16 +453,21 @@ def test_c_the_block_sits_right_of_the_limit_displays_place_on_both_pages(page, 
   assert boxes[(0, ld.NONE)] == boxes[(30, ld.CAMERA)]  # the same place with or without the limit display (e. A)
   rect, box = page.view._content_rect, boxes[(0, ld.NONE)]
   x, y = limit_place(rect, page.feed.set_kph)
-  assert (box[0], box[1]) == pytest.approx((x + 136 + 8, y), abs=1e-3) and box[0] + box[2] <= rect.x + rect.width - RIGHT_MARGIN and box[3] <= 112
+  # kova_sectionmerge_1217 (the name kept): under the limit display's place from its left line ('CAMERA' there), the box less its first
+  # letters' bearing (under 2 px), over the torque bar — right of it (x + 136 + 8, y) within 112 px before
+  line = section_hud.limit_left(x, None)
+  assert box[1] == pytest.approx(y + 112 + BELOW_GAP, abs=1e-3) and line - 2 < box[0] <= line and box[0] + box[2] <= rect.x + rect.width - RIGHT_MARGIN + 1e-3
+  assert box[1] + box[3] <= rect.y + rect.height - BELOW_BOTTOM + 1e-3
   top = page.view._hud_renderer.render_clock_top(page.view._content_rect)
   assert (top[-1].x, top[-1].y, top[-1].width, top[-1].height) == box  # its box goes back with the others
   driving.close()
 
 
+TWO = ["AVG 101", " • 0.9 km", "TARGET 105"]  # kova_sectionmerge_1217: two lines — the average and the distance, then the target
+
+
 @headless
-@pytest.mark.parametrize("set_kph, stacked", [(80.0, ["AVG 101", "0.9 km", "TARGET 105"]), (105.0, ["AVG 101", "0.9 km", "TARGET", "105"]),
-                                              (100.0, ["AVG 101", "0.9 km", "TARGET", "105"]), (115.0, ["AVG 101", "0.9 km", "TARGET", "105"]),
-                                              (0.0, ["AVG 101", "0.9 km", "TARGET 105"])], ids=["80", "105", "100", "115", "off"])
+@pytest.mark.parametrize("set_kph, stacked", [(80.0, TWO), (105.0, TWO), (100.0, TWO), (115.0, TWO), (0.0, TWO)], ids=["80", "105", "100", "115", "off"])
 def test_c_one_piece_per_line_within_its_place(app, page, monkeypatch, set_kph, stacked):  # noqa: F811
   page.feed.set_kph = set_kph
   lines(page).record = OK
@@ -469,14 +476,21 @@ def test_c_one_piece_per_line_within_its_place(app, page, monkeypatch, set_kph, 
   hud, rect = page.view._hud_renderer, page.view._content_rect
   calls, returned = recorded(app, monkeypatch, lambda: hud._kova_section.draw_mici(rect, ui_state, hud._kova_limit))
   texts = [args for name, args in calls if name == "draw_text_ex"]
-  assert [args[1] for args in texts] == stacked  # one piece per line, the widest broken at its last space when it would not fit
+  # kova_sectionmerge_1217 (the name kept): two lines in one size from BELOW_TOP to BELOW_MIN (one piece per line, 18 to 28 px before)
+  assert [args[1] for args in texts] == stacked
   sizes = {args[3] for args in texts}
-  assert len(sizes) == 1 and MIN_SIZE <= sizes.pop() <= 28
+  assert len(sizes) == 1 and BELOW_MIN <= sizes.pop() <= BELOW_TOP
   assert [args[5][3] for args in texts][-1] == section_hud.DIM_COLOR.a and texts[0][5][3] == section_hud.TEXT_COLOR.a  # the target dim
   x, y = limit_place(rect, set_kph)
   box = returned[0]
-  assert (box.x, box.y) == pytest.approx((x + 136 + 8, y), abs=1e-3) and box.x + box.width <= rect.x + rect.width - RIGHT_MARGIN and box.height <= 112
-  assert all(args[2][0] == texts[0][2][0] and box.y <= args[2][1] < box.y + box.height for args in texts)  # left aligned, inside it
+  line = section_hud.limit_left(x, hud._kova_limit.shown(ui_state))  # under the limit display's place (right of it before)
+  assert box.y == pytest.approx(y + 112 + BELOW_GAP, abs=1e-3) and box.x + box.width <= rect.x + rect.width - RIGHT_MARGIN + 1e-3
+  assert box.y + box.height <= rect.y + rect.height - BELOW_BOTTOM + 1e-3
+  starts = [args for args in texts if not args[1].startswith(" • ")]  # each line's first piece
+  assert len({args[2][1] for args in starts}) == 2 and all(box.y <= args[2][1] < box.y + box.height for args in texts)  # inside it
+  # left aligned on the limit display's left line: each first letter's ink there (with the cruise off its start, kova_sectionleft_1217)
+  inks = [args[2][0] + (section_hud.ink_left(FontWeight.SEMI_BOLD, args[1], args[3]) if 0 < set_kph < 255 else 0) for args in starts]
+  assert inks == pytest.approx([line] * len(starts))
 
 
 @headless
@@ -485,7 +499,9 @@ def test_c_too_narrow_falls_back_to_the_line_of_before(app, page, monkeypatch): 
   lines(page).record = OK
   for _ in range(80):
     page.frame()
-  hud, narrow = page.view._hud_renderer, rl.Rectangle(SIDE_PANEL_WIDTH, 0, 400, H)  # 29 px right of the limit display's place
+  # kova_sectionmerge_1217: 250 px — no room under the limit display's place (it goes under the set speed) nor right of it (400 before:
+  # 29 px right of it, room under it now)
+  hud, narrow = page.view._hud_renderer, rl.Rectangle(SIDE_PANEL_WIDTH, 0, 250, H)
   new, returned = recorded(app, monkeypatch, lambda: hud._kova_section.draw_mici(narrow, ui_state, hud._kova_limit))
   old, _ = recorded(app, monkeypatch, lambda: old_draw(hud._kova_section, narrow.x + 9, narrow.y + 150, 28, narrow.width - 18,
                                                        section_pieces(reader(OK), short=True)))
@@ -551,6 +567,7 @@ def test_c_both_show_when_they_do_not_overlap(page, monkeypatch):  # noqa: F811
 @headless
 def test_c_route_guidance_goes_below_the_block(app, page, monkeypatch):  # noqa: F811
   page.feed.route, page.feed.set_kph = True, 0.0  # kova_sectionfix_1214_p2 (f): the block with the limit display, no set speed number
+  # kova_sectionmerge_1217: with route guidance on the block is right of the limit display's place as before (not the two lines under it)
   navigation = lines(page)
   drawn = spy_boxes(monkeypatch)
   for _ in range(80):
