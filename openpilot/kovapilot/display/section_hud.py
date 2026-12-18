@@ -27,11 +27,22 @@ that fits between 'MAX' (BELOW_LEFT) and the right edge (RIGHT_MARGIN), over the
 when that does not fit (or the limit display went under the set speed), right of its place as before. The comma 3/3X as it was.
 KOVA: 콤마 four 는 제한 표시 자리 바로 밑에 두 줄(평균·남은 거리 / 목표 또는 못 맞춤), 제한 표시 가운데 맞춤, 글씨 34~26 px(전 18~28 px) ·
 안 맞으면 예전 자리(제한 표시 오른쪽) · 콤마 3/3X 그대로.
+kova_sectionleft_1217 (janpoo 12/17 12:53:06 글 1582968859344896223 '제한 속도 표시 좌측 선에 맞춰서 표시됐으면 좋겠는데'): the two
+lines start at the limit display's left line instead of centered under it — each line's first letter's ink at the left edge of the
+limit display's ink (its number and reason as drawn, or 'CAMERA' where it would be drawn when it does not show), the largest size from
+BELOW_TOP to BELOW_MIN that fits from there to RIGHT_MARGIN, at BELOW_MIN moved left only as far as needed (not past BELOW_LEFT
+while the cruise is set and 'MAX' can show), right of its place as before when that does not fit either; their shadow also ends 1 px
+under the limit display's reason ink (its top came over it from 32 px down).
+KOVA: 두 줄을 제한 표시 잉크 왼쪽 끝 선에 맞춤(첫 글자 잉크 기준, 제한 표시가 없으면 그 자리 'CAMERA' 선) · 34 → 26 px 중 맞는 것 ·
+26 px 로도 넘치면 그때만 꼭 필요한 만큼 왼쪽(크루즈 켜진 동안 'MAX' 오른쪽 8 px 안쪽으로는 안 감) · 그래도 안 되면 예전 자리 ·
+그림자는 제한 표시 까닭 글 잉크 밑 1 px 에서도 끝남(글씨가 작아져 그 위로 올라가지 않게).
 """
 import raylib_nb as rl
 
-from openpilot.kovapilot.display.limit_hud import overlaps
-from openpilot.system.ui.lib.application import FontWeight, gui_app
+from openpilot.kovapilot.display.limit_hud import REASONS, ink, overlaps
+from openpilot.kovapilot.longitudinal.limit_display import CAMERA
+from openpilot.system.ui.lib.application import FONT_SCALE, NOTO_FONTS, FontWeight, gui_app
+from openpilot.system.ui.lib.multilang import multilang
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 
 SERVICE = "kovaNavigation"
@@ -51,6 +62,31 @@ BELOW_GAP, BELOW_TOP, BELOW_MIN, BELOW_STEP, BELOW_LEFT, BELOW_BOTTOM = 2, 34, 2
 # KOVA kova_sectionbig_1217: their shadow (SHADOW_RADIUS at most) ends over the torque bar's ink, TORQUE_TOP px over the HUD's bottom.
 # KOVA: 두 줄 그림자는 토크 막대(밑에서 36 px) 위에서 끝남.
 TORQUE_TOP = 36
+# KOVA kova_sectionleft_1217: the left side bearing (the glyph's xMin) of the letters the limit display's texts and our lines start with,
+# per font file in its units over its line box (hhea ascender - descender: raylib draws a size as that box) — Inter (FontWeight), and
+# the Noto font every text falls back to when the language needs one (application.font_fallback, NOTO_FONTS) [measured with fontTools,
+# test_section_left_1217 reads them again]; a letter not here: 0. KOVA: 첫 글자 왼쪽 여백(글꼴 단위 / 줄 상자) — Inter 와 대체 Noto.
+_NOTO_CJK = (1448, {"1": 88, "2": 40, "3": 29, "4": 20, "5": 27, "6": 56, "7": 49, "8": 46, "9": 44, "A": 4, "B": 101, "C": 58, "L": 101,
+                    "S": 48, "T": 31})
+INK_LEFT = {FontWeight.BOLD: (3408, {"1": 143, "2": 146, "3": 146, "4": 135, "5": 173, "6": 134, "7": 107, "8": 136, "9": 141}),
+            FontWeight.SEMI_BOLD: (3408, {"A": 69, "B": 202, "C": 150, "L": 202, "S": 128, "T": 112}),
+            **dict.fromkeys((NOTO_FONTS[code] for code in ("ja", "ko", "zh-CHS", "zh-CHT")), _NOTO_CJK),
+            NOTO_FONTS["th"]: (1511, {"1": 89, "2": 48, "3": 45, "4": 21, "5": 63, "6": 55, "7": 44, "8": 49, "9": 50, "A": 0, "B": 97, "C": 61,
+                                   "L": 97, "S": 51, "T": 10})}
+
+
+def ink_left(weight: FontWeight, text: str, size: float) -> float:
+  """KOVA kova_sectionleft_1217: px from where text is drawn in size (before FONT_SCALE) to its first letter's ink."""
+  name = NOTO_FONTS.get(multilang.language, weight) if multilang.requires_font_fallback() else weight
+  box, bearings = INK_LEFT.get(name, (1, {}))
+  return bearings.get(text[:1], 0) / box * size * FONT_SCALE
+
+
+def limit_left(x: float, shown: tuple[str, int] | None) -> float:
+  """KOVA kova_sectionleft_1217: the left edge of the limit display's ink in its 136 px place from x — limit_hud.LimitHud.draw_mici's
+  number (Bold 64) and reason (SemiBold 30), each centered: those of shown (number, reason), 'CAMERA' alone when it does not show."""
+  texts = [(REASONS[CAMERA], FontWeight.SEMI_BOLD, 30)] if shown is None else [(shown[0], FontWeight.BOLD, 64), (REASONS[shown[1]], FontWeight.SEMI_BOLD, 30)]
+  return min(x + (136 - measure_text_cached(gui_app.font(weight), text, size).x) / 2 + ink_left(weight, text, size) for text, weight, size in texts)
 
 
 def section_pieces(section, short: bool = False) -> list[tuple[str, bool]]:
@@ -158,32 +194,41 @@ class SectionHud:
     return box
 
   def _below(self, limit_x: float, top: float, rect: rl.Rectangle, pieces: list[tuple[str, bool]],
-             paint: bool = True) -> rl.Rectangle | None:
+             paint: bool = True, limit_shown: tuple[str, int] | None = None, cruise_set: bool = True) -> rl.Rectangle | None:
     """KOVA kova_sectionbig_1217: the pieces in two lines under the limit display's place (limit_x, 136 wide) from top — the first two
-    pieces as one line ('AVG 87 • 3.2 km'), the rest one per line without their ' • ' — each line centered under it (moved in to stay
-    within BELOW_LEFT and RIGHT_MARGIN), at the largest size from BELOW_TOP to BELOW_MIN that fits over BELOW_BOTTOM; None (nothing
-    drawn) when none does. The set speed's drop shadow behind them as the limit display has, ending over the torque bar (TORQUE_TOP).
-    paint False: the box only."""
+    pieces as one line ('AVG 87 • 3.2 km'), the rest one per line without their ' • ' — at the largest size from BELOW_TOP to
+    BELOW_MIN that fits over BELOW_BOTTOM; None (nothing drawn) when none does. The set speed's drop shadow behind them as the limit
+    display has, ending over the torque bar (TORQUE_TOP). paint False: the box only.
+    kova_sectionleft_1217: each line's first letter's ink at the limit display's left line (limit_left of limit_shown: what
+    LimitHud.shown gives), within RIGHT_MARGIN; at BELOW_MIN moved left only as far as needed, not past BELOW_LEFT ('MAX') while the
+    cruise is set (cruise_set — the set speed number and 'MAX' are not drawn otherwise: not past the line then)."""
     font = gui_app.font(FontWeight.SEMI_BOLD)
     rows = [pieces[:2]] + [[(text.removeprefix(" • "), dim)] for text, dim in pieces[2:]]
+    line = limit_left(limit_x, limit_shown)
     low, high = rect.x + BELOW_LEFT, rect.x + rect.width - RIGHT_MARGIN
+    low = low if cruise_set else min(low, line)
     for size in range(BELOW_TOP, BELOW_MIN - 1, -1):
       widths = [[measure_text_cached(font, text, size).x for text, _ in row] for row in rows]
-      width, step = max(sum(row) for row in widths), round(size * BELOW_STEP)
+      lefts = [max(line - ink_left(FontWeight.SEMI_BOLD, row[0][0], size), low) for row in rows]  # their first letters' ink on the line
+      step = round(size * BELOW_STEP)
       height = step * (len(rows) - 1) + measure_text_cached(font, rows[0][0][0], size).y
-      if width <= high - low and top + height <= rect.y + rect.height - BELOW_BOTTOM:
+      over = max(left + sum(row_widths) for left, row_widths in zip(lefts, widths, strict=True)) - high
+      if top + height <= rect.y + rect.height - BELOW_BOTTOM and (over <= 0 or (size == BELOW_MIN and min(lefts) - over >= low)):
+        lefts = [left - max(over, 0) for left in lefts]  # at BELOW_MIN as far left as needed only
         break
     else:
       return None
-    center = min(max(limit_x + 136 / 2, low + width / 2), high - width / 2)
-    box = rl.Rectangle(center - width / 2, top, width, height)
+    right = max(left + sum(row_widths) for left, row_widths in zip(lefts, widths, strict=True))
+    box = rl.Rectangle(min(lefts), top, right - min(lefts), height)
     if not paint:
       return box
     middle = box.y + box.height / 2
-    radius = min(SHADOW_RADIUS, rect.y + rect.height - TORQUE_TOP - middle)
+    # KOVA kova_sectionleft_1217: from 32 px down its top would come over the limit display's reason ('CAMERA', within 1 px): it also
+    # ends 1 px under that reason's ink (33 and 34 px as before). KOVA: 글씨가 작아지면 그림자 위 끝이 제한 표시 까닭 글 위로 오니 그 잉크 밑 1 px 에서도 끝남.
+    reason = ink(limit_x, top - BELOW_GAP - 112 + 72, 136, 30)  # limit_hud.LimitHud.draw_mici: its reason 72 px down, in 30
+    radius = min(SHADOW_RADIUS, rect.y + rect.height - TORQUE_TOP - middle, middle - (reason.y + reason.height) - 1)
     rl.draw_circle_gradient(rl.Vector2(box.x + box.width / 2, middle), radius, SHADOW_COLOR, rl.BLANK)
-    for index, (row, row_widths) in enumerate(zip(rows, widths, strict=True)):
-      left = center - sum(row_widths) / 2
+    for index, (row, row_widths, left) in enumerate(zip(rows, widths, lefts, strict=True)):
       for (text, dim), text_width in zip(row, row_widths, strict=True):
         rl.draw_text_ex(font, text, rl.Vector2(left, top + index * step), size, 0, DIM_COLOR if dim else TEXT_COLOR)
         left += text_width
@@ -210,7 +255,7 @@ class SectionHud:
     route guidance below it. No box: the set speed's drop shadow behind, the line under the set speed its text only; not shown: read,
     not drawn — the clock page without the set speed number or the limit display (kova_sectionfix_1214_p2). kova_up10_1215 6부: nothing
     drawn (the same box returned) while the personality popup (popup_ink) is over it. kova_sectionbig_1217: first in two larger lines
-    under the limit display's place (_below), right of it as above only when that does not fit."""
+    under the limit display's place (_below, from its left line: kova_sectionleft_1217), right of it as above only when that does not fit."""
     if (pieces := section_pieces(self.section(ui_state), short=True)) and shown:
       set_kph = ui_state.sm['carState'].vCruiseCluster
       set_text = str(round(set_kph * (1.0 if ui_state.is_metric else 0.621371))) if 0 < set_kph < 255 else "–"
@@ -229,8 +274,8 @@ class SectionHud:
       # KOVA: 제한 표시 자리 밑 두 줄 먼저(제한 표시가 설정 속도 밑으로 갔으면 안 함), 안 맞으면 예전 자리.
       below = None if under else (x, y + 112 + BELOW_GAP, rect, pieces)
 
-      def place(paint: bool = True) -> rl.Rectangle:
-        box = self._below(*below, paint) if below is not None else None
+      def place(paint: bool = True) -> rl.Rectangle:  # kova_sectionleft_1217: what the limit display draws, whether 'MAX' can show
+        box = self._below(*below, paint, limit.shown(ui_state), 0 < set_kph < 255) if below is not None else None
         box = self._stack(*stack, paint) if box is None else box
         return line(paint) if box is None else box
       # KOVA kova_up10_1215 6부 (janpoo 12/16 16:40:36 '1. B'): while the popup is drawn, its place first, drawn unless the popup is over it.

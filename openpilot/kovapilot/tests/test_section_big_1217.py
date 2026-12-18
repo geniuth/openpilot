@@ -2,11 +2,12 @@
 구간 단속인 경우 평균속도와 거리 남은 시간을 작게 보여주는데 글씨 크기가 너무 작아. 제한속도 표시 아래에 글자 크기를 키워서 넣으면 좋겠어').
 
 The comma four (mici) draws the section pieces in two lines under the limit display's place — 'AVG 101 • 0.9 km', then the target
-(dim) or "CAN'T MEET" — each line centered under it, larger than before (BELOW_MIN 26 px at least, 18 to 28 px before), the same
+(dim) or "CAN'T MEET" — each line centered under it (kova_sectionleft_1217, janpoo 12/17 12:53:06: from its left ink line instead),
+larger than before (BELOW_MIN 26 px at least, 18 to 28 px before), the same
 place with or without the limit display and on the driving and the clock page, clear of 'MAX', the torque bar and the recording dot
 (their pixels as without the section, the shadow included); nothing under an alert or outside a zone; right of the limit display's
 place as before only when two lines do not fit. The comma 3/3X is as it was. Drawn headless with the real widgets, as
-test_section_fix_1214. KOVA: 콤마 four 구간 표시 = 제한 표시 밑 두 줄(가운데 맞춤, 26 px 넘게), 'MAX'·토크 막대·빨간 점과 안 겹침.
+test_section_fix_1214. KOVA: 콤마 four 구간 표시 = 제한 표시 밑 두 줄(제한 표시 왼쪽 선 맞춤, 26 px 이상), 'MAX'·토크 막대·빨간 점과 안 겹침.
 """
 import os
 
@@ -58,7 +59,7 @@ def settle(page, record, set_kph=110.0, limit=(30, ld.CAMERA)):  # noqa: F811
 @headless
 @pytest.mark.parametrize("set_kph", SETS, ids=[str(int(s)) for s in SETS])
 @pytest.mark.parametrize("scene", sorted(SCENES))
-def test_two_larger_lines_centered_under_the_limit_displays_place(app, page, monkeypatch, scene, set_kph):  # noqa: F811
+def test_two_larger_lines_left_aligned_under_the_limit_displays_place(app, page, monkeypatch, scene, set_kph):  # noqa: F811
   settle(page, SCENES[scene], set_kph)
   hud, rect = page.view._hud_renderer, page.view._content_rect
   calls, returned = recorded(app, monkeypatch, lambda: hud._kova_section.draw_mici(rect, ui_state, hud._kova_limit))
@@ -68,23 +69,33 @@ def test_two_larger_lines_centered_under_the_limit_displays_place(app, page, mon
   sizes = {args[3] for args in texts}
   assert len(sizes) == 1
   size = sizes.pop()
-  assert size >= BELOW_MIN and size > 28  # larger than the largest of before (28 px)
+  assert size >= BELOW_MIN  # 26 px at least (kova_sectionleft_1217: from the limit display's left line, not always over the 28 px of before)
   tops = sorted({args[2][1] for args in texts})
   assert len(tops) == len(rows) and tops[0] == pytest.approx(limit_place(rect, set_kph)[1] + 112 + BELOW_GAP)
   x, _ = limit_place(rect, set_kph)
   box = returned[0]
-  assert box.y == tops[0] and box.x >= rect.x + BELOW_LEFT - 1e-3 and box.x + box.width <= rect.x + rect.width - RIGHT_MARGIN + 1e-3
+  assert box.y == tops[0] and box.x + box.width <= rect.x + rect.width - RIGHT_MARGIN + 1e-3
   assert box.y + box.height <= rect.y + rect.height - BELOW_BOTTOM + 1e-3
   font = gui_app.font(FontWeight.SEMI_BOLD)
-  for row in rows:  # each line centered under the limit display's place (moved in only to stay on screen)
+  line = section_hud.limit_left(x, hud._kova_limit.shown(ui_state))  # kova_sectionleft_1217: the limit display's left ink line
+  # kova_sectionleft_1217: clear of 'MAX' (BELOW_LEFT) while the cruise is set; with it off ('MAX' not drawn) on that line within 1 px
+  assert box.x >= rect.x + BELOW_LEFT - 1e-3 if 0 < set_kph < 255 else abs(box.x - line) <= 1
+  for row in rows:  # each line's first letter's ink on that line (at BELOW_MIN moved left only as far as the right margin needs)
     row_texts = [args for args in texts if args[1] in row]
+    ink = row_texts[0][2][0] + section_hud.ink_left(FontWeight.SEMI_BOLD, row_texts[0][1], size)
     width = sum(measure_text_cached(font, args[1], size).x for args in row_texts)
-    center = row_texts[0][2][0] + width / 2
-    assert center == pytest.approx(min(max(x + 68, rect.x + BELOW_LEFT + box.width / 2), rect.x + rect.width - RIGHT_MARGIN - box.width / 2))
+    if 0 < set_kph < 255:
+      assert ink == pytest.approx(line) or (size == BELOW_MIN and ink < line and box.x + box.width == pytest.approx(rect.x + rect.width - RIGHT_MARGIN))
+    else:  # kova_sectionleft_1217, the cruise off: from that line within 1 px (not past it, its first letter's ink right of it by its bearing)
+      assert abs(row_texts[0][2][0] - line) <= 1
+    assert row_texts[0][2][0] + width <= box.x + box.width + 1e-3
   dims = [args[5][3] == section_hud.DIM_COLOR.a for args in texts]
   assert dims == [dim for _, dim in section_pieces(reader(SCENES[scene]), short=True)]  # the target dim as before
-  if set_kph in (100.0, 110.0, 120.0) and scene != "unknown":
-    assert size == 34  # the usual three-digit set speeds: 34 px (19 to 22 px before)
+  if set_kph in (100.0, 110.0, 120.0) and scene != "unknown":  # the usual three-digit set speeds (34 px centered, 19 to 22 px before)
+    # kova_sectionleft_1217: the largest that fits — BELOW_TOP, or one size up from that line goes past the right margin
+    up = size + 1
+    rights = [line - section_hud.ink_left(FontWeight.SEMI_BOLD, row[0], up) + sum(measure_text_cached(font, text, up).x for text in row) for row in rows]
+    assert size == section_hud.BELOW_TOP or max(rights) > rect.x + rect.width - RIGHT_MARGIN
 
 
 @headless
