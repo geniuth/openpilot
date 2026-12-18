@@ -314,7 +314,7 @@ class AlwaysLateralRuntime:
                                                      blinker=cs.leftBlinker or cs.rightBlinker),
     ))
 
-  def update(self, CS, sm, events, enabled: bool, *, initialized=False, auto_cruise_off=False, now_ns=0) -> None:
+  def update(self, CS, sm, events, enabled: bool, initialized=False, auto_cruise_off=False, now_ns=0) -> None:
     """Call once per selfdrived step after the state machine; adds the alert events."""
     self.refused_press = False  # KOVA kova_kovaweb_1216_fix3b
     if not self.available:

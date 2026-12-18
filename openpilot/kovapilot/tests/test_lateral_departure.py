@@ -29,9 +29,9 @@ class Departure(Drive):
     self.cs.gasPressed = gas
     self.cs.brakePressed = brake
     self.cs.buttonEvents = [{"type": "cancel", "pressed": True}] if cancel else []
-    self.sm.valid = self.sm.alive = {name: True for name in ("pandaStates", "longitudinalPlan", "carControl", "modelV2", "deviceState")}
+    self.sm.valid = self.sm.alive = dict.fromkeys(("pandaStates", "longitudinalPlan", "carControl", "modelV2", "deviceState"), True)
     self.sm["deviceState"] = SimpleNamespace(started=True)
-    self.sm.logMonoTime = {name: ns for name in self.sm.valid}
+    self.sm.logMonoTime = dict.fromkeys(self.sm.valid, ns)
     self.sm["pandaStates"][0].safetyParam = self.rt.cp.safetyConfigs[-1].safetyParam
     self.sm["pandaStates"][0].alternativeExperience = self.rt.cp.alternativeExperience
     self.rt.update(self.cs, self.sm, Events(), self.enabled, initialized=True, auto_cruise_off=auto_off, now_ns=ns)
