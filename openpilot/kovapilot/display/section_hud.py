@@ -19,6 +19,14 @@ kova_sectionfix_1214_p2 (janpoo 12/14 05:27:32 'f. 그냥 목표속도 제한 �
 the comma four without the black box, the set speed's drop shadow behind the stacked pieces as the limit display has, the line under
 the set speed its text only; the comma 3/3X keeps its box as its set speed and limit boxes. KOVA: 시계 화면은 설정 속도 숫자·제한 표시가
 그려지는 장에만(ⓕ) · 콤마 four 는 까만 상자 없이 제한 표시처럼 설정 속도 그림자(물러선 한 줄은 글만) · 콤마 3/3X 는 상자 그대로.
+kova_sectionbig_1217 (janpoo 12/17 12:26:06 글 1582962064681607242 'c4 화면에 제한속도 우측에 구간 단속인 경우 평균속도와 거리 남은 시간을
+작게 보여주는데 글씨 크기가 너무 작아. 제한속도 표시 아래에 글자 크기를 키워서 넣으면 좋겠어'): the comma four puts the pieces under the
+limit display's place (BELOW_GAP under its 112 px, whether it shows or not) in two lines centered under it — the average and the
+distance ('AVG 87 • 3.2 km'), then the target or "CAN'T MEET" (dim as before) — at the largest size from BELOW_TOP down to BELOW_MIN
+that fits between 'MAX' (BELOW_LEFT) and the right edge (RIGHT_MARGIN), over the torque bar and the recording dot (BELOW_BOTTOM);
+when that does not fit (or the limit display went under the set speed), right of its place as before. The comma 3/3X as it was.
+KOVA: 콤마 four 는 제한 표시 자리 바로 밑에 두 줄(평균·남은 거리 / 목표 또는 못 맞춤), 제한 표시 가운데 맞춤, 글씨 34~26 px(전 18~28 px) ·
+안 맞으면 예전 자리(제한 표시 오른쪽) · 콤마 3/3X 그대로.
 """
 import raylib_nb as rl
 
@@ -34,6 +42,15 @@ MIN_SIZE, RIGHT_MARGIN = 18, 8
 # KOVA kova_sectionfix_1214_p2: the comma four's drop shadow, the set speed's (mici hud_renderer._draw_set_speed, limit_hud.LimitHud.draw_mici).
 # KOVA: 콤마 four 그림자 = 설정 속도·제한 표시와 같은 162 px 동그라미(검정 반투명 → 투명).
 SHADOW_RADIUS, SHADOW_COLOR = 162 // 2, rl.Color(0, 0, 0, int(255 / 2))
+# KOVA kova_sectionbig_1217: the comma four's two lines under the limit display's place — BELOW_GAP px under its 112 px, sizes BELOW_TOP
+# down to BELOW_MIN, the lines BELOW_STEP x size apart, left of them no further than BELOW_LEFT from the HUD's left (8 px right of
+# 'MAX': mici hud_renderer._draw_set_speed at x 25, its ink to x 103 [measured]), their bottom BELOW_BOTTOM px over the HUD's bottom
+# (the torque bar's ink from y 204 and the recording dot's from y 198 of 240 [measured]).
+# KOVA: 콤마 four 제한 표시 밑 두 줄 — 112 px 밑 2 px, 글씨 34 → 26 px, 줄 간격 1.04 배, 왼쪽은 'MAX' 오른쪽 8 px 까지, 밑은 토크 막대·빨간 점 위 44 px.
+BELOW_GAP, BELOW_TOP, BELOW_MIN, BELOW_STEP, BELOW_LEFT, BELOW_BOTTOM = 2, 34, 26, 1.04, 111, 44
+# KOVA kova_sectionbig_1217: their shadow (SHADOW_RADIUS at most) ends over the torque bar's ink, TORQUE_TOP px over the HUD's bottom.
+# KOVA: 두 줄 그림자는 토크 막대(밑에서 36 px) 위에서 끝남.
+TORQUE_TOP = 36
 
 
 def section_pieces(section, short: bool = False) -> list[tuple[str, bool]]:
@@ -140,6 +157,38 @@ class SectionHud:
       rl.draw_text_ex(font, text, rl.Vector2(x + pad, y + pad / 2 + index * line_height), size, 0, DIM_COLOR if dim else TEXT_COLOR)
     return box
 
+  def _below(self, limit_x: float, top: float, rect: rl.Rectangle, pieces: list[tuple[str, bool]],
+             paint: bool = True) -> rl.Rectangle | None:
+    """KOVA kova_sectionbig_1217: the pieces in two lines under the limit display's place (limit_x, 136 wide) from top — the first two
+    pieces as one line ('AVG 87 • 3.2 km'), the rest one per line without their ' • ' — each line centered under it (moved in to stay
+    within BELOW_LEFT and RIGHT_MARGIN), at the largest size from BELOW_TOP to BELOW_MIN that fits over BELOW_BOTTOM; None (nothing
+    drawn) when none does. The set speed's drop shadow behind them as the limit display has, ending over the torque bar (TORQUE_TOP).
+    paint False: the box only."""
+    font = gui_app.font(FontWeight.SEMI_BOLD)
+    rows = [pieces[:2]] + [[(text.removeprefix(" • "), dim)] for text, dim in pieces[2:]]
+    low, high = rect.x + BELOW_LEFT, rect.x + rect.width - RIGHT_MARGIN
+    for size in range(BELOW_TOP, BELOW_MIN - 1, -1):
+      widths = [[measure_text_cached(font, text, size).x for text, _ in row] for row in rows]
+      width, step = max(sum(row) for row in widths), round(size * BELOW_STEP)
+      height = step * (len(rows) - 1) + measure_text_cached(font, rows[0][0][0], size).y
+      if width <= high - low and top + height <= rect.y + rect.height - BELOW_BOTTOM:
+        break
+    else:
+      return None
+    center = min(max(limit_x + 136 / 2, low + width / 2), high - width / 2)
+    box = rl.Rectangle(center - width / 2, top, width, height)
+    if not paint:
+      return box
+    middle = box.y + box.height / 2
+    radius = min(SHADOW_RADIUS, rect.y + rect.height - TORQUE_TOP - middle)
+    rl.draw_circle_gradient(rl.Vector2(box.x + box.width / 2, middle), radius, SHADOW_COLOR, rl.BLANK)
+    for index, (row, row_widths) in enumerate(zip(rows, widths, strict=True)):
+      left = center - sum(row_widths) / 2
+      for (text, dim), text_width in zip(row, row_widths, strict=True):
+        rl.draw_text_ex(font, text, rl.Vector2(left, top + index * step), size, 0, DIM_COLOR if dim else TEXT_COLOR)
+        left += text_width
+    return box
+
   def draw_big(self, rect: rl.Rectangle, ui_state) -> None:
     """comma 3/3X: 24 px right of the limit display's box (limit_hud.LimitHud.draw_big: 220 x 204, 24 px right of the set speed box —
     hud_renderer._draw_set_speed: x 60 for 172 wide, y 45, 204 tall), top aligned, 24 px clear of the current speed in the middle
@@ -160,7 +209,8 @@ class SectionHud:
     set speed. Returns its box, [] outside a zone: the clock page (render_clock_top) hides the clock only while it overlaps it and puts
     route guidance below it. No box: the set speed's drop shadow behind, the line under the set speed its text only; not shown: read,
     not drawn — the clock page without the set speed number or the limit display (kova_sectionfix_1214_p2). kova_up10_1215 6부: nothing
-    drawn (the same box returned) while the personality popup (popup_ink) is over it."""
+    drawn (the same box returned) while the personality popup (popup_ink) is over it. kova_sectionbig_1217: first in two larger lines
+    under the limit display's place (_below), right of it as above only when that does not fit."""
     if (pieces := section_pieces(self.section(ui_state), short=True)) and shown:
       set_kph = ui_state.sm['carState'].vCruiseCluster
       set_text = str(round(set_kph * (1.0 if ui_state.is_metric else 0.621371))) if 0 < set_kph < 255 else "–"
@@ -175,16 +225,20 @@ class SectionHud:
       def line(paint: bool = True) -> rl.Rectangle:  # the line under the set speed when the stack does not fit (as before)
         top = rect.y + (156 + 112 if under and limit.shown(ui_state) is not None else 150)
         return self._draw(rect.x + 9, top, 28, rect.width - 18, pieces, False, paint)
+      # KOVA kova_sectionbig_1217 (janpoo 12/17 12:26:06): under the limit display's place first (not when it went under the set speed).
+      # KOVA: 제한 표시 자리 밑 두 줄 먼저(제한 표시가 설정 속도 밑으로 갔으면 안 함), 안 맞으면 예전 자리.
+      below = None if under else (x, y + 112 + BELOW_GAP, rect, pieces)
+
+      def place(paint: bool = True) -> rl.Rectangle:
+        box = self._below(*below, paint) if below is not None else None
+        box = self._stack(*stack, paint) if box is None else box
+        return line(paint) if box is None else box
       # KOVA kova_up10_1215 6부 (janpoo 12/16 16:40:36 '1. B'): while the popup is drawn, its place first, drawn unless the popup is over it.
       # KOVA: 성향 글이 그려지는 동안엔 자리를 먼저 재고, 그 위에 있으면 안 그림.
       popup = self.popup_ink(rect) if self.popup_ink is not None else []
       if popup:
-        box = self._stack(*stack, False)
-        box = line(False) if box is None else box
+        box = place(False)
         if any(overlaps(over, box) for over in popup):
           return [box]
-      box = self._stack(*stack)
-      if box is None:
-        box = line()
-      return [box]
+      return [place()]
     return []
