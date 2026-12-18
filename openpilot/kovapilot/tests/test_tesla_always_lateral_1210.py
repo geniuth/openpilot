@@ -145,13 +145,21 @@ def test_gen2_can_receive_layout_does_not_enable_control_features():
     verified = get_params(CAR.TESLA_MODEL_Y_HW45, fp, alpha_long)
     receive_only = get_params(CAR.TESLA_MODEL_Y_L, fp, alpha_long)
     assert verified.kovaFlags == receive_only.kovaFlags
-    assert not verified.dashcamOnly and receive_only.dashcamOnly
-    assert [str(config.safetyModel) for config in receive_only.safetyConfigs] == ["noOutput"]
+    # KOVA kova_modelyl_1218 (장푸님 12/18 05:39:07 'YL 도 활성해줘'·05:50:10 'B'): pinned the Model Y L dashcam with noOutput -> its control path
+    # (not dashcam, the panda tesla mode); no openpilot longitudinal and the features off below as before, the stock cruise (pcmCruise) is read
+    # now (was None for a dashcam car). KOVA kova_modelyl_1218: 기대값 — Y L 제어 길(대시캠 아님·tesla), 종방향 못 함·기능 지원 안 함 그대로,
+    # KOVA kova_modelyl_1218: 종방향 상태 셋째(순정 크루즈) None → True
+    assert not verified.dashcamOnly and not receive_only.dashcamOnly
+    assert [str(config.safetyModel) for config in receive_only.safetyConfigs] == ["tesla"]
     assert longitudinal_state(False, car_facts(verified)) == (True, alpha_long, True)
-    assert longitudinal_state(False, car_facts(receive_only)) == (False, False, None)
+    # KOVA kova_modelyl_1218_b (장푸님 12/18 07:41:45 글 1583252893199372391 'YL도 Y와 같은 hw45 … Y에서 되는 기능은 모두 동일하게 허용'):
+    # pinned the Model Y L longitudinal state (False, False, True) and always-on lateral, the automatic cruise and the lane change
+    # unsupported -> the HW4.5's (the same longitudinal state, all supported); the test name stays.
+    # KOVA kova_modelyl_1218_b: 기대값 Y L 종방향 못 함·기능 지원 안 함 → HW4.5 와 같음(시험 이름 그대로)
+    assert longitudinal_state(False, car_facts(receive_only)) == (True, alpha_long, True)
     for supports in (always_on_lateral_supported, stock_auto_cruise_available, tesla_auto_lane_change_supported):
       assert supports(verified)
-      assert not supports(receive_only)
+      assert supports(receive_only)
 
 
 def test_flag_follows_the_setting():
