@@ -19,7 +19,7 @@ from aiohttp import web
 from openpilot.kovapilot.config.kova_params import (KovaParamsApplyPolicyError, KovaParamsReadOnlyError, KovaParamsRevisionConflict,
                                                    KovaParamsValidationError, KovaParamsWriteFailed, stored_in_kova_params)
 from openpilot.kovapilot.gateway.auto_update import KEY as AUTO_UPDATE_KEY
-from openpilot.kovapilot.gateway.kovaweb.app import answer, error, read_json
+from openpilot.kovapilot.gateway.kovaweb.app import answer, error, read_json, session_secret
 from openpilot.kovapilot.gateway.native_longitudinal import KEY as NATIVE_KEY, PARAM as NATIVE_PARAM
 
 FIELDS = ("key", "groupId", "bundleId", "order", "type", "control", "title", "description", "options", "optionTitles", "minimum",
@@ -141,6 +141,9 @@ def settings_part(store, *, native=None, auto_update=None):
 
   async def get_settings(request: web.Request) -> web.Response:
     result = await run(settings.document)
+    if not isinstance(result, web.Response) and session_secret(request) is None:
+      for item in result["settings"]:
+        item["access"] = "readOnly"
     return result if isinstance(result, web.Response) else answer(result)
 
   async def save(request: web.Request) -> web.Response:

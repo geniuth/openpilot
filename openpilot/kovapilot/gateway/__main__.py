@@ -98,7 +98,8 @@ def main() -> None:
 
   def vehicle_info() -> dict:
     model_v2 = telemetry.model_v2()
-    return build_vehicle_info(device_state_params, model_v2, offroad=is_offroad(), now_ns=time.monotonic_ns())
+    return {**build_vehicle_info(device_state_params, model_v2, offroad=is_offroad(), now_ns=time.monotonic_ns()),
+            "device": vpn_device_info()}
 
   # the running model's name in every telemetry frame (and /v1/vpn/device), kova_modelname_1202
   telemetry.driving_model = DrivingModelName(device_state_params, telemetry.last_model_v2, is_offroad)

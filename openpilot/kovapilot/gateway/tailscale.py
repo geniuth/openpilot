@@ -229,7 +229,8 @@ class Tailscale:
     return self.access.can_read(request.headers.getall("Authorization", []))
 
   async def manage(self, request: web.Request) -> web.Response:
-    allowed = self._has_owner_token(request) if request.method == "POST" else self._can_read(request)
+    from openpilot.kovapilot.gateway.lan import VERIFIED_NETWORK
+    allowed = self._has_owner_token(request) if request.method == "POST" else (request.get(VERIFIED_NETWORK, False) or self._can_read(request))
     if not request.secure or request.app.get(LAN_ACCESS_KEY) is not self.access or not allowed:
       raise web.HTTPForbidden()
     if request.method == "POST":
@@ -237,7 +238,8 @@ class Tailscale:
         if not self.offroad():
           raise web.HTTPConflict(text="VPN registration requires Park or offroad mode.")
         await self._apply(request.match_info["action"])
-    return web.json_response(self.current, headers={"Cache-Control": "no-store"})
+    body = self.current if self._has_owner_token(request) else {k: self.current[k] for k in ("state", "host", "port") if k in self.current}
+    return web.json_response(body, headers={"Cache-Control": "no-store"})
 
   async def _apply(self, action: str) -> None:
     """connect, stop or disconnect (self.lock held)."""

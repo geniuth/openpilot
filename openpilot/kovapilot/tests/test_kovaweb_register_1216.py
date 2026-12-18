@@ -223,7 +223,7 @@ def test_no_kovaweb_login_in_what_a_person_reads():
   texts = _visible_html() + _js_strings()
   logins = {t for t in texts if "로그인" in t or "로그아웃" in t}
   assert logins == TAILSCALE_LOGIN, logins
-  assert "소유자 등록(콤마 화면 코드)" in texts and "이 브라우저 등록 해제" in texts
+  assert "설정 변경을 위한 소유자 등록(콤마 화면 코드)" in texts and "이 브라우저 등록 해제" in texts
   # the comma's answers the page may show: no 'log in' (the code names - login_required and the like - stay)
   for name in ("app.py", "pairing.py", "network.py", "settings.py", "git.py", "device.py", "models.py", "app_link.py"):
     tree = ast.parse((STATIC_DIR.parent / name).read_text(encoding="utf-8"))
@@ -312,7 +312,7 @@ SERVER = r"""(() => {
       if (state.registered) return [200, { loggedIn: true, mode: body.mode }];
       return [403, { error: { code: "owner_pairing_code_invalid", message: "x", remainingAttempts: 4 } }];
     }
-    if (path === "/api/settings") return state.registered ? [200, settings] : [401, { error: { code: "login_required", message: "x" } }];
+    if (path === "/api/settings") return [200, {...settings, settings: settings.settings.map(s => ({...s, access: state.registered ? s.access : "readOnly"}))}];
     if (path === "/api/logout") { state.registered = false; return [200, { loggedIn: false }]; }
     return [404, { error: { code: "not_found", message: "x" } }];
   };
@@ -345,7 +345,7 @@ def test_the_page_goes_straight_to_the_settings_after_the_code(tmp_path):
     said: document.getElementById("kw-message").textContent, code: document.getElementById("kw-code").value,
     rows: document.getElementById("kw-settings-list").children.length };
   """)
-  assert out["first"] == {"login": True, "nav": False, "settings": False, "vpnFirst": False, "calls": ["GET /api/session"]}
+  assert out["first"] == {"login": True, "nav": True, "settings": True, "vpnFirst": False, "calls": ["GET /api/session", "GET /api/settings"]}
   assert out["entry"] is True
   after = out["after"]
   assert after["calls"] == ["POST /api/pair/confirm", "GET /api/session", "GET /api/settings"]  # no reload, no other step
@@ -366,7 +366,7 @@ def test_a_registered_browser_opens_on_the_settings_and_unregistering_asks_first
   """, registered=True)
   assert out["open"] == {"login": False, "settings": True, "calls": ["GET /api/session", "GET /api/settings"], "rows": 1, "said": ""}
   off = out["off"]
-  assert off["calls"] == ["POST /api/logout", "GET /api/session"] and (off["login"], off["nav"]) == (True, False)
+  assert off["calls"] == ["POST /api/logout", "GET /api/session", "GET /api/settings"] and (off["login"], off["nav"]) == (True, True)
   assert len(off["asked"]) == 1 and "등록을 해제" in off["asked"][0] and "콤마 화면 코드" in off["asked"][0]
   assert off["said"] == "이 브라우저 등록을 해제했습니다."
 

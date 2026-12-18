@@ -31,7 +31,7 @@ from openpilot.kovapilot.gateway.camera import camera_offer
 from openpilot.kovapilot.gateway.device_restart import DeviceRestart, RestartBlocked
 from openpilot.kovapilot.gateway.git_maintenance import GitApplyBlocked, GitFetchError, GitMutationDisabled, GitPlanChanged, GitRepository
 from openpilot.kovapilot.gateway.lab_access import LabAccess, LabAccessBlocked, LabAccessUnavailable
-from openpilot.kovapilot.gateway.lan import LAN_ACCESS_KEY, LAN_SOCKETS_KEY, LOOPBACK_GUARD_KEY, TAILNET_KEY, VIA_TAILNET
+from openpilot.kovapilot.gateway.lan import LAN_ACCESS_KEY, LAN_SOCKETS_KEY, LOOPBACK_GUARD_KEY, TAILNET_KEY, VERIFIED_NETWORK, VIA_TAILNET
 from openpilot.kovapilot.gateway.native_longitudinal import KEY as NATIVE_LONGITUDINAL_KEY, NativeLongitudinal
 from openpilot.kovapilot.gateway.owner_pairing import OwnerPairing, PairingBlocked, PairingBusy, PairingCodeInvalid, PairingExpired
 from openpilot.kovapilot.gateway.pairing_stop import PairingStop
@@ -57,6 +57,13 @@ LINK_READS = frozenset({
   # (gateway/app_link.py) - it changes nothing of the device; the token it gives reads only (LanAccess.can_read). Wi-Fi only.
   ("POST", "/v1/app-link/confirm"),
 })
+# Verified network membership grants audited ordinary reads, never an owner identity.
+NETWORK_READS = frozenset({
+  ("GET", "/v1/health"), ("GET", "/v1/vehicle-info"), ("GET", "/v1/telemetry"), ("POST", "/v1/stream"),
+  ("GET", "/v1/kova-params"), ("GET", "/v1/git/status"), ("GET", "/v1/git/log"), ("GET", "/v1/git/branches"),
+  ("GET", "/v1/models"), ("GET", "/v1/models/jobs/{job_id}"), ("GET", "/v1/vpn"),
+})
+TAILNET_AUTHORITY = web.RequestKey("verified_tailnet_authority", tuple)
 LINK_WRITES = frozenset({
   ("POST", "/v1/kova-params/update"), ("POST", "/v1/git/plan"), ("POST", "/v1/git/switch"),
   ("POST", "/v1/git/reset"), ("POST", "/v1/git/apply"), ("POST", "/v1/device/restart"), ("POST", "/v1/owner/pair"),
@@ -233,7 +240,7 @@ async def health(request: web.Request) -> web.Response:
     "status": "ok",
     "schemaVersion": API_SCHEMA_VERSION,
     "bindScope": "tailnet" if tailnet else "wifi" if request.secure else "loopback",
-    "authentication": ("bearer" if tailnet else request.app[LAN_ACCESS_KEY].authentication) if request.secure
+    "authentication": "localNetwork" if request.secure
                       else "localProcessOnly",
   }
   if request.secure:
@@ -245,8 +252,7 @@ async def health(request: web.Request) -> web.Response:
     # for a kovaweb code on its Wi-Fi
     reader = getattr(access, "is_reader", None)
     body["reader"] = bool(reader is not None and reader(request.headers.getall("Authorization", [])))
-    app_link = request.app.get(APP_LINK_KEY)
-    body["appLink"] = bool(app_link is not None and app_link.available and not tailnet)
+    body["appLink"] = False  # ordinary network reads need no app connection code
     if body["ownerPairing"] and PAIR_STATE_KEY in request.app:
       body["ownerPairingAllowed"] = request.app[PAIR_STATE_KEY]()
   return web.json_response(body, headers={"Cache-Control": "no-store"})
@@ -345,6 +351,27 @@ def _tailnet_listener(request, local) -> bool:
   return port is not None and bool(local) and local[0] == "127.0.0.1" and local[1] == port
 
 
+def _tailnet_state(service):
+  """Cheap authority snapshot: no subprocess or /proc scan in the telemetry frame loop."""
+  if service is None:
+    return None
+  daemon = service.daemon
+  if daemon is None or daemon.returncode is not None:
+    return None
+  address = service.tailnet_address()
+  if address is None:
+    return None
+  return (daemon, address)
+
+
+def _tailnet_authority_current(request) -> bool:
+  authority = request.get(TAILNET_AUTHORITY)
+  service = request.app.get(TAILSCALE_KEY)
+  state = _tailnet_state(service)
+  return bool(authority and service is authority[0] and state is not None
+              and state[0] is authority[1] and state[1] == authority[2])
+
+
 @web.middleware
 async def link_read_only(request, handler):
   """KOVA kova_kovaweb_1216 [전달 ②]: LINK_WRITES (and any unknown change) are refused before anything else runs."""
@@ -358,29 +385,55 @@ async def link_read_only(request, handler):
   return await handler(request)
 
 
+def _network_read(request) -> bool:
+  resource = request.match_info.route.resource
+  canonical = resource.canonical if resource is not None else request.path
+  method = "GET" if request.method == "HEAD" else request.method
+  return (method, request.path) in NETWORK_READS or (method, canonical) in NETWORK_READS
+
+
 @web.middleware
 async def local_client(request, handler):
   local = request.transport.get_extra_info("sockname") if request.transport else None
   if request.secure and _tailnet_listener(request, local):
-    # The owner's phone over the VPN: every request needs the owner token.
-    # KOVA kova_kovaweb_1216_fix2 [인증 고침 A1]: or a KovaLink read-only token (can_read) - reads only: every write is refused
-    # before this (link_read_only), and a route only an owner reads asks for the owner itself (_is_owner).
+    # TLS loopback alone is not VPN provenance: only the current managed tailscaled may hand us a connection.
     access = request.app.get(LAN_ACCESS_KEY)
-    if access is None or "Origin" in request.headers:
+    service = request.app.get(TAILSCALE_KEY)
+    state = _tailnet_state(service)
+    peer = request.transport.get_extra_info("peername") if request.transport else None
+    hosts = request.headers.getall("Host", [])
+    if (access is None or state is None or not peer or "Origin" in request.headers or len(hosts) != 1
+        or hosts[0] not in (state[1], f"{state[1]}:{local[1]}")):
       return _error(403, "tailnet_client_required", "use the KovaLink app over the comma VPN")
-    if not access.can_read(request.headers.getall("Authorization", [])):
-      response = _error(401, "authentication_required", "the owner token is required over the VPN")
+    try:
+      verified = await asyncio.to_thread(service.tailscaled_only, tuple(local[:2]), tuple(peer[:2]))
+    except OSError:
+      verified = False
+    request[TAILNET_AUTHORITY] = (service, *state)
+    if verified is not True or not _tailnet_authority_current(request):
+      return _error(403, "tailnet_client_required", "use the KovaLink app over the comma VPN")
+    auth = request.headers.getall("Authorization", [])
+    # Invalid supplied credentials never silently fall back to network access. Other reads retain bearer compatibility.
+    if (auth or not _network_read(request)) and not access.can_read(auth):
+      response = _error(401, "authentication_required", "valid Gateway credentials are required for this read")
       response.headers["WWW-Authenticate"] = "Bearer"
       return response
+    request[VERIFIED_NETWORK] = True
     request[VIA_TAILNET] = True
     return await handler(request)
   if request.secure:
     access = request.app.get(LAN_ACCESS_KEY)
     if (access is None or not local or not access.accepts_peer(local[0], request.remote or "")
+        or len(request.headers.getall("Host", [])) != 1
         or request.host not in (local[0], f"{local[0]}:{local[1]}") or "Origin" in request.headers):
       return _error(403, "wifi_client_required", "use the device Wi-Fi IPv4 address")
     auth = request.headers.getall("Authorization", [])
-    if access.token_digest is not None and (len(auth) != 1 or not access.authenticates(auth[0])):
+    legacy_code = request.path == "/v1/app-link/confirm" and access.token_digest is None
+    if not auth and not _network_read(request) and not legacy_code:
+      response = _error(401, "authentication_required", "credentials required for operator reads")
+      response.headers["WWW-Authenticate"] = "Bearer"
+      return response
+    if access.token_digest is not None and auth and (len(auth) != 1 or not access.authenticates(auth[0])):
       response = _error(401, "authentication_required", "valid Gateway credentials are required")
       response.headers["WWW-Authenticate"] = "Bearer"
       return response
@@ -389,6 +442,7 @@ async def local_client(request, handler):
       response = _error(401, "authentication_required", "the owner token is not valid for this device")
       response.headers["WWW-Authenticate"] = "Bearer"
       return response
+    request[VERIFIED_NETWORK] = True
     return await handler(request)
   if request.remote not in ("127.0.0.1", "::1") or request.headers.get("Origin") is not None:
     return _error(403, "local_client_required", "only native loopback clients are supported")
@@ -421,6 +475,8 @@ async def telemetry_stream(request):
   async def publish():
     try:
       while not ws.closed:
+        if request.get(VIA_TAILNET, False) and not _tailnet_authority_current(request):
+          break  # VPN off, address changed, or daemon exited/replaced: the accepted connection no longer grants reads.
         if owner_auth and not request.app[LAN_ACCESS_KEY].can_read(owner_auth):
           break  # Do not deliver more telemetry to a revoked owner session (KOVA fix2 A1: or a revoked read token).
         frame = source()
