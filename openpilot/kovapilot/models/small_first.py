@@ -32,6 +32,9 @@ With the switch on (SMALL_MODEL_FIRST_KEY, under the labs switch, read once when
    kova_prerunrt_1218 3부: the frame right after that one, at a full standstill (standstill(), the hand-over rule's), sends its pose
    (cameraOdometry) with no dropped frames - standing, the frames missed moved nothing (pose_still_after_pause); moving (a hand-over
    with nothing engaged), the frames after it, off: the stock rule (not valid after dropped frames, as before).
+   kova_prerunrt_1218 4부: failed (slow, the budget or an error), the child's main thread goes back to its loading place the moment
+   the frame loop stops waiting, before the child is stopped (_child_back: big_model_proc.BigModelProxy.kova_go_back) - its end then
+   no longer holds modeld's core at modeld's priority (the pre-run line's child_back says what it did).
 4. From the hand-over modeld's action (the model's own, before our additions) is joined over JOIN_SECONDS: the curvature as
    + (the small model's before - the big model's at the hand-over) * (1 - n/N) (joined()); the acceleration (JOIN_ACCEL) as if the
    0.3 s smoothing took a target going from the small model's last value to the big model's in a straight line over the same
@@ -75,6 +78,9 @@ kova_prerunrt_1218 2부(⑦ A): 그 장(통과·실패 모두) 뒤 modeld 는 �
  쉬는 동안 못 받은 카메라 장을 떨어진 장으로 세어 'Driving Model Lagging' 이 뜨던 것(흉내 6.8~12.5초) 없앰. 끄면·False·자식 아님 = 늘 거짓.
 kova_prerunrt_1218 3부(⑧ B): 쉰 다음 장 한 장만, 완전 정차면 자세값(cameraOdometry)에 떨어진 장 0(pose_still_after_pause) — 서 있으면 쉰 0.25초도
  움직임 0, 맞물린 정차 넘김의 'TAKE CONTROL IMMEDIATELY · locationd Temporary Error' 2초 없앰. 움직이면·둘째 장부터·끄면 순정 그대로.
+kova_prerunrt_1218 4부(⑨ B): 넘길 때 가짜 입력이 실패하면(느림·상한·예외) 기다림을 그만둔 곧바로·끝내기(STOP) 전에 자식 주 실을 불러오기 자리로
+ (OTHER·0~3번·nice 10 이상) — 자식이 끝나는 동안 7번을 같은 우선순위로 잡아 modeld 장이 밀리던 것(흉내 98 ms·떨어진 장 1) 없앰.
+ 통과·끔·False·자식 아님 = 그대로.
 """
 import math
 import threading
@@ -405,6 +411,9 @@ class SmallFirst:
         if judged > PRE_RUN_MAX_S:
           stop = "slow"  # a judged run over the limit: it fails anyway
           break
+    # kova_prerunrt_1218 4부: stopped early at the hand-over (slow, the budget, an error: a failure) - the child back to its loading
+    # place right here, before this line and the STOP (KOVA: 실패면 기다림을 그만둔 곧바로 자식 주 실을 불러오기 자리로)
+    back = self._child_back(model) if budget is not None and stop is not None and child else None
     # kova_logfix_1218: the exception's name is run_error ('error' is the line's own: cloudlog.event raised on it, the car 12/18 07:53)
     fields = {"ms": [round(s * 1e3, 1) for s in seconds], "run_error": error, "ok": pre_run_ok(seconds, error),
               "max_ms": PRE_RUN_MAX_S * 1e3, "checked": PRE_RUN_CHECKED}
@@ -417,6 +426,8 @@ class SmallFirst:
     if budget is not None:  # kova_prerunrt_1218: at the hand-over - its reason, modeld's whole wait, the budget, why it stopped early
       fields.update({"at": "handover", "handover_reason": handover_reason, "waited_ms": round((self.timer() - t_begin) * 1e3, 1),
                      "budget_ms": round(budget * 1e3, 1), "stop": stop})
+      if back is not None:
+        fields["child_back"] = back  # kova_prerunrt_1218 4부: what the move back did (or why not)
     self.log_line("pre_run", fields)
     return seconds, error
 
@@ -430,15 +441,32 @@ class SmallFirst:
     self._paused = True  # kova_prerunrt_1218 2부: whatever their end, this frame loop waited (modeld reads it once)
     model = self.big
     t_begin = self.timer()
+    back = None
     try:
       model.kova_go_realtime()
       seconds, error = self._pre_run(model, budget=PRE_RUN_BUDGET_S, handover_reason=reason, t_begin=t_begin)
     except Exception as e:
       cloudlog.exception("kova_smallfirst: the pre-runs at the hand-over failed")
       seconds, error = [], type(e).__name__
+      back = self._child_back(model)  # kova_prerunrt_1218 4부: as a failed pre-run's (kova_go_back does it once)
     self.t_pre_end = self.clock()
     if not pre_run_ok(seconds, error):
-      self._failed("pre_run_failed" if error is not None else "pre_run_slow", self.result[1] if self.result else None, self.t_pre_end)
+      self._failed("pre_run_failed" if error is not None else "pre_run_slow", self.result[1] if self.result else None, self.t_pre_end,
+                   None if back is None else {"child_back": back})
+
+  @staticmethod
+  def _child_back(model) -> dict | None:
+    """kova_prerunrt_1218 4부 (the parent's ⑨ B): failed pre-runs at the hand-over - the child's main thread back to its loading place
+    (big_model_proc.BigModelProxy.kova_go_back: SCHED_OTHER, LOAD_CORES, nice; once) before the child is stopped: what it did, None
+    for a big model without it. Never raises. KOVA: 실패면 끝내기 전에 자식 주 실을 불러오기 자리로 — 한 일을 돌려줌."""
+    go_back = getattr(model, "kova_go_back", None)
+    if go_back is None:
+      return None
+    try:
+      got = go_back()
+    except Exception as e:
+      return {"error_type": type(e).__name__}
+    return dict(got) if isinstance(got, dict) else None
 
   # ---- each frame, before the model runs -----------------------------------------------------------------------------------
   def pick(self, model, sm, DH, v_ego: float, chestnut_state=None):
@@ -505,11 +533,12 @@ class SmallFirst:
     else:
       self._failed(reason, load_s, now)
 
-  def _failed(self, reason: str | None, load_s, now: float) -> None:
-    """The big model kept out of this start (not loaded, too late, its pre-runs slow or failed): the small model goes on."""
+  def _failed(self, reason: str | None, load_s, now: float, extra: dict | None = None) -> None:
+    """The big model kept out of this start (not loaded, too late, its pre-runs slow or failed): the small model goes on.
+    extra: more fields for the line (kova_prerunrt_1218 4부: child_back when the pre-runs at the hand-over raised)."""
     self.state = DONE
     self._put("ChestnutLoading", False)
-    self.log_line("big_failed", {"reason": reason, "load_s": load_s, "t_s": round(now - self.t0, 2)})
+    self.log_line("big_failed", {"reason": reason, "load_s": load_s, "t_s": round(now - self.t0, 2), **(extra or {})})
     self._stop_big(reason or "big_failed")  # kova_carrotproc_1217: a child kept out (a slow pre-run) is ended
 
   def _deferred(self, waits: list[str], now: float) -> None:

@@ -28,6 +28,9 @@ and runs it. modeld then never opens the eGPU and never runs tinygrad for the bi
 kova_logfix_1218: its lines (and the child's) go through log_lines.write - never raising, no field of a fixed name.
 kova_prerunrt_1218 (janpoo 12/18 18:32:10 'B'): with small_first.PRE_RUN_AT_HANDOVER the pre-runs come at the hand-over, the child moved
 to modeld's place just before them (kova_go_realtime) and each warmup waiting at most what the frame loop has left (warmup(timeout)).
+kova_prerunrt_1218 4부 (the parent's ⑨ B): when they fail (slow, the budget or an error) modeld moves the child's main thread back to
+the loading place the moment it stops waiting, before the STOP (kova_go_back): what the child still does - the rest of a warmup, its
+STOP, its exit (in the sim 119 ms of CPU) - no longer holds modeld's core at modeld's priority.
 KOVA: 켜면 큰 모델은 modeld 가 띄운 자식(새 파이썬)에서 만들고 돌림 — 부모는 eGPU 를 안 열고, 장마다 카메라 두 장을 이름 없는 공유 메모리에
 베끼고 신호 → 0.100초 안 답, 늦거나 죽으면 지금 '큰 모델 실패' 길로 작은 모델. 기억칸 여분도 자식 안. 자식은 부모가 죽으면 스스로 끝남.
 """
@@ -297,6 +300,7 @@ class BigModelProxy:
     self.kova_gpu = None  # modeld's ChestnutGpuState (SmallFirst.gpu_state): the eGPU metrics asked of the child for its sends
     self.kova_smu = None  # the child's last read {"metrics": {...}, "valid": bool}
     self.kova_rt = False
+    self.kova_back: dict | None = None  # kova_prerunrt_1218 4부: what kova_go_back did (once)
     self.kova_frames = 0  # frames run since the hand-over (the first gets FIRST_FRAME_WAIT_S)
     self.last_child_s: float | None = None
     self.last_wait_s: float | None = None
@@ -374,6 +378,49 @@ class BigModelProxy:
       self.kova_child.send("RT", {"core": RUN_CORE, "prio": RUN_PRIO})
     except Exception:
       cloudlog.exception("kova_bigproc: realtime request failed")
+
+  def kova_go_back(self) -> dict:
+    """kova_prerunrt_1218 4부 (the parent's ⑨ B): modeld, the moment it stops waiting for failed pre-runs at the hand-over (slow, the
+    budget or an error) and before the child's STOP - the child's main thread back to the loading place: SCHED_OTHER, LOAD_CORES and at
+    least LOAD_NICE. That thread is the one the RT request moved (the child's loop runs in its main thread; on_rt changes the calling
+    thread, sched_*(0)), and a main thread's id is its process id: the Popen pid. What the child still does then - the rest of a warmup,
+    its STOP, its exit - no longer holds modeld's core: SCHED_FIFO never takes the core from a thread of the same priority, so at
+    RUN_CORE and RUN_PRIO modeld's frame loop waited for it (the sim: 119 ms of CPU at the child's exit, two modelV2 late, a camera frame
+    dropped). Once (later calls: what it did then); a child already ended (reaped): nothing. Never raises: each step's result or the
+    name of its error. KOVA: 넘길 때 가짜 입력이 실패하면 끝내기 전에 자식 주 실을 불러오기 자리로(OTHER·0~3번·nice 10 이상) — 7번을 안 뺏게."""
+    if self.kova_back is not None:
+      return self.kova_back
+    t0 = time.perf_counter()
+    got: dict = {}
+    self.kova_back = got
+    try:
+      bp = self.kova_child
+      tid = bp.proc.pid
+      got["tid"] = tid
+      if bp.exited.is_set():
+        got["gone"] = True  # reaped: its pid may be another's by now
+        return got
+    except Exception as e:
+      got["tid_error"] = type(e).__name__
+      return got
+    try:
+      os.sched_setscheduler(tid, os.SCHED_OTHER, os.sched_param(0))  # first: from here modeld's frame loop takes the core back
+      got["policy"] = os.sched_getscheduler(tid)
+    except Exception as e:
+      got["policy_error"] = type(e).__name__
+    try:
+      os.sched_setaffinity(tid, set(LOAD_CORES))
+      got["cores"] = sorted(os.sched_getaffinity(tid))
+    except Exception as e:
+      got["cores_error"] = type(e).__name__
+    try:
+      if os.getpriority(os.PRIO_PROCESS, tid) < LOAD_NICE:  # only ever lower (its nice from the load is kept by SCHED_OTHER)
+        os.setpriority(os.PRIO_PROCESS, tid, LOAD_NICE)
+      got["nice"] = os.getpriority(os.PRIO_PROCESS, tid)
+    except Exception as e:
+      got["nice_error"] = type(e).__name__
+    got["ms"] = round((time.perf_counter() - t0) * 1e3, 3)
+    return got
 
   def kova_stop(self, reason: str) -> None:
     self.kova_child.stop(reason)
