@@ -14,15 +14,19 @@ loads (COUNT_LATE), (d) the big model run on zeros before it takes over (PRE_RUN
 With the switch on (SMALL_MODEL_FIRST_KEY, under the labs switch, read once when modeld starts) and an eGPU:
 1. modeld loads the small model first and runs it at once. The stock big model loader thread starts after it, and a watcher thread
    (made before modeld turns realtime, so the threads it starts keep normal scheduling) waits for it as the stock join did
-   (BIG_MODEL_TIMEOUT), runs it PRE_RUNS times on zeros (PRE_RUN), records the load (KovaModelProvenance) and gives it to the frame
-   loop - or keeps the small model for this start when a pre-run is slow or fails.
+   (BIG_MODEL_TIMEOUT), runs it PRE_RUNS times on zeros (PRE_RUN) - with the big model in its child process and PRE_RUN_AT_HANDOVER
+   not here but at the hand-over (3.) -, records the load (KovaModelProvenance) and gives it to the frame loop - or keeps the small
+   model for this start when a pre-run is slow or fails.
 2. ChestnutLoading stays set while the small model runs (the screen shows the big model loading). selfdrived (the same switch)
    counts a live small model modelV2 as not loading: bigModelLoading does not block the entry, and modeldLagging and the comm checks
    come back 5 s after the small model started, as they do after a stock load (kovapilot/addon/selfdrived.py).
 3. Each frame with the big model ready, handover_reason() says whether this is the moment: not while the driver steers; at once
    with neither steering nor acceleration active ('not_engaged', also while moving) or at a full standstill ('standstill');
    otherwise ('driving') the small model goes on, no limit. Then only with fresh car inputs (CHECK_FRESH_INPUTS). The waits are
-   logged when they change and once a minute; the wait in seconds goes into the hand-over line.
+   logged when they change and once a minute; the wait in seconds goes into the hand-over line. kova_prerunrt_1218: with the big
+   model in its child process (PRE_RUN_AT_HANDOVER) the first such frame runs the pre-runs instead, in this frame loop: the child
+   moved to modeld's place first (RUN_CORE, RUN_PRIO), at most PRE_RUN_BUDGET_S in all, judged as before; that frame is still the
+   small model's, the hand-over comes at the next frame the conditions allow (no second pre-run); a failure is 5.
 4. From the hand-over modeld's action (the model's own, before our additions) is joined over JOIN_SECONDS: the curvature as
    + (the small model's before - the big model's at the hand-over) * (1 - n/N) (joined()); the acceleration (JOIN_ACCEL) as if the
    0.3 s smoothing took a target going from the small model's last value to the big model's in a straight line over the same
@@ -30,8 +34,9 @@ With the switch on (SMALL_MODEL_FIRST_KEY, under the labs switch, read once when
    send the held one: nothing to join there, the start is a stock start. Our lane centering and curve assist go on top as before,
    the lane change return still overwrites. modeld's prev_action keeps the model's own values.
 5. A big model error after the hand-over takes the stock way back to the small model (ChestnutActive False, bigModelFailed). A big
-   model that does not load (or takes more than BIG_MODEL_TIMEOUT, or fails its pre-runs) leaves the small model running: one line,
-   ChestnutLoading off, ChestnutActive untouched (no bigModelFailed: the big model never drove), no onroad cycle retry.
+   model that does not load (or takes more than BIG_MODEL_TIMEOUT, or fails its pre-runs - after the load or at the hand-over) leaves
+   the small model running: one line, ChestnutLoading off, ChestnutActive untouched (no bigModelFailed: the big model never drove),
+   no onroad cycle retry.
 Off (or no eGPU): SmallFirst says so (enabled False) and nothing here runs; modeld and selfdrived are as before.
 kova_smallthread_1217 (the car 12/17 19:36, switch on: modeld died 2.28 s after the small model started, 'usage of device CPU
 disallowed'): the big model loader and the watcher run with tinygrad flags of their own (tinygrad_threads.own_flags, copied from
@@ -45,6 +50,9 @@ new one starts in this start.
 kova_logfix_1218 (the car 12/18 07:53, 2a5368a15: the pre-run line's own field 'error' made cloudlog.event raise TypeError, the
 watcher took it for a failure - watch_failed - and the big model was ended): the lines go through log_lines.write, which never
 raises (a field of a fixed name renamed, a short line when the whole one fails); the pre-run's exception name is run_error.
+kova_prerunrt_1218 (the car 12/18 18:05:22, 4d28fd9be: the child's own pre-runs 135-150 ms at its loading place, cores 0-3 nice +10,
+against a limit measured at modeld's place - pre_run_slow; janpoo 18:32:10 'B'): PRE_RUN_AT_HANDOVER - the pre-runs at the first
+frame the hand-over may happen, the child at modeld's place, the frame loop waiting at most PRE_RUN_BUDGET_S (3. above).
 
 KOVA: 켜면(실험실 아래, 시동 때 한 번 읽음) 작은 모델 먼저 바로 → 큰 모델은 뒤에서(다 되면 가짜 입력 5번 시험) → 장푸님 09:17 'B':
 완전 정차 또는 맞물림 꺼짐(달리는 중 포함)일 때만, 핸들 누름·차 입력 낡음이면 기다림, 맞물려 달리는 동안은 작은 모델 계속(상한 없음).
@@ -56,6 +64,8 @@ kova_carrotproc_1217: 큰 모델은 modeld 가 띄운 자식 프로세스에서(
 판정(kova_carrotfinal_1218, 부모가 본 왕복은 줄에 그대로), 넘길 때 자식이 modeld 자리(7번·FIFO 54)로, 큰 모델을 놓으면 자식 끝냄(그 시동 다시 안 띄움).
 kova_logfix_1218: 기록 줄은 log_lines.write 로(어떤 경우에도 예외 안 던짐) — 차 12/18 07:53 가짜 입력 줄의 'error' 칸이 고정 칸과 겹쳐 watch_failed.
 가짜 입력 예외 이름 칸 = run_error.
+kova_prerunrt_1218(장푸님 18:32 'B'): 자식이면 가짜 입력 5번은 불러온 직후(0~3번·nice 10, 차 18:05 135~150 ms)가 아니라 넘길 수 있게 된 첫 장에
+ modeld 장 실에서(자식을 7번·실시간으로 옮긴 뒤, 전체 0.35초 상한) — 통과면 다음 장부터 넘김, 실패면 작은 모델 계속.
 """
 import math
 import threading
@@ -96,6 +106,16 @@ PRE_RUN_MAX_S = 0.050  # one frame (the big model ran 41.6 ms a frame on average
 # The pre-run line keeps all three (ms = the round trip, child_ms, answer_ms); judged names the one used when it is not the round trip.
 # KOVA: 가짜 입력 판정 시간 — 자식 안 실행(기본, ⑦ B) / 부모가 본 왕복(앞 기본) / 자식 답이 나간 때까지. 줄에는 셋 다.
 PRE_RUN_TIMING = "child"
+# kova_prerunrt_1218 (janpoo 12/18 18:32:10 'B'): with the big model in its child process (BIG_PROCESS, a proxy with kova_child) the
+# pre-runs are run by the frame loop at the first frame the hand-over may happen (handover_reason and CHECK_FRESH_INPUTS, as the
+# hand-over itself), after the child moved to its frame place (RUN_CORE, RUN_PRIO - the place PRE_RUN_MAX_S was measured at), not by
+# the watcher right after the load at the loading place (cores 0-3, nice +10: 135-150 ms on the car 12/18 18:05:22). Judged as before;
+# passed: the hand-over at the next frame its conditions allow; failed: the small model this start. False: as 4d28fd9be (the watcher).
+# KOVA: 가짜 입력 5번을 넘길 수 있게 된 첫 장에 modeld 장 실에서(자식을 7번·실시간으로 옮긴 뒤) — 끄면(False) 4d28fd9be 그대로(불러온 직후)
+PRE_RUN_AT_HANDOVER = True
+# the frame loop waits for those pre-runs at most this long in all (each call at most the rest of it, never the 60 s load wait):
+# modelV2 stops for about one frame + this (the alive limit is 10 / 20 Hz = 0.5 s). KOVA: 넘길 때 가짜 입력 전체 상한(modelV2 0.5초 안)
+PRE_RUN_BUDGET_S = 0.35
 JOIN_SECONDS = 2.0  # the model curvature and acceleration joined over this (0: no join) / 이어 붙이는 초
 JOIN_ACCEL = True  # janpoo B (the parent 09:1x): the acceleration and shouldStop joined too / 목표 가속·정차 판단도 이어 붙임
 JOIN_ACCEL_DONE = 0.005  # m/s^2: the acceleration join ends once its part is under this after JOIN_SECONDS
@@ -231,6 +251,8 @@ class SmallFirst:
     self._sum_last_t: float | None = None
     self.proc = None  # kova_carrotproc_1217: the big model's child process (big_model_proc.BigProcess), when there is one
     self._gpu = None  # modeld's ChestnutGpuState (gpu_state)
+    self.pre_pending = False  # kova_prerunrt_1218: the pre-runs still to come, at the hand-over (PRE_RUN_AT_HANDOVER)
+    self.t_pre_end: float | None = None  # ... when they ended (clock)
 
   @classmethod
   def from_params(cls, params, chestnut: bool, models=None, long_smooth_s: float = 0.3, timeout: float = 60.) -> "SmallFirst":
@@ -295,7 +317,8 @@ class SmallFirst:
       if timed_out:
         self._stop_big("load_timeout")  # kova_carrotproc_1217: a child still loading is ended (the loader thread then ends too)
       model = None if timed_out else get_big()
-      pre = self._pre_run(model) if model is not None and PRE_RUN else None
+      # kova_prerunrt_1218: a child's pre-runs come at the hand-over (PRE_RUN_AT_HANDOVER), not here
+      pre = self._pre_run(model) if model is not None and PRE_RUN and not self.pre_run_at_handover(model) else None
       if self.models is not None:
         self.models.big_end(model, timed_out, path)  # loaded: also when a pre-run keeps it out (the load itself was fine)
         if model is not None:
@@ -310,8 +333,18 @@ class SmallFirst:
     load_s = self.clock() - (self.t_big if self.t_big is not None else self.t0)
     self.result = (model, round(load_s, 2), reason)
 
-  def _pre_run(self, model) -> tuple[list[float], str | None]:
-    """carrot (d): the big model's warmup (zeros in, the memory cleared after) PRE_RUNS times, each timed; one line."""
+  @staticmethod
+  def pre_run_at_handover(model) -> bool:
+    """kova_prerunrt_1218: True when the pre-runs of this big model come at the hand-over (PRE_RUN, PRE_RUN_AT_HANDOVER and the big
+    model in its child process); else they run right after the load, in the watcher, as before. KOVA: 자식이면 가짜 입력은 넘길 때."""
+    return PRE_RUN and PRE_RUN_AT_HANDOVER and hasattr(model, "kova_child")
+
+  def _pre_run(self, model, budget: float | None = None, handover_reason: str | None = None,
+               t_begin: float | None = None) -> tuple[list[float], str | None]:
+    """carrot (d): the big model's warmup (zeros in, the memory cleared after) PRE_RUNS times, each timed; one line.
+    kova_prerunrt_1218: with budget (at the hand-over: the frame loop waits) each call waits at most the rest of the budget (counted
+    from t_begin), and the runs stop at the budget (a late answer counts as the budget) or at the first judged run (the last
+    PRE_RUN_CHECKED) over PRE_RUN_MAX_S - a failure either way; without it as before."""
     seconds, error = [], None
     child = hasattr(model, "kova_child")  # kova_carrotproc_1217: the child's own run and its answer time too (PRE_RUN_TIMING judges)
     child_ms, answer_ms = [], []
@@ -319,17 +352,48 @@ class SmallFirst:
       from openpilot.kovapilot.models import big_model_proc
       if not big_model_proc.RT_AT_HANDOVER:
         model.kova_go_realtime()
-    for _ in range(PRE_RUNS):
+    call_wait = 1.
+    if budget is not None:
+      from openpilot.kovapilot.models import big_model_proc as bmp
+      call_wait = bmp.CALL_WAIT_S  # each call at most this (and the rest of the budget)
+      if t_begin is None:
+        t_begin = self.timer()
+    stop = None  # kova_prerunrt_1218 (budget only): why the runs stopped early - slow, budget, error
+    for i in range(PRE_RUNS):
       t0 = self.timer()
+      if budget is not None:
+        left = budget - (t0 - t_begin)
+        if left <= 0:
+          stop = "budget"
+          break
       try:
-        model.warmup()
+        if budget is None:
+          model.warmup()
+        else:
+          model.warmup(timeout=min(call_wait, left))
+      except TimeoutError as e:
+        if budget is None:
+          error = type(e).__name__
+        else:
+          stop = "budget"  # its wait was the rest of the budget
+        break
       except Exception as e:
         error = type(e).__name__
+        if budget is not None:
+          stop = "error"
         break
       seconds.append(self.timer() - t0)
       if child:
         child_ms.append(None if model.last_child_s is None else round(model.last_child_s * 1e3, 1))
         answer_ms.append(None if model.last_answer_s is None else round(model.last_answer_s * 1e3, 1))
+      if budget is not None and i >= PRE_RUNS - PRE_RUN_CHECKED:
+        judged = seconds[-1]
+        if child and PRE_RUN_TIMING in ("answer", "child"):
+          ms = answer_ms[-1] if PRE_RUN_TIMING == "answer" else child_ms[-1]
+          judged = 9. if ms is None else ms / 1e3
+        if judged > PRE_RUN_MAX_S:
+          stop = "slow"  # a judged run over the limit: it fails anyway
+          break
     # kova_logfix_1218: the exception's name is run_error ('error' is the line's own: cloudlog.event raised on it, the car 12/18 07:53)
     fields = {"ms": [round(s * 1e3, 1) for s in seconds], "run_error": error, "ok": pre_run_ok(seconds, error),
               "max_ms": PRE_RUN_MAX_S * 1e3, "checked": PRE_RUN_CHECKED}
@@ -339,8 +403,30 @@ class SmallFirst:
       if PRE_RUN_TIMING in ("answer", "child"):
         seconds = [9. if a is None else a / 1e3 for a in (answer_ms if PRE_RUN_TIMING == "answer" else child_ms)]
         fields.update({"judged": PRE_RUN_TIMING, "ok": pre_run_ok(seconds, error)})
+    if budget is not None:  # kova_prerunrt_1218: at the hand-over - its reason, modeld's whole wait, the budget, why it stopped early
+      fields.update({"at": "handover", "handover_reason": handover_reason, "waited_ms": round((self.timer() - t_begin) * 1e3, 1),
+                     "budget_ms": round(budget * 1e3, 1), "stop": stop})
     self.log_line("pre_run", fields)
     return seconds, error
+
+  def _pre_run_handover(self, reason: str) -> None:
+    """kova_prerunrt_1218 (janpoo 12/18 18:32:10 'B'): the first frame the hand-over may happen, in the frame loop - the child moved to
+    modeld's place (RUN_CORE, RUN_PRIO; the child applies it before its next call), then the pre-runs judged as after the load, the
+    whole wait at most PRE_RUN_BUDGET_S. Passed: this frame stays the small model's, the hand-over at the next frame its conditions
+    allow; failed: the small model this start (the failure way of a slow pre-run after the load). Never raises (the frame loop).
+    KOVA: 넘길 수 있게 된 첫 장 — 자식을 7번·실시간으로 옮기고 가짜 입력 5번(전체 0.35초 상한), 통과면 다음 장부터 넘김, 실패면 작은 모델 계속."""
+    self.pre_pending = False
+    model = self.big
+    t_begin = self.timer()
+    try:
+      model.kova_go_realtime()
+      seconds, error = self._pre_run(model, budget=PRE_RUN_BUDGET_S, handover_reason=reason, t_begin=t_begin)
+    except Exception as e:
+      cloudlog.exception("kova_smallfirst: the pre-runs at the hand-over failed")
+      seconds, error = [], type(e).__name__
+    self.t_pre_end = self.clock()
+    if not pre_run_ok(seconds, error):
+      self._failed("pre_run_failed" if error is not None else "pre_run_slow", self.result[1] if self.result else None, self.t_pre_end)
 
   # ---- each frame, before the model runs -----------------------------------------------------------------------------------
   def pick(self, model, sm, DH, v_ego: float, chestnut_state=None):
@@ -367,6 +453,9 @@ class SmallFirst:
     if reason is None:
       self._deferred(waits, now)
       return model
+    if self.pre_pending:  # kova_prerunrt_1218: first the pre-runs, the child at its frame place; this frame the small model's
+      self._pre_run_handover(reason)
+      return model
     self._hand_over(reason, now, v_ego, cc, chestnut_state)
     return self.big
 
@@ -375,12 +464,20 @@ class SmallFirst:
     now = self.clock()
     if model is not None:
       self.big, self.state, self.t_ready = model, READY, now
-      self.log_line("big_loaded", {"load_s": load_s, "t_s": round(now - self.t0, 2)})
+      fields = {"load_s": load_s, "t_s": round(now - self.t0, 2)}
+      if self.pre_run_at_handover(model):  # kova_prerunrt_1218: its pre-runs still to come, at the hand-over
+        self.pre_pending = True
+        fields["pre_run_at"] = "handover"
+      self.log_line("big_loaded", fields)
     else:
-      self.state = DONE
-      self._put("ChestnutLoading", False)
-      self.log_line("big_failed", {"reason": reason, "load_s": load_s, "t_s": round(now - self.t0, 2)})
-      self._stop_big(reason or "big_failed")  # kova_carrotproc_1217: a child kept out (a slow pre-run) is ended
+      self._failed(reason, load_s, now)
+
+  def _failed(self, reason: str | None, load_s, now: float) -> None:
+    """The big model kept out of this start (not loaded, too late, its pre-runs slow or failed): the small model goes on."""
+    self.state = DONE
+    self._put("ChestnutLoading", False)
+    self.log_line("big_failed", {"reason": reason, "load_s": load_s, "t_s": round(now - self.t0, 2)})
+    self._stop_big(reason or "big_failed")  # kova_carrotproc_1217: a child kept out (a slow pre-run) is ended
 
   def _deferred(self, waits: list[str], now: float) -> None:
     """A waiting line when the reasons change (at most once a DEFER_LOG_S) and once a DEFER_REPEAT_S with the same ones."""
@@ -397,6 +494,8 @@ class SmallFirst:
     self.handover = {"reason": reason, "t_s": round(now - self.t0, 2),
                      "waited_s": round(now - self.t_ready, 2) if self.t_ready is not None else None,
                      "v": round(float(v_ego), 3), "lat": bool(cc.latActive), "long": bool(cc.longActive)}
+    if self.t_pre_end is not None:  # kova_prerunrt_1218: seconds from the end of the pre-runs at the hand-over
+      self.handover["after_pre_run_s"] = round(now - self.t_pre_end, 2)
     self._put("ChestnutActive", True)
     if hasattr(self.big, "kova_child"):  # kova_carrotproc_1217: the child's metrics for this send, modeld's place for the child
       from openpilot.kovapilot.models import big_model_proc

@@ -26,6 +26,8 @@ and runs it. modeld then never opens the eGPU and never runs tinygrad for the bi
 - the child ends itself when modeld is gone (its socket closes or its parent pid changes);
 - a child that is still alive from a modeld before (PIDFILE: its pid and start time) means no new one: the small model this start.
 kova_logfix_1218: its lines (and the child's) go through log_lines.write - never raising, no field of a fixed name.
+kova_prerunrt_1218 (janpoo 12/18 18:32:10 'B'): with small_first.PRE_RUN_AT_HANDOVER the pre-runs come at the hand-over, the child moved
+to modeld's place just before them (kova_go_realtime) and each warmup waiting at most what the frame loop has left (warmup(timeout)).
 KOVA: 켜면 큰 모델은 modeld 가 띄운 자식(새 파이썬)에서 만들고 돌림 — 부모는 eGPU 를 안 열고, 장마다 카메라 두 장을 이름 없는 공유 메모리에
 베끼고 신호 → 0.100초 안 답, 늦거나 죽으면 지금 '큰 모델 실패' 길로 작은 모델. 기억칸 여분도 자식 안. 자식은 부모가 죽으면 스스로 끝남.
 """
@@ -53,9 +55,10 @@ FIRST_FRAME_WAIT_S = 0.5  # the first frame after the hand-over (the child has j
 CALL_WAIT_S = 1.0  # a pre-run (warmup), the NaN frame's check, the desire rollback
 LOAD_WAIT_S = 60.  # the build, its first warmup and the memory copy (modeld's BIG_MODEL_TIMEOUT; the watcher ends the child at it)
 STOP_WAIT_S = 0.5  # STOP, then SIGTERM, then SIGKILL this far apart
-# where the child runs. D1 (janpoo 23:26:53 '추천대로', the parent 23:27: no free core -> B): loading and the pre-runs as carrot's
-# background recovery (SCHED_OTHER, nice +10, cores 0-3 - the silver ones on a comma 3X), from the hand-over modeld's own place
-# (core 7, SCHED_FIFO 54: modeld waits for the answer, so the two take turns). RT_AT_HANDOVER False: that place already once loaded.
+# where the child runs. D1 (janpoo 23:26:53 '추천대로', the parent 23:27: no free core -> B): loading (and the pre-runs with
+# small_first.PRE_RUN_AT_HANDOVER off) as carrot's background recovery (SCHED_OTHER, nice +10, cores 0-3 - the silver ones on a comma 3X),
+# from the hand-over (with PRE_RUN_AT_HANDOVER from the pre-runs just before it, kova_prerunrt_1218) modeld's own place (core 7,
+# SCHED_FIFO 54: modeld waits for the answer, so the two take turns). RT_AT_HANDOVER False: that place already once loaded.
 LOAD_CORES = (0, 1, 2, 3)
 LOAD_NICE = 10
 RUN_CORE = 7
@@ -340,11 +343,14 @@ class BigModelProxy:
       raise RuntimeError("model output not finite")
     raise RuntimeError(f"big model process: {extra.get('error')}")
 
-  def warmup(self) -> None:
-    """The stock warmup in the child (zeros in, the memory cleared after); the zero frames copied here too, as a frame is."""
+  def warmup(self, timeout: float | None = None) -> None:
+    """The stock warmup in the child (zeros in, the memory cleared after); the zero frames copied here too, as a frame is.
+    timeout (kova_prerunrt_1218: the pre-runs at the hand-over - the rest of the frame loop's budget): the wait for the answer;
+    None: LOAD_WAIT_S for the very first, then CALL_WAIT_S."""
     m0 = time.monotonic()
     self.frames[:] = 0
-    _, _, status, child_s, _, extra = self.kova_child.call("WARMUP", None, LOAD_WAIT_S if self.last_child_s is None else CALL_WAIT_S)
+    wait = timeout if timeout is not None else (LOAD_WAIT_S if self.last_child_s is None else CALL_WAIT_S)
+    _, _, status, child_s, _, extra = self.kova_child.call("WARMUP", None, wait)
     self.last_child_s = child_s
     self.last_answer_s = extra["t"] - m0 if "t" in extra else None
     if status != "OK":

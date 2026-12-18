@@ -173,7 +173,8 @@ class _ChildBig(_HereBig):
     pass
 
 
-def test_1_every_small_first_line_through_the_real_cloudlog(catch):
+def test_1_every_small_first_line_through_the_real_cloudlog(catch, monkeypatch):
+  monkeypatch.setattr(sf, "PRE_RUN_AT_HANDOVER", False)  # kova_prerunrt_1218: the after-load way (a child at the hand-over: its own test)
   clock = _Clock()
   first = sf.SmallFirst(True, clock=clock, clock_ns=lambda: 0)
   assert first.log_line is sf._cloudlog_line  # the default writer: nothing swapped
@@ -348,6 +349,7 @@ def _hand_over(first, small):
 
 @pytest.mark.parametrize("where", ["here", "child"])
 def test_3_loaded_pre_runs_hand_over_with_the_real_cloudlog(catch, monkeypatch, pidfile, made, where):
+  monkeypatch.setattr(sf, "PRE_RUN_AT_HANDOVER", False)  # kova_prerunrt_1218: the after-load way (at the hand-over: its own test)
   monkeypatch.setattr(sf, "PRE_RUN_MAX_S", 2.0)  # the worker: a round trip to a fresh child, not a comma frame
   out, _ = _loading(monkeypatch, _fake_big(where))
   first = out["small_first"]
@@ -425,6 +427,7 @@ def test_4_a_value_the_real_handlers_cannot_write(catch):
 
 @pytest.mark.parametrize("where", ["here", "child"])
 def test_4_the_flow_hands_over_while_the_log_raises(catch, monkeypatch, pidfile, made, where):
+  monkeypatch.setattr(sf, "PRE_RUN_AT_HANDOVER", False)  # kova_prerunrt_1218: the after-load way (at the hand-over: its own test)
   monkeypatch.setattr(sf, "PRE_RUN_MAX_S", 2.0)
   monkeypatch.setattr(cloudlog, "event", _raise(TypeError("SwagLogger.event() got multiple values for keyword argument 'error'")))
   out, _ = _loading(monkeypatch, _fake_big(where))

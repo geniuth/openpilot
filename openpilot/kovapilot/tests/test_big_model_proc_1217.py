@@ -331,6 +331,7 @@ def test_on_the_child_loads_pre_runs_hands_over_and_ends_on_a_fallback(pidfile, 
   in the child, the parent's steps as before, the pre-runs judged on the child's own run (their round trips logged), the hand-over
   moves the child, a fallback ends it."""
   from openpilot.kovapilot.tests import test_small_model_first_1217 as tsm
+  monkeypatch.setattr(sf, "PRE_RUN_AT_HANDOVER", False)  # kova_prerunrt_1218: the after-load way (at the hand-over: test_prerun_handover_1218)
   monkeypatch.setattr(sf, "PRE_RUN_MAX_S", 2.0)  # the worker: a round trip to a fresh child, not a comma frame
   monkeypatch.setattr(tsm, "Loads", lambda rec, big_fails=False: fakes.FakeBig)
   out, rec, _, got = tsm.run_loading(monkeypatch, switch=True)
