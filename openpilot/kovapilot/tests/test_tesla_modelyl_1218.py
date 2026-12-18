@@ -362,10 +362,11 @@ def test_r1_openpilot_off_first_tacc_stays(candidate):
 def test_controlsd_angle_with_the_model_y_l_vehicle_model(kph):
   """KOVA kova_modelyl_1218_b (장푸님 12/18 07:11:12 글 1583245208575807642·07:25:42 글 1583248854281887806 'B'): controlsd turns the
   desired curvature into the steering wheel angle with VehicleModel(CarParams) and paramsd's values (CarParams.steerRatio and stiffness
-  1.0 at the start) in LatControlAngle; on the Model Y L that is its own vehicle model (3.040 m, 13.31): the HW4.5 control-path angle at
-  low speed, a little less at speed by the slip factor (computed from the two vehicle models, nothing pinned by hand). The car controller
-  then limits it with the Gen2 limits (opendbc test_kova_modelyl_1218). KOVA kova_modelyl_1218_b: controlsd 굽음 → 핸들 각 = Y L 제원
-  모델(저속 HW4.5 와 같음, 빠르면 미끄럼 계수만큼 조금 덜)."""
+  1.0 at the start) in LatControlAngle; on the Model Y L that is its own vehicle model (3.040 m; the steer ratio 14.0 since
+  kova_modelyl_1218_ilufix, the HW4.5 value - was 13.31): the HW4.5 control-path angle times the wheelbase ratio (3.040 / 2.890, +5.2 %)
+  at low speed, a little less at speed by the slip factor (computed from the two vehicle models). The car controller then limits it with
+  the Gen2 limits (opendbc test_kova_modelyl_1218, test_kova_modelyl_sr14_1218). KOVA kova_modelyl_1218_b: controlsd 굽음 → 핸들 각 = Y L
+  제원 모델(ilufix 조향비 14.0: 저속 HW4.5 각 x 축거 비 +5.2 %, 빠르면 미끄럼 계수만큼 조금 덜 — 전 13.31 은 저속 HW4.5 와 같음)."""
   v = kph / 3.6
   curvature = 1.0 / v ** 2  # 1 m/s^2 lateral acceleration
   angle = {}
@@ -381,4 +382,6 @@ def test_controlsd_angle_with_the_model_y_l_vehicle_model(kph):
   expected = (yl.steerRatio * yl.wheelbase) / (hw45.steerRatio * hw45.wheelbase) * (1 - sf_yl * v ** 2) / (1 - sf_hw45 * v ** 2)
   assert angle[YL] / angle[HW45] == pytest.approx(expected, rel=1e-9)
   assert angle[YL] != 0.0
-  assert abs(angle[YL] / angle[HW45] - 1) < (0.0005 if kph <= 10 else 0.03)  # 10 km/h: -0.016 %, 130 km/h: -2.1 %
+  # KOVA kova_modelyl_1218_ilufix (장푸님 12/18 12:44:04 '1. B'): the steer ratio 14.0 = the HW4.5 one, so the angle is the HW4.5 one times the
+  # wheelbase ratio (was about the same with 13.31: -0.016 % at 10 km/h) / 조향비 14.0 이면 HW4.5 각 x 축거 비(전 13.31 은 거의 같음)
+  assert abs(angle[YL] / angle[HW45] / (yl.wheelbase / hw45.wheelbase) - 1) < (0.0005 if kph <= 10 else 0.03)  # 10 km/h -0.022 %, 130 -2.1 %
