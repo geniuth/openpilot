@@ -486,6 +486,11 @@ def main(demo=False):
       model_output = None
     mt2 = time.perf_counter()
     model_execution_time = mt2 - mt1
+    # KOVA kova_prerunrt_1218 3부: the frame right after that pause, at a full standstill (small_first's, the hand-over rule's), its pose
+    # goes out with no dropped frames - standing, the frames missed moved nothing; moving, later frames, off: as stock (only fill_pose_msg
+    # reads it from here). KOVA: 쉰 다음 장 한 장만, 완전 정차면 자세값에 떨어진 장 0(서 있으면 움직임 0), 움직이면·둘째 장부터·끄면 그대로
+    if small_first.pose_still_after_pause(v_ego, sm['carState'].standstill):
+      vipc_dropped_frames = 0
     # KOVA kova_prerunrt_1218 2부: after small_first's pre-runs at the hand-over held this loop (up to 0.35 s) the next frames' drops
     # count from zero, as after the fallback above. KOVA: 넘기기 직전 가짜 입력으로 쉰 장 뒤 떨어진 장 셈 0(처음 10장처럼, 끄면 늘 거짓)
     if small_first.pre_run_paused():

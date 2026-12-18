@@ -29,6 +29,9 @@ With the switch on (SMALL_MODEL_FIRST_KEY, under the labs switch, read once when
    small model's, the hand-over comes at the next frame the conditions allow (no second pre-run); a failure is 5. kova_prerunrt_1218
    2부: the camera frames that came while they held the frame loop are not dropped frames - after that frame (passed or failed)
    modeld counts its next frames' drops from zero, as after its own fallback to the small model (pre_run_paused, run_count = 0).
+   kova_prerunrt_1218 3부: the frame right after that one, at a full standstill (standstill(), the hand-over rule's), sends its pose
+   (cameraOdometry) with no dropped frames - standing, the frames missed moved nothing (pose_still_after_pause); moving (a hand-over
+   with nothing engaged), the frames after it, off: the stock rule (not valid after dropped frames, as before).
 4. From the hand-over modeld's action (the model's own, before our additions) is joined over JOIN_SECONDS: the curvature as
    + (the small model's before - the big model's at the hand-over) * (1 - n/N) (joined()); the acceleration (JOIN_ACCEL) as if the
    0.3 s smoothing took a target going from the small model's last value to the big model's in a straight line over the same
@@ -70,6 +73,8 @@ kova_prerunrt_1218(장푸님 18:32 'B'): 자식이면 가짜 입력 5번은 불�
  modeld 장 실에서(자식을 7번·실시간으로 옮긴 뒤, 전체 0.35초 상한) — 통과면 다음 장부터 넘김, 실패면 작은 모델 계속.
 kova_prerunrt_1218 2부(⑦ A): 그 장(통과·실패 모두) 뒤 modeld 는 떨어진 장 셈을 처음 10장처럼 0 부터(pre_run_paused → run_count = 0) —
  쉬는 동안 못 받은 카메라 장을 떨어진 장으로 세어 'Driving Model Lagging' 이 뜨던 것(흉내 6.8~12.5초) 없앰. 끄면·False·자식 아님 = 늘 거짓.
+kova_prerunrt_1218 3부(⑧ B): 쉰 다음 장 한 장만, 완전 정차면 자세값(cameraOdometry)에 떨어진 장 0(pose_still_after_pause) — 서 있으면 쉰 0.25초도
+ 움직임 0, 맞물린 정차 넘김의 'TAKE CONTROL IMMEDIATELY · locationd Temporary Error' 2초 없앰. 움직이면·둘째 장부터·끄면 순정 그대로.
 """
 import math
 import threading
@@ -258,6 +263,7 @@ class SmallFirst:
     self.pre_pending = False  # kova_prerunrt_1218: the pre-runs still to come, at the hand-over (PRE_RUN_AT_HANDOVER)
     self.t_pre_end: float | None = None  # ... when they ended (clock)
     self._paused = False  # kova_prerunrt_1218 2부: they held modeld's frame loop this frame (pre_run_paused, read once)
+    self._pose_next = False  # kova_prerunrt_1218 3부: the frame after that one is next (pose_still_after_pause, read once)
 
   @classmethod
   def from_params(cls, params, chestnut: bool, models=None, long_smooth_s: float = 0.3, timeout: float = 60.) -> "SmallFirst":
@@ -471,7 +477,20 @@ class SmallFirst:
     frames that came meanwhile are not dropped frames, modeld counts its next frames' drops from zero (run_count = 0, as after
     its own fallback). Off, PRE_RUN_AT_HANDOVER False or no child: never (no pre-run here). KOVA: 가짜 입력으로 쉰 장이면 한 번만 참."""
     paused, self._paused = self._paused, False
+    if paused:
+      self._pose_next = True  # kova_prerunrt_1218 3부: the next frame's pose (pose_still_after_pause)
     return paused
+
+  def pose_still_after_pause(self, v_ego: float, car_standstill: bool) -> bool:
+    """kova_prerunrt_1218 3부 (the parent's ⑧ B): modeld right after the model's run, each frame before pre_run_paused - True for the
+    frame right after the one the pre-runs at the hand-over held (one frame: read once whatever the car does) when the car stands
+    still there (standstill(), the hand-over rule's STRICT one): that frame's pose goes to fill_pose_msg with no dropped frames, so
+    cameraOdometry is valid as the stock rule's other part (extrinsics_calibration_seen) says - standing, the camera frames missed
+    while the pre-runs held the frame loop moved nothing, the motion between the two frames the model saw is none either way. Moving
+    (a hand-over with nothing engaged), the frames after it, off, PRE_RUN_AT_HANDOVER False or no child: False (the stock rule: not
+    valid after dropped frames). KOVA: 쉰 다음 장 한 장만 — 완전 정차면 참(자세값 떨어진 장 0), 움직이면·둘째 장부터·끄면 거짓."""
+    after, self._pose_next = self._pose_next, False
+    return after and standstill(v_ego, car_standstill)
 
   def _loaded(self) -> None:
     model, load_s, reason = self.result
