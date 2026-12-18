@@ -90,6 +90,11 @@ from openpilot.kovapilot.vehicle.always_lateral import always_on_lateral_enabled
 from openpilot.kovapilot.vehicle.can_main_steer import can_lfa_button_engages, can_main_steer_enabled  # KOVA kova_canmain_1209
 from openpilot.kovapilot.vehicle.can_main_steer import can_oplong_main_enabled  # KOVA kova_canmain2_1210
 from openpilot.kovapilot.vehicle.always_lateral import tesla_always_on_lateral  # KOVA kova_teslaaolimpl_1210
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
+from openpilot.kovapilot.bridges.auto_engage_runtime import StepReads, panda_safety_ready
+from openpilot.kovapilot.config.parked_setting import fresh_message, stopped_in_park
+from openpilot.kovapilot.engagement.auto_engage import AutoEngage, AutoEngageInputs
+from openpilot.kovapilot.engagement.pedal_resume import accelerator_start_allowed, steering_blocks
 from openpilot.selfdrive.selfdrived.events import ET, EVENTS
 
 EventName = log.OnroadEvent.EventName
@@ -210,6 +215,11 @@ class AlwaysLateralRuntime:
     self.main_pending: str | None = None  # "driver" or "comma": the MAIN turned on and asks for always-on lateral
     self.drive_wait = DriveStartWait()
     self.gas_prev = False
+    self.cp = CP
+    self.departure = AutoEngage(seen_session=True) if (
+      self.available and CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.CANFD_LATERAL_DEPARTURE) else None
+    self.departure_engaged = False
+    self.departure_wait = DriveStartWait() if self.departure is not None else None
     # KOVA kova_teslaaolimpl_1210: the Tesla HW4.5 ends (_tesla_step). KOVA: 테슬라 HW4.5 끝
     self.tesla = self.available and tesla_always_on_lateral(CP)
     self.pedal_gesture = PedalGesture()
@@ -278,7 +288,33 @@ class AlwaysLateralRuntime:
       (CS.gearShifter in TESLA_GEAR_END_GEARS and CS.vEgo >= TESLA_GEAR_END_SPEED)
     return driver_off, end
 
-  def update(self, CS, sm, events, enabled: bool) -> None:
+  def _departure_request(self, cs, sm, events, *, initialized, auto_cruise_off, now_ns, enabled, manual, fault):
+    if self.departure is None:
+      return False
+    driving = cs.canValid and cs.gearShifter == GearShifter.drive
+    drive_wait = self.departure_wait.update(in_drive=driving, now_ns=now_ns)
+    reads = StepReads(self.cp, sm, events, now_ns)
+    ready = bool(initialized and cs.canValid and reads.services_fresh() and
+                 fresh_message(sm, now_ns, "deviceState") and sm["deviceState"].started and
+                 panda_safety_ready(self.cp, sm["pandaStates"]) and
+                 not (cs.steerFaultTemporary or cs.steerFaultPermanent))
+    # Braking before the first start simply blocks entry. Once engaged, existing steering rules still apply.
+    entry_ok = (auto_cruise_off and not self.engaged and not enabled and not cs.standstill and cs.vEgo > 0.1 and
+                not (cs.brakePressed or cs.regenBraking or cs.brakeHoldActive or cs.parkingBrake or cs.buttonEvents) and
+                reads.entry_unblocked())
+    parked = stopped_in_park(cs)
+    return self.departure.request(AutoEngageInputs(
+      now_ns=now_ns, parked=parked, stopped_off_drive=parked,
+      driving=driving, ready=ready and auto_cruise_off, entry_ok=entry_ok,
+      authority=ready, gas_pressed=cs.gasPressed, manual_engage=manual,
+      hard_stop=driving and fault, enabled=self.engaged or enabled, drive_wait=drive_wait,
+      steering_ok=not steering_blocks(cs.steeringAngleDeg),
+      accelerator_start_ok=accelerator_start_allowed(v_ego=cs.vEgo, v_ego_cluster=cs.vEgoCluster,
+                                                     lead_distance=reads.lead_distance(),
+                                                     blinker=cs.leftBlinker or cs.rightBlinker),
+    ))
+
+  def update(self, CS, sm, events, enabled: bool, *, initialized=False, auto_cruise_off=False, now_ns=0) -> None:
     """Call once per selfdrived step after the state machine; adds the alert events."""
     self.refused_press = False  # KOVA kova_kovaweb_1216_fix3b
     if not self.available:
@@ -288,6 +324,11 @@ class AlwaysLateralRuntime:
     cruise_engaged = enabled and not self.enabled_prev
     was_enabled = self.enabled_prev  # KOVA kova_teslaautocruiseimpl_1211: openpilot engaged in the last step
     self.enabled_prev = enabled
+    if enabled:
+      self.departure_engaged = False  # the established cruise path now owns the steering permission
+    cancel = any(be.type in (ButtonType.cancel, ButtonType.mainCruise) and be.pressed for be in CS.buttonEvents)
+    departure_stop = self.departure_engaged and (
+      cancel or not auto_cruise_off or not CS.canValid or CS.gearShifter != GearShifter.drive)
     # KOVA kova_canmain_1209: the CAN MAIN switch, every step (also while paused). KOVA: CAN MAIN 스위치
     main_request, main_off = self._can_main_step(CS) if self.can_main else (False, False)
     # KOVA kova_teslaaolimpl_1210: the Tesla HW4.5 ends, every step (the gesture follows the pedals). KOVA: 테슬라 끝, 걸음마다
@@ -313,7 +354,7 @@ class AlwaysLateralRuntime:
     # paused: steering waits, resumes by itself
     # KOVA kova_canmain_1209: the CAN MAIN off ends a pause too. KOVA: 쉬는 중에도 MAIN 꺼짐 = 끔
     # KOVA kova_teslaaolimpl_1210: a Tesla end is not a pause. KOVA: 테슬라 끝은 쉼이 아님
-    if self.engaged and pause_only and not lfa_pressed and not main_off and not tesla_off and not tesla_end:
+    if self.engaged and pause_only and not (lfa_pressed or main_off or tesla_off or tesla_end or departure_stop):
       self.paused = True
       self.active = False
       self.owner_prev = self.engaged and not enabled
@@ -334,11 +375,17 @@ class AlwaysLateralRuntime:
     # KOVA kova_canmain_1209: the CAN MAIN on asks like the LFA button; the MAIN off turns it off like the LFA button (not driver_off)
     # KOVA kova_canmain_1209: CAN MAIN 켜짐 = LFA 처럼 켬 요청, MAIN 꺼짐 = LFA 처럼 끔(driver_off 아님)
     request = request or (main_request and not steering and not has_event_type(events, ET.NO_ENTRY))
+    departure_request = self._departure_request(
+      CS, sm, events, initialized=initialized, auto_cruise_off=auto_cruise_off, now_ns=now_ns, enabled=enabled,
+      manual=lfa_pressed or cancel, fault=toggle_off or cancel or dm_terminal or rejected or
+      (system_fault and self.departure is not None and self.departure.ready_since is not None),
+    )
+    request = request or departure_request
     self.refused_press = settings_refused and lfa_pressed and not steering
 
     was_engaged = self.engaged
     self.state = next_lateral_state(self.state, LateralInputs(
-      mode_enabled=not (toggle_off or main_off or tesla_off or tesla_end),  # KOVA kova_canmain_1209: the CAN MAIN off; kova_teslaaolimpl_1210
+      mode_enabled=not (toggle_off or main_off or tesla_off or tesla_end or departure_stop),  # KOVA kova_canmain_1209: the CAN MAIN off; kova_teslaaolimpl_1210
       engage_requested=request,
       lateral_permitted=not (park_or_reverse or dm_terminal),
       safety_disable=system_fault or rejected,
@@ -346,6 +393,7 @@ class AlwaysLateralRuntime:
       driver_steering=False,
     ))
     self.active = self.state is LateralState.ACTIVE and not CS.regenBraking
+    self.departure_engaged = self.engaged and (self.departure_engaged or departure_request)
     if toggle_off:
       self.driver_off = True
     elif self.engaged or (cruise_engaged and not self.cruise_arms):

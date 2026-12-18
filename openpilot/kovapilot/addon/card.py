@@ -20,7 +20,7 @@ from openpilot.kovapilot.longitudinal.resume_set_speed import ResumeSetSpeed
 from openpilot.kovapilot.config.cruise_sync_settings import publish_applied_cruise_sync, read_cruise_sync_settings
 from openpilot.kovapilot.config.kova_params import KovaParamsStore, ParamsKovaParamsBackend
 from openpilot.kovapilot.config.kova_params_cache import CachedKovaValues, OnceValues
-from openpilot.kovapilot.vehicle.always_lateral import apply_always_on_lateral, read_always_on_steering
+from openpilot.kovapilot.vehicle.always_lateral import apply_always_on_lateral, apply_canfd_lateral_departure, read_always_on_steering
 from openpilot.kovapilot.vehicle.can_main_steer import apply_can_main_steer  # KOVA kova_canmain_1209
 from openpilot.kovapilot.lateral.lane_departure_haptic import apply_lane_departure_haptic, read_lane_departure_haptic
 from openpilot.kovapilot.vehicle.steer_stock_info import apply_steer_stock_info  # KOVA kova_stockinfo_1209
@@ -94,6 +94,7 @@ class CarAddon:
     auto_cruise = read_auto_cruise(self.params)
     apply_pedal_resume(self.CP, auto_cruise)
     apply_stock_auto_cruise(self.CP, auto_cruise)
+    apply_canfd_lateral_departure(self.CP, auto_cruise)
     # KOVA kova_paramstree2_1208 (janpoo 12/08 13:33·15:46): the stock camera MAIN/LFA sync and the stock HDA road class panda
     # flags are always on, no setting - the car and start decide as with both saved on before (supported car, openpilot longitudinal).
     # KOVA kova_paramstree2_1208: 순정 MAIN·LFA 맞추기·일반도로 HDA 늘 켬(설정 없음, 지원 차·종방향 판단은 그대로).
