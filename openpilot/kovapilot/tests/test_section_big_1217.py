@@ -18,7 +18,7 @@ import raylib_nb as rl
 
 from openpilot.kovapilot.display import section_hud
 from openpilot.kovapilot.display.screen_mode import SCREEN_MODE_CLOCK, SCREEN_MODE_DRIVING
-from openpilot.kovapilot.display.section_hud import BELOW_BOTTOM, BELOW_GAP, BELOW_LEFT, BELOW_MIN, RIGHT_MARGIN, TORQUE_TOP, section_pieces
+from openpilot.kovapilot.display.section_hud import BELOW_BOTTOM, BELOW_GAP, BELOW_LEFT, BELOW_MIN, BELOW_RIGHT, TORQUE_TOP, section_pieces
 from openpilot.kovapilot.longitudinal import limit_display as ld
 from openpilot.kovapilot.tests.test_clock_view import ALERTS, app, sm  # noqa: F401 (the fixtures)
 from openpilot.kovapilot.tests.test_limit_display_clock_1211 import H, RECT, page  # noqa: F401 (the fixture)
@@ -31,7 +31,8 @@ from openpilot.system.ui.lib.text_measure import measure_text_cached
 
 headless = pytest.mark.skipif(os.environ.get("RAYLIB_BACKEND") != "headless", reason="draws with the headless raylib backend")
 SETS = [80.0, 100.0, 105.0, 110.0, 115.0, 120.0, 145.0, 0.0]
-ROWS = {"ok": [["AVG 101", " • 0.9 km"], ["TARGET 105"]], "cannot_meet": [["AVG 101", " • 0.9 km"], ["CAN'T MEET"]],
+# kova_egpufix_1218: no target line (one line), "CAN'T MEET" a second line only when it cannot be met; the right end at BELOW_RIGHT (x 489)
+ROWS = {"ok": [["AVG 101", " • 0.9 km"]], "cannot_meet": [["AVG 101", " • 0.9 km"], ["CAN'T MEET"]],
         "start_unknown": [["AVG 101", " • 0.9 km"]], "unknown": [["SECTION 110"]]}
 
 
@@ -74,7 +75,7 @@ def test_two_larger_lines_left_aligned_under_the_limit_displays_place(app, page,
   assert len(tops) == len(rows) and tops[0] == pytest.approx(limit_place(rect, set_kph)[1] + 112 + BELOW_GAP)
   x, _ = limit_place(rect, set_kph)
   box = returned[0]
-  assert box.y == tops[0] and box.x + box.width <= rect.x + rect.width - RIGHT_MARGIN + 1e-3
+  assert box.y == tops[0] and box.x + box.width <= rect.x + rect.width - BELOW_RIGHT + 1e-3
   assert box.y + box.height <= rect.y + rect.height - BELOW_BOTTOM + 1e-3
   font = gui_app.font(FontWeight.SEMI_BOLD)
   line = section_hud.limit_left(x, hud._kova_limit.shown(ui_state))  # kova_sectionleft_1217: the limit display's left ink line
@@ -85,17 +86,17 @@ def test_two_larger_lines_left_aligned_under_the_limit_displays_place(app, page,
     ink = row_texts[0][2][0] + section_hud.ink_left(FontWeight.SEMI_BOLD, row_texts[0][1], size)
     width = sum(measure_text_cached(font, args[1], size).x for args in row_texts)
     if 0 < set_kph < 255:
-      assert ink == pytest.approx(line) or (size == BELOW_MIN and ink < line and box.x + box.width == pytest.approx(rect.x + rect.width - RIGHT_MARGIN))
+      assert ink == pytest.approx(line) or (size == BELOW_MIN and ink < line and box.x + box.width == pytest.approx(rect.x + rect.width - BELOW_RIGHT))
     else:  # kova_sectionleft_1217, the cruise off: from that line within 1 px (not past it, its first letter's ink right of it by its bearing)
       assert abs(row_texts[0][2][0] - line) <= 1
     assert row_texts[0][2][0] + width <= box.x + box.width + 1e-3
   dims = [args[5][3] == section_hud.DIM_COLOR.a for args in texts]
-  assert dims == [dim for _, dim in section_pieces(reader(SCENES[scene]), short=True)]  # the target dim as before
+  assert dims == [dim for text, dim in section_pieces(reader(SCENES[scene]), short=True) if not text.startswith(section_hud.TARGET_PIECE)]
   if set_kph in (100.0, 110.0, 120.0) and scene != "unknown":  # the usual three-digit set speeds (34 px centered, 19 to 22 px before)
     # kova_sectionleft_1217: the largest that fits — BELOW_TOP, or one size up from that line goes past the right margin
     up = size + 1
     rights = [line - section_hud.ink_left(FontWeight.SEMI_BOLD, row[0], up) + sum(measure_text_cached(font, text, up).x for text in row) for row in rows]
-    assert size == section_hud.BELOW_TOP or max(rights) > rect.x + rect.width - RIGHT_MARGIN
+    assert size == section_hud.BELOW_TOP or max(rights) > rect.x + rect.width - BELOW_RIGHT
 
 
 @headless
@@ -159,7 +160,7 @@ def test_right_of_the_limit_displays_place_as_before_when_two_lines_do_not_fit(a
   calls, returned = recorded(app, monkeypatch, lambda: hud._kova_section.draw_mici(rect, ui_state, hud._kova_limit))
   x, y = limit_place(rect, 80.0)
   assert (returned[0].x, returned[0].y) == pytest.approx((x + 136 + 8, y), abs=1e-3)  # kova_sectionfix_1214's place
-  assert [args[1] for name, args in calls if name == "draw_text_ex"] == ["AVG 101", "0.9 km", "TARGET 105"]
+  assert [args[1] for name, args in calls if name == "draw_text_ex"] == ["AVG 101", "0.9 km"]  # kova_egpufix_1218: no target
 
 
 @headless

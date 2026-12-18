@@ -250,6 +250,9 @@ def test_the_clock_hides_while_overlapped_and_comes_back_in_the_same_place(page)
 
 def test_both_show_when_they_do_not_overlap(page, monkeypatch):
   # the set speed shows with the limit and always meets the clock on this screen; without a set speed number they can be apart
+  # KOVA kova_egpufix_1218: the clock page's torque bar, eGPU icon and confidence ball (3 A·4 A) left out — every lit pixel is read here
+  monkeypatch.setattr(page.view._hud_renderer, "render_clock_bottom", lambda rect: None)
+  monkeypatch.setattr(page.view._confidence_ball, "render", lambda rect: None)
   page.feed.set_kph = 0.0
   page.offsets.append((16, 91))  # the clock at the bottom: under the limit's ink
   for _ in range(80):

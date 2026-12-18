@@ -106,7 +106,7 @@ def test_both_lines_from_the_limit_displays_left_ink(page, monkeypatch, scene, s
   size = sizes.pop()
   assert size >= BELOW_MIN
   assert max(inks) - min(inks) <= 1  # the two lines' ink from the same x
-  high = rect.x + rect.width - section_hud.RIGHT_MARGIN
+  high = rect.x + rect.width - section_hud.BELOW_RIGHT  # kova_egpufix_1218 (6 B): x 489
   if size > BELOW_MIN or abs(inks[0] - limit_left) <= 1:
     assert all(abs(ink - limit_left) <= 1 for ink in inks)  # on the limit display's left ink line
   else:  # 26 px from the line do not fit: moved left as far as needed only
@@ -128,7 +128,11 @@ def test_the_line_of_what_the_limit_display_draws_or_of_camera_in_its_place(page
     expected = limit_ink(page.frame(), x)
   else:
     expected = limit_ink(without, x)
-  assert drawn and len(inks) == 2 and all(abs(ink - expected) <= 1 for ink in inks)
+  # kova_egpufix_1218: one line (no target line); a short reason ('BUMP', 'TURN') puts the line right of x 489 at 26 px: moved left (6 B)
+  box, texts = drawn[-1]
+  rect = page.view._content_rect
+  moved = {size for *_, size in texts} == {BELOW_MIN} and box.x + box.width == pytest.approx(rect.x + rect.width - section_hud.BELOW_RIGHT)
+  assert drawn and len(inks) == 1 and (all(abs(ink - expected) <= 1 for ink in inks) or (moved and all(ink < expected for ink in inks)))
   assert kept(without, with_section)
 
 
@@ -157,14 +161,15 @@ def test_at_26_px_moved_left_only_as_far_as_needed_then_the_place_of_before(app,
   def draw():
     return hud._kova_section.draw_mici(rect, ui_state, hud._kova_limit)
   # a right margin that 26 px from the line miss by 10 px: 26 px moved left by those 10 px only, both lines
-  monkeypatch.setattr(section_hud, "RIGHT_MARGIN", rect.x + rect.width - (start + first - 10))
+  monkeypatch.setattr(section_hud, "BELOW_RIGHT", rect.x + rect.width - (start + first - 10))  # kova_egpufix_1218: the lines' right end
   calls, returned = recorded(app, monkeypatch, draw)
   texts = [args for name, args in calls if name == "draw_text_ex"]
   assert {args[3] for args in texts} == {BELOW_MIN} and returned[0].x + returned[0].width == pytest.approx(start + first - 10)
-  inks = [args[2][0] + section_hud.ink_left(FontWeight.SEMI_BOLD, args[1], BELOW_MIN) for args in texts if args[1] in ("AVG 101", "TARGET 105")]
-  assert inks == pytest.approx([line - 10, line - 10]) and returned[0].x >= rect.x + BELOW_LEFT
+  inks = [args[2][0] + section_hud.ink_left(FontWeight.SEMI_BOLD, args[1], BELOW_MIN) for args in texts if args[1] in ("AVG 101",)]
+  assert inks == pytest.approx([line - 10]) and returned[0].x >= rect.x + BELOW_LEFT  # kova_egpufix_1218: one line
   # no room from 'MAX' either: the place of before (right of the limit display's place, there the line under the set speed)
   monkeypatch.setattr(section_hud, "RIGHT_MARGIN", rect.width - BELOW_LEFT - first + 1)
+  monkeypatch.setattr(section_hud, "BELOW_RIGHT", rect.width - BELOW_LEFT - first + 1)  # kova_egpufix_1218: the two lines' own right end
   drawn = spy_lines(monkeypatch)
   _, returned = recorded(app, monkeypatch, draw)
   assert not drawn and (returned[0].x, returned[0].y) == pytest.approx((rect.x + 9, rect.y + 150))

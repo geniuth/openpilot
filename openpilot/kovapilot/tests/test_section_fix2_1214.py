@@ -44,7 +44,9 @@ NAMES = ("draw_rectangle_rounded", "draw_circle_gradient", "draw_text_ex")
 SHADOW = (81, (0, 0, 0, 127), (0, 0, 0, 0))  # radius, inner and outer color of the set speed's drop shadow
 # KOVA kova_sectionmerge_1217: 0cc2adcc7's comma four drawing as these tests record it (plain(), NAMES): '<scene>/<set kph>/<wide|narrow>'
 # -> its box and its calls (kova_sectionmerge_1217 s/gen_ref_merge2.py). KOVA: 기준 그림 = 0cc2adcc7 두 줄(장푸님 승인) 그린 부름 기록.
-REF = json.loads((Path(__file__).with_name("fixtures") / "section_two_lines_0cc2adcc7.json").read_text(encoding="utf-8"))
+# KOVA kova_egpufix_1218 (janpoo 12/18 18:40:10 승인): the reference is now this commit's drawing — one line under the limit display, no
+# target, its right end at x 489 — recorded the same way in fixtures/section_one_line_egpufix_1218.json (the 0cc2adcc7 file kept).
+REF = json.loads((Path(__file__).with_name("fixtures") / "section_one_line_egpufix_1218.json").read_text(encoding="utf-8"))
 
 
 def jsonable(value):

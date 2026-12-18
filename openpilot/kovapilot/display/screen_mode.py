@@ -36,6 +36,11 @@ TIME_VALID_INTERVAL = 1.0  # s, how often the wall clock is checked for being se
 
 # Place: the clock moves to a random place inside its area each time it appears, this far from every edge (px).
 CLOCK_MARGIN = 16
+# KOVA kova_egpufix_1218 (janpoo 12/18 18:35:55, 3 A·4 A F1): the clock's area leaves this much of the page's bottom and right edge (px)
+# to the torque bar (its ink from y 204 of 240), the eGPU icon (from y 195) and the confidence ball (its band from x 494) drawn on the
+# clock page too: with CLOCK_MARGIN each of the clock's places keeps their ink 4 px or more apart (all 2444 places measured).
+# KOVA: 시계 칸 아래 24·오른쪽 25 px 는 막대·eGPU 아이콘·확신 공 자리(시계 2444 자리 모두 4 px 넘게 — 잰 것).
+CLOCK_BOTTOM_CLEAR, CLOCK_RIGHT_CLEAR = 24, 25
 # a new place when the clock appears again after this long without being drawn (screen off, another page, a stalled frame)
 APPEAR_GAP = 0.5  # s
 # while it stays on screen it moves again every this many seconds (janpoo 12/03 14:29, ⑧ B: every 10 minutes)

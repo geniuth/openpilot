@@ -14,12 +14,14 @@ self._kova_section = SectionHud()) through the two properties here, which give t
 KOVA: 콤마 four HUD 의 시계 화면 왼쪽 위 그리기(믹스인) — 순정 hud_renderer.py 는 _render 끝 세 줄 + 핸들·설정 속도 줄.
 6부: 순정 1.0 성향 글이 보이는 동안(나타남·사라짐 포함) 그 밑에 걸리는 제한 숫자·까닭·구간 줄을 안 그림(자리는 그대로) — 감속은 그대로,
 순정 파일 줄 0(아래 속성 둘이 순정 __init__ 의 두 줄을 받아 성향 글 상태를 읽게 함).
+kova_egpufix_1218: the stock _draw_model_source keeps the eGPU icon on through _kova_chestnut_keep (its one line marked # KOVA), and
+the clock page draws the torque bar and the icon through render_clock_bottom. KOVA: eGPU 아이콘 남김 · 시계 화면 막대·아이콘.
 """
 import raylib_nb as rl
 
 from openpilot.kovapilot.display.limit_hud import LimitHud, ink
 from openpilot.kovapilot.display.section_hud import SectionHud
-from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.ui_state import ChestnutState, ui_state
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 
@@ -83,3 +85,17 @@ class MiciHudAddon:
       return boxes
     boxes += self._kova_limit.draw_mici(rect, ui_state)
     return boxes + self._kova_section.draw_mici(rect, ui_state, self._kova_limit, bool(boxes))
+
+  # KOVA kova_egpufix_1218 (janpoo 12/18 18:35:21 글 1583417378836840499 '수정한 egpu 표시가 안나오던데?', '1. B'): the stock
+  # _draw_model_source hides the eGPU icon 2.5 s after it changes; connected (green), FAILED and UNCOMPILED (orange) stay on screen
+  # (LOADING blinks and DISCONNECTED draws nothing as before; its alpha filter, place and size as before).
+  # KOVA: eGPU 아이콘 — 연결(초록)·FAILED·UNCOMPILED(주황)는 바뀐 뒤 2.5 s 가 지나도 계속 보임.
+  def _kova_chestnut_keep(self) -> bool:
+    return ui_state.chestnut_state in (ChestnutState.ACTIVE, ChestnutState.FAILED, ChestnutState.UNCOMPILED)
+
+  # KOVA kova_egpufix_1218 (janpoo 12/18 18:35:55 글 1583417520516505601 '시계화면에서도 조향바랑 모델 인식게이지도 표시됐으면해'):
+  # the clock page draws the torque bar and the eGPU icon as _render does — same place, size and rules (the bar hidden through
+  # set_torque_bar_hidden under a critical alert). KOVA: 시계 화면에도 조향 막대·eGPU 아이콘(주행 화면과 같은 자리·규칙).
+  def render_clock_bottom(self, rect: rl.Rectangle) -> None:
+    self._torque_bar.render(rect)
+    self._draw_model_source(rect)

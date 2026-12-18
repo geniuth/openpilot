@@ -256,6 +256,9 @@ class HudRenderer(MiciHudAddon, Widget):  # KOVA kova_up10_1215 5부: 시계 화
       self._chestnut_fade_time = rl.get_time()
       self._chestnut_icon = icon
     visible = loading or rl.get_time() - self._chestnut_fade_time < SET_SPEED_PERSISTENCE
+    # KOVA kova_egpufix_1218 (janpoo 12/18 18:35:21 '1. B'): connected (green), FAILED and UNCOMPILED (orange) stay on (kovapilot/addon).
+    # KOVA: eGPU 아이콘 연결·FAILED·UNCOMPILED 는 2.5 s 뒤에도 남김(LOADING·DISCONNECTED 그대로).
+    visible = visible or self._kova_chestnut_keep()
     alpha = self._chestnut_alpha_filter.update(visible)
     if alpha < 1e-2:
       return

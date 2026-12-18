@@ -36,6 +36,11 @@ under the limit display's reason ink (its top came over it from 32 px down).
 KOVA: 두 줄을 제한 표시 잉크 왼쪽 끝 선에 맞춤(첫 글자 잉크 기준, 제한 표시가 없으면 그 자리 'CAMERA' 선) · 34 → 26 px 중 맞는 것 ·
 26 px 로도 넘치면 그때만 꼭 필요한 만큼 왼쪽(크루즈 켜진 동안 'MAX' 오른쪽 8 px 안쪽으로는 안 감) · 그래도 안 되면 예전 자리 ·
 그림자는 제한 표시 까닭 글 잉크 밑 1 px 에서도 끝남(글씨가 작아져 그 위로 올라가지 않게).
+kova_egpufix_1218 (janpoo 12/18 18:40:10 글 1583418591515254898 '구간줄은 겹치지 않게 제한속도 밑에 위치시키고 수정 진행해줘'): the comma
+four without the target piece — the average and the distance in one line ('AVG 87 • 3.2 km'), "CAN'T MEET" a second line only when
+it cannot be met; with route guidance on its old place and pieces as before — and the lines under the limit display end at BELOW_RIGHT
+(5 px left of the confidence ball's band). The comma 3/3X as it was (section_pieces untouched).
+KOVA: 콤마 four 목표 조각 뺌(평균·남은 거리 한 줄, 못 맞춤만 둘째 줄 · 길 안내 켜진 동안은 그대로) · 오른쪽 끝 x 489.
 """
 import raylib_nb as rl
 
@@ -59,6 +64,9 @@ SHADOW_RADIUS, SHADOW_COLOR = 162 // 2, rl.Color(0, 0, 0, int(255 / 2))
 # (the torque bar's ink from y 204 and the recording dot's from y 198 of 240 [measured]).
 # KOVA: 콤마 four 제한 표시 밑 두 줄 — 112 px 밑 2 px, 글씨 34 → 26 px, 줄 간격 1.04 배, 왼쪽은 'MAX' 오른쪽 8 px 까지, 밑은 토크 막대·빨간 점 위 44 px.
 BELOW_GAP, BELOW_TOP, BELOW_MIN, BELOW_STEP, BELOW_LEFT, BELOW_BOTTOM = 2, 34, 26, 1.04, 111, 44
+# KOVA kova_egpufix_1218 (6 B): those lines end BELOW_RIGHT px left of the HUD's right edge — x 489 of 536, 5 px left of the confidence
+# ball's band (from x 494 [measured]); the comma four's target piece (section_pieces) not drawn. KOVA: 제한 밑 줄 오른쪽 끝 x 489 · 목표 조각.
+BELOW_RIGHT, TARGET_PIECE = 47, " • TARGET "
 # KOVA kova_sectionbig_1217: their shadow (SHADOW_RADIUS at most) ends over the torque bar's ink, TORQUE_TOP px over the HUD's bottom.
 # KOVA: 두 줄 그림자는 토크 막대(밑에서 36 px) 위에서 끝남.
 TORQUE_TOP = 36
@@ -205,7 +213,7 @@ class SectionHud:
     font = gui_app.font(FontWeight.SEMI_BOLD)
     rows = [pieces[:2]] + [[(text.removeprefix(" • "), dim)] for text, dim in pieces[2:]]
     line = limit_left(limit_x, limit_shown)
-    low, high = rect.x + BELOW_LEFT, rect.x + rect.width - RIGHT_MARGIN
+    low, high = rect.x + BELOW_LEFT, rect.x + rect.width - BELOW_RIGHT  # kova_egpufix_1218: clear of the confidence ball
     low = low if cruise_set else min(low, line)
     for size in range(BELOW_TOP, BELOW_MIN - 1, -1):
       widths = [[measure_text_cached(font, text, size).x for text, _ in row] for row in rows]
@@ -257,6 +265,10 @@ class SectionHud:
     drawn (the same box returned) while the personality popup (popup_ink) is over it. kova_sectionbig_1217: first in two larger lines
     under the limit display's place (_below, from its left line: kova_sectionleft_1217), right of it as above only when that does not fit."""
     if (pieces := section_pieces(self.section(ui_state), short=True)) and shown:
+      # KOVA kova_egpufix_1218 (janpoo 12/18 13:26:40 '구간 평균속도·남은 거리는 제한 속도 밑에', 18:40:10): no target piece on the comma four
+      # — with route guidance on as before (its old place, fbecb7e73). KOVA: 목표 조각 뺌(길 안내 켜진 동안은 그대로).
+      if not (ui_state.navigation_enabled and ui_state.nav_destination_set):
+        pieces = [piece for piece in pieces if not piece[0].startswith(TARGET_PIECE)]
       set_kph = ui_state.sm['carState'].vCruiseCluster
       set_text = str(round(set_kph * (1.0 if ui_state.is_metric else 0.621371))) if 0 < set_kph < 255 else "–"
       x, y = rect.x + 17 + measure_text_cached(gui_app.font(FontWeight.DISPLAY), set_text, 112).x + 8, rect.y + 6
