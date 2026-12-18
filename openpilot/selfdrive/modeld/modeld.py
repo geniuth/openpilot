@@ -486,6 +486,10 @@ def main(demo=False):
       model_output = None
     mt2 = time.perf_counter()
     model_execution_time = mt2 - mt1
+    # KOVA kova_prerunrt_1218 2부: after small_first's pre-runs at the hand-over held this loop (up to 0.35 s) the next frames' drops
+    # count from zero, as after the fallback above. KOVA: 넘기기 직전 가짜 입력으로 쉰 장 뒤 떨어진 장 셈 0(처음 10장처럼, 끄면 늘 거짓)
+    if small_first.pre_run_paused():
+      run_count = 0
 
     if model_output is not None:
       kova_meta_send = kova.new_meta()  # KOVA kova_up10_1215 5부 B: kovaModelMeta, made and sent just before modelV2

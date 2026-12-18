@@ -26,7 +26,9 @@ With the switch on (SMALL_MODEL_FIRST_KEY, under the labs switch, read once when
    logged when they change and once a minute; the wait in seconds goes into the hand-over line. kova_prerunrt_1218: with the big
    model in its child process (PRE_RUN_AT_HANDOVER) the first such frame runs the pre-runs instead, in this frame loop: the child
    moved to modeld's place first (RUN_CORE, RUN_PRIO), at most PRE_RUN_BUDGET_S in all, judged as before; that frame is still the
-   small model's, the hand-over comes at the next frame the conditions allow (no second pre-run); a failure is 5.
+   small model's, the hand-over comes at the next frame the conditions allow (no second pre-run); a failure is 5. kova_prerunrt_1218
+   2부: the camera frames that came while they held the frame loop are not dropped frames - after that frame (passed or failed)
+   modeld counts its next frames' drops from zero, as after its own fallback to the small model (pre_run_paused, run_count = 0).
 4. From the hand-over modeld's action (the model's own, before our additions) is joined over JOIN_SECONDS: the curvature as
    + (the small model's before - the big model's at the hand-over) * (1 - n/N) (joined()); the acceleration (JOIN_ACCEL) as if the
    0.3 s smoothing took a target going from the small model's last value to the big model's in a straight line over the same
@@ -66,6 +68,8 @@ kova_logfix_1218: 기록 줄은 log_lines.write 로(어떤 경우에도 예외 �
 가짜 입력 예외 이름 칸 = run_error.
 kova_prerunrt_1218(장푸님 18:32 'B'): 자식이면 가짜 입력 5번은 불러온 직후(0~3번·nice 10, 차 18:05 135~150 ms)가 아니라 넘길 수 있게 된 첫 장에
  modeld 장 실에서(자식을 7번·실시간으로 옮긴 뒤, 전체 0.35초 상한) — 통과면 다음 장부터 넘김, 실패면 작은 모델 계속.
+kova_prerunrt_1218 2부(⑦ A): 그 장(통과·실패 모두) 뒤 modeld 는 떨어진 장 셈을 처음 10장처럼 0 부터(pre_run_paused → run_count = 0) —
+ 쉬는 동안 못 받은 카메라 장을 떨어진 장으로 세어 'Driving Model Lagging' 이 뜨던 것(흉내 6.8~12.5초) 없앰. 끄면·False·자식 아님 = 늘 거짓.
 """
 import math
 import threading
@@ -253,6 +257,7 @@ class SmallFirst:
     self._gpu = None  # modeld's ChestnutGpuState (gpu_state)
     self.pre_pending = False  # kova_prerunrt_1218: the pre-runs still to come, at the hand-over (PRE_RUN_AT_HANDOVER)
     self.t_pre_end: float | None = None  # ... when they ended (clock)
+    self._paused = False  # kova_prerunrt_1218 2부: they held modeld's frame loop this frame (pre_run_paused, read once)
 
   @classmethod
   def from_params(cls, params, chestnut: bool, models=None, long_smooth_s: float = 0.3, timeout: float = 60.) -> "SmallFirst":
@@ -416,6 +421,7 @@ class SmallFirst:
     allow; failed: the small model this start (the failure way of a slow pre-run after the load). Never raises (the frame loop).
     KOVA: 넘길 수 있게 된 첫 장 — 자식을 7번·실시간으로 옮기고 가짜 입력 5번(전체 0.35초 상한), 통과면 다음 장부터 넘김, 실패면 작은 모델 계속."""
     self.pre_pending = False
+    self._paused = True  # kova_prerunrt_1218 2부: whatever their end, this frame loop waited (modeld reads it once)
     model = self.big
     t_begin = self.timer()
     try:
@@ -458,6 +464,14 @@ class SmallFirst:
       return model
     self._hand_over(reason, now, v_ego, cc, chestnut_state)
     return self.big
+
+  def pre_run_paused(self) -> bool:
+    """kova_prerunrt_1218 2부 (the parent's ⑦ A): modeld right after the model's run, each frame - True once (reading clears it)
+    after the frame its pre-runs at the hand-over held the frame loop (passed, slow, the budget or an error alike): the camera
+    frames that came meanwhile are not dropped frames, modeld counts its next frames' drops from zero (run_count = 0, as after
+    its own fallback). Off, PRE_RUN_AT_HANDOVER False or no child: never (no pre-run here). KOVA: 가짜 입력으로 쉰 장이면 한 번만 참."""
+    paused, self._paused = self._paused, False
+    return paused
 
   def _loaded(self) -> None:
     model, load_s, reason = self.result
