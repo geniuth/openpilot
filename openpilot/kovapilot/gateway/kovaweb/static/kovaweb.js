@@ -63,9 +63,9 @@ const STAGE_REASON = {
   busy: "다른 준비가 도는 중입니다",
   invalidTarget: "가지나 커밋 요청이 틀렸습니다",
   previousPending: "직전에 바꾼 판이 아직 확인 전입니다(잘 켜지면 다시 할 수 있습니다)",
-  noSpace: "저장 공간이 모자랍니다",
-  fetchFailed: "받지 못했습니다(연결)",
-  targetMissing: "그 커밋이 그 가지에 없습니다",
+  noSpace: "저장 공간이 부족합니다. 여유 공간을 확보한 뒤 다시 시도하세요",
+  fetchFailed: "브랜치를 받지 못했습니다. 콤마의 인터넷 연결과 원격 브랜치 이름을 확인하세요",
+  targetMissing: "선택한 브랜치에서 이 커밋을 찾을 수 없습니다. 브랜치와 커밋 번호를 확인하세요",
   guardUnsupported: "이 판은 켜지지 않을 때 되돌리는 보호 코드가 없어 준비하지 않았습니다",
   submoduleFetchFailed: "하위 저장소를 받지 못했습니다",
   lfsFailed: "큰 파일(LFS)을 받지 못했습니다",
@@ -334,6 +334,7 @@ function renderGit(doc) {
   if (stage.reason) text += " · " + (STAGE_REASON[stage.reason] || stage.reason);
   if (stage.detail) text += " (" + stageDetail(stage) + (stage.path ? " · " + stage.path : "") + ")";
   if (stage.checkedAt === "boot") text += " · 부팅 직전 검사에서 지금 판 그대로 둠";
+  if (doc.branchesError) text += " · 최신 브랜치 목록을 받지 못했습니다. 콤마의 인터넷 연결을 확인하고 목록을 새로 고치세요.";
   box.textContent = text;
   box.className = "kw-state " + (stage.phase === "failed" || stage.phase === "rolledBack" ? "error" :
     stage.phase === "ready" || stage.phase === "installed" ? "success" : "waiting");
@@ -360,6 +361,7 @@ function stageDetail(stage) {
 async function loadGit(refresh) {
   stopGitWatch();
   const doc = await gitCall("/api/git" + (refresh ? "?branches=1" : ""));
+  knownGit();
   renderGit(doc);
   watchGit(doc);
 }
@@ -393,9 +395,20 @@ function gitPreparing(doc) {
   return Boolean(doc && doc.stage && doc.stage.phase === "preparing");
 }
 
+// A lost POST response is not a failed operation. Reconcile using reads only.
+let preparePending = false;
+let gitUnknown = false;
+function unknownGit() {
+  gitUnknown = true;
+  message("판 변경 결과 미확인 — 다시 연결하면 콤마의 상태만 확인합니다. 변경 요청을 다시 보내지 마세요.", "warning");
+}
+function knownGit() {
+  if (gitUnknown) message("");
+  gitUnknown = false;
+}
 function watchGit(doc) {
   stopGitWatch();
-  if (!gitPreparing(doc) || kw.tab !== "git" || !kw.session || !kw.session.loggedIn) return;
+  if ((!gitUnknown && !gitPreparing(doc)) || kw.tab !== "git" || !kw.session || !kw.session.loggedIn) return;
   gitWatch.until = Date.now() + GIT_POLL.limitMs;
   gitWatch.timer = setTimeout(gitTick, GIT_POLL.everyMs);
 }
@@ -403,40 +416,57 @@ function watchGit(doc) {
 async function gitTick() {
   gitWatch.timer = null;
   const gen = gitWatch.gen;
-  if (kw.tab !== "git" || !kw.session || !kw.session.loggedIn || Date.now() >= gitWatch.until || gitWatch.pending > 0) return;
+  if (kw.tab !== "git" || !kw.session || !kw.session.loggedIn || gitWatch.pending > 0) return;
+  if (Date.now() >= gitWatch.until) { unknownGit(); return; }
   let doc;
   try {
     doc = await gitCall("/api/git");
   } catch (e) {
     if (gen !== gitWatch.gen) return;
-    if (e.status === 401) await refreshSession().catch(() => {}); else message(e.message, "error");
+    if (e.status === 401) await refreshSession().catch(() => {});
+    else if (!e.status || e.status >= 500) {
+      unknownGit();
+      if (Date.now() < gitWatch.until) gitWatch.timer = setTimeout(gitTick, GIT_POLL.everyMs);
+    } else message(e.message, "error");
     return;
   }
   if (gen !== gitWatch.gen || kw.tab !== "git") return;  // stopped or started again meanwhile: this answer is not drawn
+  knownGit();
   renderGit(doc);
-  if (gitPreparing(doc) && Date.now() < gitWatch.until) gitWatch.timer = setTimeout(gitTick, GIT_POLL.everyMs);
+  if (gitPreparing(doc)) {
+    if (Date.now() < gitWatch.until) gitWatch.timer = setTimeout(gitTick, GIT_POLL.everyMs);
+    else unknownGit();
+  }
 }
 
 async function gitBack() {
   if (document.visibilityState !== "visible" || kw.tab !== "git" || !kw.session || !kw.session.loggedIn || gitWatch.reading) return;
   gitWatch.reading = true;
   try { await loadGit(false); }
-  catch (e) { if (e.status === 401) await refreshSession().catch(() => {}); else message(e.message, "error"); }
+  catch (e) { if (e.status === 401) await refreshSession().catch(() => {}); else if (!e.status || e.status >= 500) { unknownGit(); watchGit(kw.git); } else message(e.message, "error"); }
   finally { gitWatch.reading = false; }
 }
 
 async function gitPrepare() {
+  if (preparePending || gitUnknown || gitPreparing(kw.git)) return;
   const branch = $("kw-git-branch").value;
   const commit = $("kw-git-commit").value.trim() || null;
   if (!branch) { message("가지를 골라 주세요.", "warning"); return; }
   if (commit !== null && !/^[0-9a-f]{40}$/.test(commit)) { message("커밋은 40자리 소문자 16진수입니다.", "warning"); return; }
+  preparePending = true;
   stopGitWatch();
   try {
     const doc = await gitCall("/api/git/prepare", { branch: branch, commit: commit });
     renderGit(doc);
     watchGit(doc);
-    message("준비를 시작했습니다. 지금 판은 그대로 돌고, 끝나면 다음 재부팅 때 바뀝니다.", "success");
-  } catch (e) { message(e.message, "error"); watchGit(kw.git); }
+    if (gitPreparing(doc)) message("준비를 시작했습니다. 지금 판은 그대로입니다.", "waiting");
+    else message("");  // renderGit already displays the actual result, including an immediate failure.
+  } catch (e) {
+    if (!e.status || e.status >= 500) unknownGit();
+    else if (e.code === "git_busy") message("다른 판을 준비 중입니다. 상태를 확인한 뒤 다시 시도하세요.", "warning");
+    else message(e.message, "error");
+    watchGit(kw.git);
+  } finally { preparePending = false; }
 }
 
 // KOVA kovaweb_1216 Git 통합(부모 12/16): 취소 답이 받았는지를 말함 — 못 받음(cancelDeferred)이면 다시 누르라고, 준비 중 취소를
@@ -681,6 +711,16 @@ async function refreshSession() {
   if (first) await openTab(first);
 }
 
+let sessionStarting = false;
+async function connectPage() {
+  if (kw.session || sessionStarting) return;
+  sessionStarting = true;
+  try { await refreshSession(); }
+  catch (e) {
+    message(e.status ? e.message : "콤마에 연결하지 못했습니다. 같은 와이파이 또는 VPN에 연결하고 콤마 주소를 확인하세요. 다시 연결하거나 이 화면으로 돌아오면 재시도합니다.", "error");
+  } finally { sessionStarting = false; }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   $("kw-pair-start").addEventListener("click", pairStart);
   $("kw-pair-add").addEventListener("click", () => pairConfirm("add"));
@@ -700,5 +740,8 @@ document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("focus", networkBack);
   document.addEventListener("visibilitychange", gitBack);
   window.addEventListener("focus", gitBack);
-  refreshSession().catch((e) => message(e.message, "error"));
+  window.addEventListener("online", gitBack);
+  window.addEventListener("online", connectPage);
+  window.addEventListener("focus", connectPage);
+  connectPage();
 });
