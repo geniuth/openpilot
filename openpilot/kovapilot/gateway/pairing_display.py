@@ -66,7 +66,7 @@ class PairingDisplay:
     width = gui_app.width
     size = 38 if width < 1400 else 58
     from openpilot.system.ui.lib.multilang import tr
-    label = f"{tr('Owner registration code')}: {code}"
+    label = f"{tr('Code')}: {code}"  # KOVA kova_codelabel_1219: short label, the long one was cut off on screen
     # Match draw_text_ex's scale and fallback, without caching a credential or a hash of it.
     extent = rl.measure_text_ex(font_fallback(font), label, size * FONT_SCALE, 1).x  # noqa: TID251
     at = rl.Vector2((width - extent) / 2, 12)
