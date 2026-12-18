@@ -369,7 +369,9 @@ class SelfdriveDAddon:
     if self.enabled and not was_enabled:
       self.engaged_mono = self.car_state_mono  # PANDA_DISALLOWED_STEPS: pandaStates after this one count
     if self.always_lateral is not None:
-      self.always_lateral.update(CS, self.sm, self.events, self.enabled)
+      self.always_lateral.update(CS, self.sm, self.events, self.enabled, initialized=self.initialized,
+                                 auto_cruise_off=self.auto_engage is not None and not self.auto_engage.requested,
+                                 now_ns=time.monotonic_ns())
       self._kova_settings_refused_press()  # KOVA kova_kovaweb_1216_fix3b (D9 A)
     # KOVA: with the automatic engagement on, the brake ending cruise plays no sound
     quiet_brake = self.auto_engage is not None and self.auto_engage.quiet_brake_disengage(

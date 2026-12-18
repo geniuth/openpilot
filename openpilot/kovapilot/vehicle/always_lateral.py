@@ -19,7 +19,7 @@ current behavior (the steering ends with cruise). The Tesla ends and pauses are 
 KOVA kova_teslaaolimpl_1210: 테슬라 모델 Y HW4.5(Gen2 — kovaFlags GEN2_LAYOUT·판다 Gen2 값·대시캠 아님)도 지원. 켬 = 브레이크·휠로 TACC 가
 꺼져도 조향 유지(bfayers 유지), 끔 = 지금 그대로(크루즈와 같이 꺼짐). 테슬라 끝·쉼은 bridges/always_lateral_runtime.py.
 """
-from opendbc.car.hyundai.values import HyundaiFlags
+from opendbc.car.hyundai.values import HyundaiFlags, HyundaiSafetyFlags
 from opendbc.car.tesla.values import TeslaKovaFlags, TeslaSafetyFlags  # KOVA kova_teslaaolimpl_1210
 from opendbc.car.kova_flags import KovaFlags, kova_flags  # KOVA kova_adrvonly2_1210: CarParams.kovaFlags
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
@@ -69,6 +69,15 @@ def always_on_lateral_lfa_only(CP) -> bool:
   # KOVA kova_lfabtn_1208: LFA 로만 켜는 차(설정 끔 CAN FD) — 크루즈 켜짐은 항시 조향을 켜지 않음
   # KOVA kova_adrvonly2_1210: the brand-independent KOVA flag in CarParams.kovaFlags (was CarParams.kovaAlwaysOnLateralLfaOnly)
   return bool(kova_flags(CP) & KovaFlags.ALWAYS_ON_LATERAL_LFA_ONLY)
+
+
+def apply_canfd_lateral_departure(CP, auto_cruise: bool) -> None:
+  flag = ALTERNATIVE_EXPERIENCE.CANFD_LATERAL_DEPARTURE
+  CP.alternativeExperience &= ~flag
+  if (not auto_cruise and always_on_lateral_enabled(CP) and not always_on_lateral_lfa_only(CP) and
+      always_on_lateral_supported(CP) and lfa_button_engages(CP) and CP.flags & HyundaiFlags.EV and
+      CP.safetyConfigs[-1].safetyModel == "hyundaiCanfd" and CP.safetyConfigs[-1].safetyParam & HyundaiSafetyFlags.EV_GAS):
+    CP.alternativeExperience |= flag
 
 
 def read_always_on_steering(store) -> bool:
