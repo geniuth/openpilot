@@ -44,7 +44,9 @@ With the switch on (SMALL_MODEL_FIRST_KEY, under the labs switch, read once when
 5. A big model error after the hand-over takes the stock way back to the small model (ChestnutActive False, bigModelFailed). A big
    model that does not load (or takes more than BIG_MODEL_TIMEOUT, or fails its pre-runs - after the load or at the hand-over) leaves
    the small model running: one line, ChestnutLoading off, ChestnutActive untouched (no bigModelFailed: the big model never drove),
-   no onroad cycle retry.
+   no onroad cycle retry. kova_egpuretry_1219: with the big model in its child process, a load that failed because the eGPU was not
+   ready yet (the PCIe link, a USB transfer, a MemoryError - egpu_retry) is tried again by a new child after a wait (RETRY), the small
+   model driving meanwhile and the hand-over as in 3.; the line and the record (KovaModelProvenance big.loadDetail) say how it went.
 Off (or no eGPU): SmallFirst says so (enabled False) and nothing here runs; modeld and selfdrived are as before.
 kova_smallthread_1217 (the car 12/17 19:36, switch on: modeld died 2.28 s after the small model started, 'usage of device CPU
 disallowed'): the big model loader and the watcher run with tinygrad flags of their own (tinygrad_threads.own_flags, copied from
@@ -81,6 +83,10 @@ kova_prerunrt_1218 3부(⑧ B): 쉰 다음 장 한 장만, 완전 정차면 자�
 kova_prerunrt_1218 4부(⑨ B): 넘길 때 가짜 입력이 실패하면(느림·상한·예외) 기다림을 그만둔 곧바로·끝내기(STOP) 전에 자식 주 실을 불러오기 자리로
  (OTHER·0~3번·nice 10 이상) — 자식이 끝나는 동안 7번을 같은 우선순위로 잡아 modeld 장이 밀리던 것(흉내 98 ms·떨어진 장 1) 없앰.
  통과·끔·False·자식 아님 = 그대로.
+kova_egpuretry_1219(장푸님 12/19 11:18 'carrot 처럼 준비될 때까지 기다렸다가 다시'): 자식이 못 올린 까닭이
+ '아직 준비 안 됨'(PCIe 링크 안 섬·USB 전송 실패·메모리)이면
+ 5·10·20·30·45초 기다렸다 새 자식으로 다시(링크 5번·USB 3번·메모리 1번까지, 첫 시도에서 180초 안, eGPU USB 가 있어야) — 그동안 작은 모델이 달리고
+ 넘김은 지금 규칙(B) 그대로. 그 밖의 오류·60초 넘음·가짜 입력 느림 = 지금처럼 다시 안 함. 기록(big.loadDetail)에 몇 번·종류·멈춘 까닭.
 """
 import math
 import threading
@@ -141,6 +147,9 @@ SUMMARY_S = 1.0  # the small model's line while the big one loads / 불러오는
 # kova_carrotproc_1217 (janpoo 22:31:57 'A'): the big model in a child process (big_model_proc.py); False: in the loader thread as
 # 18f40ca42. KOVA: 큰 모델을 따로 프로세스에서 — 끄면(False) 18f40ca42 의 실 꼴 그대로
 BIG_PROCESS = True
+# kova_egpuretry_1219 (janpoo 12/19 11:18:02 글 1583669710535397440 'carrot 처럼 준비될 때까지 기다렸다가 다시 시도'): with the big model in
+# its child process a load that failed because the eGPU was not ready yet is tried again by a new child after a wait - its kinds, waits
+# and limits in kovapilot/models/egpu_retry.py (RETRY ... RETRY_WINDOW_S), the small model driving meanwhile, the hand-over rule as above.
 
 LOADING, READY, BIG, DONE = "loading", "ready", "big", "done"
 
@@ -229,7 +238,9 @@ class SmallFirst:
 
   def __init__(self, enabled: bool, *, params=None, models=None, clock: Callable[[], float] = time.monotonic,
                clock_ns: Callable[[], int] = time.monotonic_ns, timer: Callable[[], float] = time.perf_counter,
-               log_line: Callable[[str, dict], None] | None = None, long_smooth_s: float = 0.3, timeout: float = 60.):
+               log_line: Callable[[str, dict], None] | None = None, long_smooth_s: float = 0.3, timeout: float = 60.,
+               sleep: Callable[[float], bool] | None = None, present: Callable[[], bool] | None = None,
+               retry_line: Callable[[str, dict], None] | None = None):
     self.enabled = bool(enabled)
     self.params = params
     self.models = models  # modeld's ModelChoice (kovapilot/addon/modeld.py): the KovaModelProvenance record
@@ -270,6 +281,13 @@ class SmallFirst:
     self.t_pre_end: float | None = None  # ... when they ended (clock)
     self._paused = False  # kova_prerunrt_1218 2부: they held modeld's frame loop this frame (pre_run_paused, read once)
     self._pose_next = False  # kova_prerunrt_1218 3부: the frame after that one is next (pose_still_after_pause, read once)
+    # kova_egpuretry_1219: set when modeld leaves the big model (_stop_big) - a wait for another try ends, no new child starts
+    self._cancel = threading.Event()
+    self._sleep = sleep if sleep is not None else self._cancel.wait  # (seconds) -> True when cancelled; tests pass their clock's
+    self._present = present  # the eGPU's USB there (helpers.chestnut_present when None)
+    self.retry_line = retry_line  # the kova_egpuretry lines (egpu_retry.cloudlog_line when None)
+    self.retry: dict | None = None  # how the child loads went (tries, the last kind, why it stopped): the line and the record
+    self._extend_until: float | None = None  # time.monotonic() the watcher waits for the loader at least, while a try is pending
 
   @classmethod
   def from_params(cls, params, chestnut: bool, models=None, long_smooth_s: float = 0.3, timeout: float = 60.) -> "SmallFirst":
@@ -286,10 +304,14 @@ class SmallFirst:
       from openpilot.kovapilot.models import big_model_proc
       spec = big_model_proc.factory_spec(factory)
       if spec is not None:
-        self.proc = big_model_proc.BigProcess(spec, cam_w, cam_h)
-        self.proc.start()
-        return self.proc.wait_loaded(self.timeout)
+        return self._big_in_child(big_model_proc, spec, cam_w, cam_h)
     return factory(cam_w, cam_h, True)
+
+  def _big_in_child(self, bmp, spec: str, cam_w: int, cam_h: int):
+    """kova_egpuretry_1219: the child's load, tried again after a wait while the eGPU is not ready yet (egpu_retry.load_in_child:
+    its kinds, waits and limits; one child at a time, each load at most self.timeout). KOVA: 준비 안 됐으면 기다렸다 새 자식으로 다시."""
+    from openpilot.kovapilot.models import egpu_retry
+    return egpu_retry.load_in_child(self, bmp, spec, cam_w, cam_h)
 
   def gpu_state(self, chestnut_state) -> None:
     """kova_carrotproc_1217: modeld's ChestnutGpuState (made before OutputHold watches it). On with BIG_PROCESS its eGPU metrics
@@ -301,7 +323,9 @@ class SmallFirst:
     big_model_proc.install_gpu_send(chestnut_state, lambda: self.big if hasattr(self.big, "kova_child") else None)
 
   def _stop_big(self, reason: str) -> None:
-    """kova_carrotproc_1217: the child process ended (never waits; its PID only), none started again this start (D3 A)."""
+    """kova_carrotproc_1217: the child process ended (never waits; its PID only), none started again this start (D3 A).
+    kova_egpuretry_1219: also a wait for another try ends and no new child starts."""
+    self._cancel.set()
     if self.proc is not None:
       self.proc.stop(reason)
 
@@ -329,7 +353,7 @@ class SmallFirst:
     hashed from here (this thread was made before modeld turned realtime; a thread made after would take its core and priority)."""
     model, reason = None, None
     try:
-      loader.join(self.timeout)
+      self._join_loader(loader)
       timed_out = loader.is_alive()
       if timed_out:
         self._stop_big("load_timeout")  # kova_carrotproc_1217: a child still loading is ended (the loader thread then ends too)
@@ -338,6 +362,9 @@ class SmallFirst:
       pre = self._pre_run(model) if model is not None and PRE_RUN and not self.pre_run_at_handover(model) else None
       if self.models is not None:
         self.models.big_end(model, timed_out, path)  # loaded: also when a pre-run keeps it out (the load itself was fine)
+        if self.retry is not None and (detail := getattr(self.models, "big_detail", None)) is not None:
+          # kova_egpuretry_1219: how the child loads went (tries, the kind, why it stopped) in the record
+          detail(dict(self.retry, timedOut=True) if timed_out else self.retry)
         if model is not None:
           self.models.provenance.start_hashes()
       if model is None:
@@ -349,6 +376,19 @@ class SmallFirst:
       model, reason = None, "watch_failed"
     load_s = self.clock() - (self.t_big if self.t_big is not None else self.t0)
     self.result = (model, round(load_s, 2), reason)
+
+  def _join_loader(self, loader: threading.Thread) -> None:
+    """The stock join (self.timeout); kova_egpuretry_1219: longer while the loader waits for or runs another try (_extend_until,
+    each try still at most self.timeout). KOVA: 다시 해 보는 동안만 더 기다림."""
+    end = time.monotonic() + self.timeout
+    while True:
+      loader.join(max(0., end - time.monotonic()))
+      if not loader.is_alive():
+        return
+      extend = self._extend_until
+      if extend is None or extend <= end:
+        return
+      end = extend
 
   @staticmethod
   def pre_run_at_handover(model) -> bool:
@@ -538,6 +578,9 @@ class SmallFirst:
     extra: more fields for the line (kova_prerunrt_1218 4부: child_back when the pre-runs at the hand-over raised)."""
     self.state = DONE
     self._put("ChestnutLoading", False)
+    if self.retry is not None and (self.retry.get("tries", 1) > 1 or self.retry.get("kind") is not None):
+      # kova_egpuretry_1219: the child loads behind it (tries, the last kind, why no other try)
+      extra = {"retry": dict(self.retry), **(extra or {})}
     self.log_line("big_failed", {"reason": reason, "load_s": load_s, "t_s": round(now - self.t0, 2), **(extra or {})})
     self._stop_big(reason or "big_failed")  # kova_carrotproc_1217: a child kept out (a slow pre-run) is ended
 

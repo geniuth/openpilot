@@ -31,6 +31,8 @@ to modeld's place just before them (kova_go_realtime) and each warmup waiting at
 kova_prerunrt_1218 4부 (the parent's ⑨ B): when they fail (slow, the budget or an error) modeld moves the child's main thread back to
 the loading place the moment it stops waiting, before the STOP (kova_go_back): what the child still does - the rest of a warmup, its
 STOP, its exit (in the sim 119 ms of CPU) - no longer holds modeld's core at modeld's priority.
+kova_egpuretry_1219: a failed load's exception carries the child's kind of the error (kova_retry: egpu_retry.kind) and its text
+(kova_why); small_first.SmallFirst.big_model then may start a new child after a wait (RETRY), never two at a time.
 KOVA: 켜면 큰 모델은 modeld 가 띄운 자식(새 파이썬)에서 만들고 돌림 — 부모는 eGPU 를 안 열고, 장마다 카메라 두 장을 이름 없는 공유 메모리에
 베끼고 신호 → 0.100초 안 답, 늦거나 죽으면 지금 '큰 모델 실패' 길로 작은 모델. 기억칸 여분도 자식 안. 자식은 부모가 죽으면 스스로 끝남.
 """
@@ -279,7 +281,11 @@ class BigProcess:
     _, _, status, child_s, _, extra = answer
     if status != "OK":
       self.stop("load_failed")
-      raise RuntimeError(f"the big model process failed to load: {extra.get('error')}")
+      # kova_egpuretry_1219: the child's kind of the error (egpu_retry, None: no other try) and its text go with the exception
+      err = RuntimeError(f"the big model process failed to load: {extra.get('error')}")
+      err.kova_retry = extra.get("retry")
+      err.kova_why = extra.get("error")
+      raise err
     self.log("loaded", pid=self.proc.pid, load_s=round(child_s, 2), rss_mb=extra.get("rss_mb"))
     self.proxy = BigModelProxy(self, extra)
     return self.proxy

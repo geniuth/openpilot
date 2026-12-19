@@ -12,6 +12,8 @@
 Its lines: cloudlog 'kova_bigproc' (side 'child'): start, loaded, backup, rt, late (a frame over LATE_S: the first, then once a
 minute with the counts), stop, failed (step, why) / died with the reason - kova_logfix_1218: through log_lines.write (never raising;
 the failure's text is why: 'error' is the line's own, so cloudlog.event raised on it and the line was lost).
+kova_egpuretry_1219: a failed build also says its kind (egpu_retry.kind: not_ready / usb / memory / None) in the failed line (retry)
+and in its LOADED answer, so modeld can wait for the eGPU and start a new child (small_first.RETRY).
 KOVA: 큰 모델 자식 프로세스 몸 — modeld 가 띄움. 불러오기·데우기·장마다 실행·NaN 기억칸·SMU 읽기, 부모가 사라지면 곧바로 끝.
 """
 import argparse
@@ -40,6 +42,15 @@ def _log(phase: str, **fields) -> None:
     log_lines.write(cloudlog, "kova_bigproc", phase, fields, side="child", error=True)
   except Exception:
     pass
+
+
+def _retry_kind(exc: BaseException) -> str | None:
+  """kova_egpuretry_1219: egpu_retry.kind (NOT_READY / USB / MEMORY / None); never raises."""
+  try:
+    from openpilot.kovapilot.models import egpu_retry
+    return egpu_retry.kind(exc)
+  except Exception:
+    return None
 
 
 def _rss_mb() -> float | None:
@@ -122,8 +133,11 @@ class Worker:
         raise RuntimeError(f"frame size {self.model.frame_copy_size} != {self.args.fsz}")
     except Exception as e:
       text = f"{type(e).__name__}: {e}"
-      _log("failed", step="build", why=text, tb=traceback.format_exc(limit=8))
-      self.reply("LOADED", 0, "ERROR", time.monotonic() - t0, 0, {"error": text})
+      # kova_egpuretry_1219: the kind of the error with all it carries (its causes: the PCIe link under 'no target for AMD', the USB
+      # read under the MemoryError of 12/19) - only this process has the exception itself. KOVA: 실패 종류(아직 준비 안 됨 등)도 부모에게
+      retry = _retry_kind(e)
+      _log("failed", step="build", why=text, retry=retry, tb=traceback.format_exc(limit=8))
+      self.reply("LOADED", 0, "ERROR", time.monotonic() - t0, 0, {"error": text, "retry": retry})
       return False
     info = {"vision_input_names": list(getattr(self.model, "vision_input_names", ("img", "big_img"))),
             "output_slices": getattr(self.model, "output_slices", None), "rss_mb": _rss_mb()}

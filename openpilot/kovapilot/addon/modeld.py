@@ -74,6 +74,11 @@ class ModelChoice:
     else:
       self.provenance.loaded(BIG, path)
 
+  def big_detail(self, detail: dict) -> None:
+    """KOVA kova_egpuretry_1219: how the big model's child loads went (small_first.SmallFirst.retry: tries, the last kind of error,
+    why there was no other try) - the record's big.loadDetail, read by the app and kovaweb. KOVA: 못 올린 까닭·몇 번 해 봤는지."""
+    self.provenance.big_detail(detail)
+
   def load_small(self, load, path):
     self.provenance.begin_load(LOCAL, path)
     model = load()
