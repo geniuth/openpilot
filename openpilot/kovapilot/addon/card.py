@@ -38,6 +38,7 @@ from openpilot.kovapilot.vehicle.stock_auto_cruise import apply_stock_auto_cruis
 from openpilot.kovapilot.vehicle.auto_blinker import apply_auto_blinker, read_auto_blinker_mode
 from openpilot.kovapilot.vehicle.auto_blinker import apply_adrv_blinker_hold  # KOVA kova_adrvhold2_1209
 from openpilot.kovapilot.vehicle.auto_blinker import read_adrv_blinker_hold  # KOVA kova_adrvonly2_1210
+from openpilot.kovapilot.vehicle.steer_torque_limit import apply_steer_torque_limit  # KOVA kova_latdelay_1219
 from openpilot.kovapilot.vehicle.radar_scc_check import RadarSccCheck, radar_scc_check_supported, read_radar_scc_moved
 from openpilot.selfdrive.pandad import can_list_to_can_capnp
 from openpilot.selfdrive.car.radartracksd import publish_radar_tracks, radar_in_card
@@ -122,6 +123,10 @@ class CarAddon:
     # no switch - asked with the automatic turn signal running 2 on this car (the start fingerprint showed the camera 0x1EA).
     # KOVA kova_adrvonly2_1210: 운전자 깜빡이 0x1EA 유지 비트(자동 방향지시등 실제 값 2 ∧ 위 깜빡이 비트 ∧ 지원 차, 시동마다 한 번 — 다음 시동부터).
     apply_adrv_blinker_hold(self.CP, read_adrv_blinker_hold(self.params, self.CP))
+    # KOVA kova_latdelay_1219 (janpoo 12/19 09:14:24 '3.A', 09:19 받음): the steering torque limit (steering.torque_limit) bit, also
+    # chosen once per session, on the CAN cars of the 255 list only; the opendbc car controller reads it at update.
+    # KOVA kova_latdelay_1219: 조향 힘 한도 비트(255 목록 CAN 차만, 시동마다 한 번 — 다음 시동부터), carcontroller 는 update 때 읽음.
+    apply_steer_torque_limit(self.CP, self.params)
     # KOVA kova_sorentolongimpl_1207: the radar rewiring check of this start, on the cars it is for (decision 1 A)
     self.radar_scc_check = RadarSccCheck(self.CP, self.params) if radar_scc_check_supported(self.CP) else None
 

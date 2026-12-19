@@ -58,6 +58,7 @@ TREE = {
                # KOVA kova_lcsub_1210: the one-touch hold under the lane change 2 right after the speed matching (was 121 under the turn signal)
                ("steering.lane_change_one_touch_hold", 113, None, "steering.lane_change_mode"), ("steering.auto_blinker", 120, None, None),
                ("steering.lateral_delay", 130, None, None),  # KOVA kova_latdelay_1219: the new steering delay
+               ("steering.torque_limit", 131, None, None),  # KOVA kova_latdelay_1219: the new steering torque limit
                ("steering.stock_hands_off_clear", 140, None, None)],  # kova_paramstree2_1208: last (the tree 140)
   "cruise": [("cruise.accelerator_sync", 100, None, None),
              ("navigation.speed_camera_profile", 120, "navigation.speed_limits", None),
@@ -109,8 +110,8 @@ def test_1_the_tree_and_the_lfa_settings_as_they_were():
   # KOVA kova_adrvonly2_1210 (proposed, janpoo 12/10 10:17 '가'): - the labs 0x1EA switch (25)
   # KOVA kova_mobilecam_1215: + navigation.mobile_camera_slowdown (26). KOVA: 이동식 카메라 감속 새 설정 하나 더해 26.
   # KOVA kova_smallfirst_1217: + labs.small_model_first (27). KOVA: 작은 모델 먼저 새 설정 하나 더해 27.
-  # KOVA kova_latdelay_1219: + steering.lateral_delay (28). KOVA: 조향 늦음 새 설정 하나 더해 28.
-  assert sum(len(rows) for rows in TREE.values()) == len(CATALOG["settings"]) == 28
+  # KOVA kova_latdelay_1219: + steering.lateral_delay (28), + steering.torque_limit (29). KOVA: 조향 늦음·조향 힘 한도 더해 29.
+  assert sum(len(rows) for rows in TREE.values()) == len(CATALOG["settings"]) == 29
   # the new parents: the lane change speed under the lane change 1 or 2 (its conditions as before), the one-touch hold under the
   # automatic turn signal 2 (no value condition any more), the diagnostics under the labs switch (then its two conditions)
   speed = BY_KEY["cruise.lane_change_speed"]["dependencies"]

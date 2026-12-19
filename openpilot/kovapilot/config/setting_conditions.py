@@ -65,6 +65,9 @@ class CarFacts:
   # KOVA kova_latdelay_1219 (janpoo 12/19 08:36:51 '토크 차량에서만', 09:14:24 승인): torqueSteering (steering.lateral_delay).
   # KOVA kova_latdelay_1219: 토크 조향 차 조건.
   torque_steering: bool | None = None
+  # KOVA kova_latdelay_1219 (janpoo 12/19 09:14:24 '3.A'): steerTorqueLimitRaisable (steering.torque_limit).
+  # KOVA kova_latdelay_1219: 조향 힘 한도 올림 차 조건.
+  steer_torque_raisable: bool | None = None
 
 
 def _guarded(predicate, cp) -> bool | None:
@@ -144,6 +147,14 @@ def torque_steering(cp) -> bool:
   return cp.steerControlType == car.CarParams.SteerControlType.torque  # lagd LateralDelaySetting.read
 
 
+# KOVA kova_latdelay_1219 (janpoo 12/19 09:14:24 '3.A', 09:19 받음): a car whose steering torque limit may go above the stock 255 -
+# the one judgement in opendbc (hyundai/kova_steer_limit.raisable: the CAN torque cars of the 255 list whose panda limit is 384);
+# card sets the bit only there (kovapilot/vehicle/steer_torque_limit.py). KOVA kova_latdelay_1219: 조향 힘 한도 올림 차 — 판단은 opendbc 한 곳.
+def steer_torque_limit_raisable(cp) -> bool:
+  from opendbc.car.hyundai.kova_steer_limit import raisable
+  return raisable(cp)  # card apply_steer_torque_limit
+
+
 def openpilot_auto_engage_capable(cp) -> bool:
   """openpilot longitudinal engages by itself (bridges/auto_engage_runtime.py AutoEngageRuntime.supported). KOVA
   kova_sorentolongimpl_1207 (janpoo 12/07 15:11:13 '나', RESULT2 3-1 decision 4 A): on a Hyundai/Kia only where its panda
@@ -177,7 +188,8 @@ def car_facts(cp) -> CarFacts:
                   lane_departure_haptic=_guarded(lane_departure_haptic_capable, cp),  # KOVA kova_ldwvib_1209
                   adrv_blinker_hold=_guarded(adrv_blinker_hold_capable, cp),  # KOVA kova_adrvhold2_1209
                   road_limit_target=_guarded(road_limit_target_capable, cp),  # KOVA kova_teslanavlimitimpl_1211
-                  torque_steering=_guarded(torque_steering, cp))  # KOVA kova_latdelay_1219
+                  torque_steering=_guarded(torque_steering, cp),  # KOVA kova_latdelay_1219
+                  steer_torque_raisable=_guarded(steer_torque_limit_raisable, cp))  # KOVA kova_latdelay_1219
 
 
 def longitudinal_state(release_branch: bool, facts: CarFacts | None) -> tuple[bool | None, bool, bool | None]:
@@ -245,6 +257,7 @@ def condition_states(facts: CarFacts | None, *, release_branch: bool, longitudin
     "laneDepartureHaptic": fact("lane_departure_haptic"),  # KOVA kova_ldwvib_1209. KOVA: 차선 이탈 진동 지원 차
     "adrvBlinkerHold": fact("adrv_blinker_hold"),  # KOVA kova_adrvhold2_1209. KOVA: 운전자 깜빡이 0x1EA 유지 지원 차
     "torqueSteering": fact("torque_steering"),  # KOVA kova_latdelay_1219. KOVA: 토크 조향 차
+    "steerTorqueLimitRaisable": fact("steer_torque_raisable"),  # KOVA kova_latdelay_1219. KOVA: 조향 힘 한도 올림 차
     # KOVA kova_paramstree2_1208: stockLfaGreenCapable (kova_lfagreen3_1208) retired with its setting. KOVA: LFA 켜기 차 조건 은퇴.
   }
 

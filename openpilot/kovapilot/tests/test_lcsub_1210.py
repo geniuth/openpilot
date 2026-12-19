@@ -171,8 +171,8 @@ def old_catalog(undo_road_limit_sync=False, undo_tesla_text=False,  # KOVA kova_
   return old
 
 
-LATDELAY_KEYS = {"steering.lateral_delay"}  # KOVA kova_latdelay_1219
-LATDELAY_CONDITIONS = {"torqueSteering"}  # KOVA kova_latdelay_1219
+LATDELAY_KEYS = {"steering.lateral_delay", "steering.torque_limit"}  # KOVA kova_latdelay_1219
+LATDELAY_CONDITIONS = {"torqueSteering", "steerTorqueLimitRaisable"}  # KOVA kova_latdelay_1219
 
 
 OLD = old_catalog()
@@ -417,7 +417,7 @@ def test_5_kovalink_draws_it_under_the_lane_change():
   old = kovalink_groups(gateway_items(OLD, values, met), OLD)
   head = [("steering.lane_centering", 0), ("steering.lane_centering_low", 0), (LANE, 0), (SPEED, 1)]
   # KOVA kova_latdelay_1219: + the steering delay (130) between the turn signal and the hands-off warning removal
-  tail = [("steering.lateral_delay", 0), ("steering.stock_hands_off_clear", 0)]
+  tail = [("steering.lateral_delay", 0), ("steering.torque_limit", 0), ("steering.stock_hands_off_clear", 0)]
   assert new["steering"] == head + [(HOLD, 1), (BLINKER, 0)] + tail
   assert old["steering"] == head + [(BLINKER, 0), (HOLD, 1)] + tail
   # KOVA kova_smallfirst_1217: + the small model first switch last in the labs group, drawn under the labs switch (1)

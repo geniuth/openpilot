@@ -350,8 +350,8 @@ NEW_1217 = "labs.small_model_first"
 
 # KOVA kova_latdelay_1219: the new steering delay and its condition left out the same way (its row, its condition state).
 # KOVA: 조향 늦음 새 칸·새 조건도 빼고 해시(옛 해시 그대로).
-NEW_1219 = ("steering.lateral_delay",)
-NEW_1219_CONDITIONS = ("torqueSteering",)
+NEW_1219 = ("steering.lateral_delay", "steering.torque_limit")
+NEW_1219_CONDITIONS = ("torqueSteering", "steerTorqueLimitRaisable")
 
 
 def _without_new_1215(judged):

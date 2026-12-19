@@ -72,6 +72,16 @@
       }
     },
     {
+      "id": "steering.torque_limit",
+      "name": "조향 힘 한도",
+      "state": "unsupported",
+      "reason": "이 차에 없음: 조향 힘 한도 올림 지원",
+      "guide": {
+        "ko": "'조향 힘 한도': 이 차는 지원 안 함(조향 힘 한도를 올릴 수 없는 차(현대·기아 CAN 토크 조향 중 순정 한도가 255 인 차만 — 나머지는 이미 판다 한도))",
+        "en": "'Steering torque limit': not supported on this car (the steering torque limit cannot be raised on this car (only the Hyundai/Kia CAN torque steering cars whose stock limit is 255 - the others are at the panda limit already))"
+      }
+    },
+    {
       "id": "engagement.auto_cruise",
       "name": "자동 크루즈",
       "state": "supported",

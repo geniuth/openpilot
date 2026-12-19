@@ -8,6 +8,7 @@ from openpilot.common.constants import ACCELERATION_DUE_TO_GRAVITY
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.common.pid import PIDController
+from openpilot.kovapilot.vehicle.steer_torque_limit import torque_steer_max  # KOVA kova_latdelay_1219: steering.torque_limit
 
 # At higher speeds (25+mph) we can assume:
 # Lateral acceleration achieved by a specific car correlates to
@@ -35,6 +36,9 @@ VERSION = 1
 class LatControlTorque(LatControl):
   def __init__(self, CP, CI, dt):
     super().__init__(CP, CI, dt)
+    # KOVA kova_latdelay_1219 (janpoo 12/19 09:14:24 '3.A'): with a raised steering torque limit (kovaFlags) the limit is C / 255, so
+    # the PID limits and the saturation follow it; else 1.0. KOVA kova_latdelay_1219: 조향 힘 한도 차는 한계 C/255, 아니면 1.0 그대로.
+    self.steer_max = torque_steer_max(CP, self.steer_max)
     self.torque_params = CP.lateralTuning.torque.as_builder()
     self.torque_from_lateral_accel = CI.torque_from_lateral_accel()
     self.lateral_accel_from_torque = CI.lateral_accel_from_torque()

@@ -168,6 +168,12 @@
       "title": {"ko": "토크 조향 차", "en": "Torque steering car"},
       "guide": {"ko": "핸들을 힘(토크)으로 돌리는 차", "en": "a car whose wheel openpilot turns by torque"},
       "unsupportedReason": {"ko": "토크 조향 차만(각도 조향 차는 자동)", "en": "torque steering cars only (angle steering cars run Automatic)"}
+    },
+    {
+      "id": "steerTorqueLimitRaisable",
+      "title": {"ko": "조향 힘 한도 올림 지원(현대·기아 CAN, 순정 한도 255 차)", "en": "Steering torque limit raise support (Hyundai/Kia CAN, stock limit 255)"},
+      "guide": {"ko": "순정 조향 힘 한도가 255 인 현대·기아 CAN 토크 조향 차(판다 한도 384)", "en": "a Hyundai/Kia CAN torque steering car whose stock steering torque limit is 255 (panda limit 384)"},
+      "unsupportedReason": {"ko": "조향 힘 한도를 올릴 수 없는 차(현대·기아 CAN 토크 조향 중 순정 한도가 255 인 차만 — 나머지는 이미 판다 한도)", "en": "the steering torque limit cannot be raised on this car (only the Hyundai/Kia CAN torque steering cars whose stock limit is 255 - the others are at the panda limit already)"}
     }
   ],
   "settings": [
@@ -432,6 +438,32 @@
       "description": {
         "ko": "콤마가 조향을 시킨 뒤 차가 실제로 따라오기까지의 시간입니다. 자동은 시속 80 km 넘게 달리는 동안 스스로 배운 값을 씁니다(배우기 전에는 차 기본값). 값을 고르면 그 값으로 고정합니다(조향 계획·토크 제어·토크 학습이 모두 같은 값을 씀). 배우기는 계속하지만 고른 값이 배운 값으로 저장되지는 않습니다. 각도 조향 차는 늘 자동입니다. 재부팅 뒤 첫 시동부터 적용됩니다.",
         "en": "The time from comma's steering request until the car actually follows. Automatic uses the value learned while driving above 80 km/h (the car's default before that). A chosen value is used fixed instead (the steering plan, the torque control and the torque learning all take it); learning goes on, and the chosen value is never saved as the learned one. Angle steering cars always run Automatic. Applies from the first start after a reboot."
+      },
+      "access": "readWrite",
+      "risk": "control",
+      "applyPolicy": "restart",
+      "applyTiming": "reboot",
+      "savePolicy": "anytime",
+      "availability": "available"
+    },
+    {
+      "key": "steering.torque_limit",
+      "statusTitle": {"ko": "조향 힘 한도", "en": "Steering torque limit"},
+      "offValue": 255,
+      "readers": ["openpilot.kovapilot.vehicle.steer_torque_limit"],
+      "dependencies": [
+        {"condition": "steerTorqueLimitRaisable", "title": {"ko": "조향 힘 한도 올림 지원", "en": "Steering torque limit raise support"}}
+      ],
+      "groupId": "steering",
+      "order": 131,
+      "type": "enum",
+      "options": [255, 288, 320, 352, 384],
+      "optionTitles": {"255": {"ko": "255 (기본)", "en": "255 (default)"}, "288": {"ko": "288 (+13%)", "en": "288 (+13%)"}, "320": {"ko": "320 (+25%)", "en": "320 (+25%)"}, "352": {"ko": "352 (+38%)", "en": "352 (+38%)"}, "384": {"ko": "384 (+51%)", "en": "384 (+51%)"}},
+      "defaultValue": 255,
+      "title": {"ko": "조향 힘 한도", "en": "Steering torque limit"},
+      "description": {
+        "ko": "콤마가 핸들을 돌리는 힘의 한도입니다. 올리면 급커브에서 핸들을 더 세게 돌릴 수 있습니다(255까지는 같은 요구에 같은 힘, 그 위만 고른 한도까지). 운전자가 반대로 핸들을 잡는 동안은 지금 한도 그대로입니다. 이 차 순정 조향 보조는 255 넘게 시키지 않아서 EPS 경고(조향 장치 고장)가 뜰 수 있습니다 — 뜨면 255로 되돌리세요. 판다 한도(384)는 바뀌지 않습니다. 지원 차량(현대·기아 CAN 토크 조향 중 순정 한도가 255 인 차: 쏘렌토 등)만. 재부팅 뒤 첫 시동부터 적용됩니다.",
+        "en": "The limit of the torque comma turns the wheel with. Raised, it can turn the wheel harder in sharp curves (up to 255 the same request gives the same torque, only above it up to the chosen limit). While the driver holds the wheel against it, the limit stays as before. This car's stock steering assist never asks for more than 255, so an EPS warning (steering fault) may come on - then go back to 255. The panda limit (384) does not change. Supported vehicles (the Hyundai/Kia CAN torque steering cars whose stock limit is 255, e.g. the Sorento) only. Applies from the first start after a reboot."
       },
       "access": "readWrite",
       "risk": "control",

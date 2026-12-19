@@ -43,6 +43,7 @@ DASHCAM_FACTS = {
   # kova_adrvhold2_1209: + the condition adrvBlinkerHold (the driver's turn signal hold by 0x1EA, Hyundai/Kia CAN FD angle steering)
   "adrvBlinkerHold": "unsupported",
   "torqueSteering": "unsupported",  # KOVA kova_latdelay_1219: + the condition torqueSteering (dashcam). KOVA: 새 조건 칸
+  "steerTorqueLimitRaisable": "unsupported",  # KOVA kova_latdelay_1219: + steerTorqueLimitRaisable. KOVA: 새 조건 칸
 }
 
 
