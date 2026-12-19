@@ -61,6 +61,7 @@ KEY_TEXT = {
   "power.auto_power_off_minutes": {"openpilot/kovapilot/config/power_off_settings.py"},
   "cruise.openpilot_longitudinal": {"openpilot/kovapilot/gateway/native_longitudinal.py"},
   "software.auto_update": {"openpilot/kovapilot/gateway/auto_update.py"},
+  "steering.lateral_delay": {"openpilot/kovapilot/lateral/lateral_delay.py"},  # KOVA kova_latdelay_1219: the new key (its constant)
 }
 
 
@@ -105,7 +106,8 @@ def test_t1_keys_are_unique_and_written_only_where_they_were():
   # KOVA kova_adrvonly2_1210 (proposed, janpoo 12/10 10:17 '가'): - steering.driver_blinker_adrv_hold (25)
   # KOVA kova_mobilecam_1215: + navigation.mobile_camera_slowdown (26)
   # KOVA kova_smallfirst_1217: + labs.small_model_first (27)
-  assert len(KEYS) == len(set(KEYS)) == 27
+  # KOVA kova_latdelay_1219: + steering.lateral_delay (28)
+  assert len(KEYS) == len(set(KEYS)) == 28
   assert not set(KEYS) & RETIRED_KEYS and not set(KEYS) & set(RENAMED_KEYS)
   found = defaultdict(set)
   for path, text in _sources():
@@ -160,6 +162,7 @@ def _readers():
   from openpilot.kovapilot.lateral.lane_departure_haptic import read_lane_departure_haptic  # kova_ldwvib_1209
   from openpilot.kovapilot.navigation.navcamd import read_mobile_camera  # kova_mobilecam_1215
   from openpilot.kovapilot.models.small_first import read_small_model_first  # KOVA kova_smallfirst_1217
+  from openpilot.kovapilot.lateral.lateral_delay import read_lateral_delay  # KOVA kova_latdelay_1219
 
   def store(params):
     from openpilot.kovapilot.config.kova_params import ParamsKovaParamsBackend
@@ -193,6 +196,7 @@ def _readers():
     "navigation.speed_bump_profile": lambda p: camera_runtime.read_profile(p, "navigation.speed_bump_profile"),
     "navigation.mobile_camera_slowdown": read_mobile_camera,  # kova_mobilecam_1215
     "labs.small_model_first": read_small_model_first,  # KOVA kova_smallfirst_1217: the new key
+    "steering.lateral_delay": stored(read_lateral_delay),  # KOVA kova_latdelay_1219: the new key
     "navigation.road_speed_limit_lower": stored(read_road_limit_sync),  # KOVA kova_limitlower_1208: the new key
     "display.onroad_screen_mode": load_screen_mode,
     "display.onroad_brightness_mode": lambda p: load_display_brightness(p).mode,

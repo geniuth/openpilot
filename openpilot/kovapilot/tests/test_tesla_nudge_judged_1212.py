@@ -348,9 +348,17 @@ NEW_1215 = "navigation.mobile_camera_slowdown"
 NEW_1217 = "labs.small_model_first"
 
 
+# KOVA kova_latdelay_1219: the new steering delay and its condition left out the same way (its row, its condition state).
+# KOVA: 조향 늦음 새 칸·새 조건도 빼고 해시(옛 해시 그대로).
+NEW_1219 = ("steering.lateral_delay",)
+NEW_1219_CONDITIONS = ("torqueSteering",)
+
+
 def _without_new_1215(judged):
-  new = (NEW_1215, NEW_1217)  # KOVA kova_smallfirst_1217: + NEW_1217
-  return {saved: (states, {key: {**item, "dependents": [d for d in item["dependents"] if d not in new]} for key, item in result.items()
+  new = (NEW_1215, NEW_1217, *NEW_1219)  # KOVA kova_smallfirst_1217: + NEW_1217; KOVA kova_latdelay_1219: + NEW_1219
+  def kept(states):  # KOVA kova_latdelay_1219: without the new conditions
+    return {k: v for k, v in states.items() if k not in NEW_1219_CONDITIONS}
+  return {saved: (kept(states), {key: {**item, "dependents": [d for d in item["dependents"] if d not in new]} for key, item in result.items()
                            if key not in new}) for saved, (states, result) in judged.items()}
 
 

@@ -131,7 +131,8 @@ def _by_key(catalog):
 # KOVA kova_teslanavlimitimpl_1211 (janpoo 10:35:47 '1. A'): undo_road_limit_sync: also undo this change (for the hash). KOVA: 해시 볼 때 되돌림
 def old_catalog(undo_road_limit_sync=False, undo_tesla_text=False,  # KOVA kova_teslasettingsimpl_1212: + undo_tesla_text
                 undo_mobile_camera=False,  # KOVA kova_mobilecam_1215: + undo_mobile_camera
-                undo_small_model_first=False):  # KOVA kova_smallfirst_1217: + undo_small_model_first
+                undo_small_model_first=False,  # KOVA kova_smallfirst_1217: + undo_small_model_first
+                undo_latdelay=False):  # KOVA kova_latdelay_1219: + undo_latdelay
   """The 4b091e360 catalog: today's with the hold back in its place (order 121, the automatic turn signal 2 before the lane change 2)
   and its old title (also in the labs switch's dependency on it); OLD_CATALOG_SHA256 holds it to those bytes."""
   old = deepcopy(RAW)
@@ -163,7 +164,15 @@ def old_catalog(undo_road_limit_sync=False, undo_tesla_text=False,  # KOVA kova_
   # KOVA kova_smallfirst_1217: also undo the new small model first switch (for the hash). KOVA: 작은 모델 먼저 새 칸도 되돌림
   if undo_small_model_first:
     old["settings"] = [setting for setting in old["settings"] if setting["key"] != "labs.small_model_first"]
+  # KOVA kova_latdelay_1219: also undo the new steering delay setting and its condition (for the hash). KOVA: 조향 늦음 새 칸·조건도 되돌림
+  if undo_latdelay:
+    old["settings"] = [setting for setting in old["settings"] if setting["key"] not in LATDELAY_KEYS]
+    old["conditions"] = [condition for condition in old["conditions"] if condition["id"] not in LATDELAY_CONDITIONS]
   return old
+
+
+LATDELAY_KEYS = {"steering.lateral_delay"}  # KOVA kova_latdelay_1219
+LATDELAY_CONDITIONS = {"torqueSteering"}  # KOVA kova_latdelay_1219
 
 
 OLD = old_catalog()
@@ -175,8 +184,9 @@ def test_0_the_old_catalog_is_4b091e360():
   # KOVA kova_teslasettingsimpl_1212: and the Tesla description lines undone. KOVA: 테슬라 설명 줄도 되돌려 같은 해시
   # KOVA kova_mobilecam_1215: and the mobile camera slowdown undone. KOVA: 이동식 카메라 감속도 되돌려 같은 해시
   # KOVA kova_smallfirst_1217: and the small model first switch undone. KOVA: 작은 모델 먼저도 되돌려 같은 해시
+  # KOVA kova_latdelay_1219: and the steering delay undone. KOVA: 조향 늦음도 되돌려 같은 해시
   assert _sha(old_catalog(undo_road_limit_sync=True, undo_tesla_text=True, undo_mobile_camera=True,
-                          undo_small_model_first=True)) == OLD_CATALOG_SHA256
+                          undo_small_model_first=True, undo_latdelay=True)) == OLD_CATALOG_SHA256
   assert _sha(RAW) != OLD_CATALOG_SHA256
   assert RAW == CATALOG  # the bundled catalog is the file as it is
 
@@ -406,8 +416,10 @@ def test_5_kovalink_draws_it_under_the_lane_change():
   new = kovalink_groups(gateway_items(CATALOG, values, met), CATALOG)
   old = kovalink_groups(gateway_items(OLD, values, met), OLD)
   head = [("steering.lane_centering", 0), ("steering.lane_centering_low", 0), (LANE, 0), (SPEED, 1)]
-  assert new["steering"] == head + [(HOLD, 1), (BLINKER, 0), ("steering.stock_hands_off_clear", 0)]
-  assert old["steering"] == head + [(BLINKER, 0), (HOLD, 1), ("steering.stock_hands_off_clear", 0)]
+  # KOVA kova_latdelay_1219: + the steering delay (130) between the turn signal and the hands-off warning removal
+  tail = [("steering.lateral_delay", 0), ("steering.stock_hands_off_clear", 0)]
+  assert new["steering"] == head + [(HOLD, 1), (BLINKER, 0)] + tail
+  assert old["steering"] == head + [(BLINKER, 0), (HOLD, 1)] + tail
   # KOVA kova_smallfirst_1217: + the small model first switch last in the labs group, drawn under the labs switch (1)
   assert new["labs"] == old["labs"] == [(LABS, 0), ("cruise.accelerator_sync_stock_shadow", 1), (TAP, 1),
                                        ("labs.small_model_first", 1)]

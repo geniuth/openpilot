@@ -258,6 +258,14 @@ The launch and leaving a turn run while openpilot longitudinal is engaged (selfd
 
 `cruise.lead_restart_response` (Off / Slow / Normal / Fast) was removed (retired key). A saved value is ignored and dropped the next time the settings are saved or initialized.
 
+## Steering delay (kova_latdelay_1219)
+
+`steering.lateral_delay` (`조향 늦음`, Steering delay; janpoo 2026-12-19 08:36:51 '2.A로 하고 토크 차량에서만 코바웹에서 보이게', 09:14:24 '㉠.B 3.A'; default `0` Automatic, Steering group, order 130, condition `torqueSteering`): `0` Automatic or `25`..`60` (0.01 s, 0.25..0.60 s in steps of 0.05). The steering delay is one number: lagd (`selfdrive/locationd/lagd.py`) starts from `CarParams.steerActuatorDelay` + 0.2 s, learns it above 50 mph (80.5 km/h) and sends it as `lateralDelay.lateralDelay`, which modeld (when the steering is planned), latcontrol_torque (through controlsd) and torqued all read. With a value, lagd still learns (status, estimate, std, valid blocks, calPerc as before) but the message it sends carries that value in `lateralDelay`; the `LiveDelay` it caches every 60 s is the learned message (a chosen value never becomes the next start's learned value). Read once when lagd starts (`kovapilot/lateral/lateral_delay.py`, `setting_conditions.car_effective`), so it applies from the first start after a reboot. Condition `torqueSteering` (`CarParams.steerControlType` torque; no CarParams = unknown): an angle steering car always runs Automatic and the setting shows 'not supported on this car' in KovaLink and is not listed in kovaweb. Automatic, a reading that fails or a value that is not an option: lagd sends the learned bytes as before.
+
+## 조향 늦음 (kova_latdelay_1219)
+
+`steering.lateral_delay`(기본 `0` 자동, 조향 130, 조건 `torqueSteering`): `0` 자동 또는 `25`~`60`(0.01초 단위, 0.25~0.60초). 차의 조향 늦음은 lagd 가 내는 값 하나(`lateralDelay.lateralDelay`: 시작값 steerActuatorDelay+0.2초, 시속 80.5 km 넘을 때만 배움)를 modeld·토크 제어·토크 학습이 같이 씀. 값을 고르면 lagd 가 보내는 메시지의 그 칸만 고른 값, 배우기와 60초마다의 LiveDelay 저장은 배운 그대로. lagd 시작 때 한 번 읽음(재부팅 뒤 첫 시동부터). 조건 `torqueSteering`(토크 조향 차, CarParams 없으면 모름): 각도 조향 차는 늘 자동, 링크는 '지원 안 함', 코바웹은 안 보임. 자동·읽기 실패·이상값 = 지금과 바이트 같음.
+
 ## Other settings (short)
 
 Each is defined in `kova_params.json` (title, description shown in KovaLink, values, default, conditions); this is where it acts.

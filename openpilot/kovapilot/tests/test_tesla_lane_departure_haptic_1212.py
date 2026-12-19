@@ -187,7 +187,8 @@ def test_only_the_accelerator_sync_reads_that_condition():
 # ---- ⑬ the 25 settings ------------------------------------------------------------------------------------------------------
 def test_the_tesla_hw45_shows_two_settings_differently():
   # KOVA kova_mobilecam_1215: + navigation.mobile_camera_slowdown; KOVA kova_smallfirst_1217: + labs.small_model_first
-  assert len(SETTINGS) == 27
+  # KOVA kova_latdelay_1219: + steering.lateral_delay (unsupported on the Tesla: angle steering, both sides the same)
+  assert len(SETTINGS) == 28
   for alpha, saved in ((False, False), (False, True), (True, True), (True, False)):
     cp = tesla(alpha)
     new = states(cp, saved=saved)

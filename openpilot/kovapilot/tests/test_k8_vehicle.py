@@ -45,10 +45,12 @@ STOCK_CRUISE_FACTS = {
   "laneDepartureHaptic": "unsupported",
   # kova_adrvhold2_1209: + the condition adrvBlinkerHold (the driver's turn signal hold by 0x1EA, Hyundai/Kia CAN FD angle steering)
   "adrvBlinkerHold": "unsupported",
+  "torqueSteering": "met",  # KOVA kova_latdelay_1219: + the condition torqueSteering (the LKA torque K8). KOVA: 새 조건 칸
 }
 # KOVA kova_teslanavlimitimpl_1211 (janpoo 10:35:47 '1. A'): + roadLimitSyncCapable = openpilotCruiseSpeedOwner (unknown). KOVA: 새 조건 칸
 DASHCAM_FACTS = {**STOCK_CRUISE_FACTS, "openpilotCruiseSpeedOwner": "unknown", "roadLimitSyncCapable": "unknown", "stockCruiseSpeedOwner": "unknown",
-                 "independentLateralControl": "unsupported", "blindSpotMonitor": "unsupported"}
+                 "independentLateralControl": "unsupported", "blindSpotMonitor": "unsupported",
+                 "torqueSteering": "unsupported"}  # KOVA kova_latdelay_1219: a dashcam car steers nothing. KOVA: 새 조건 칸
 
 
 class FakeParams:

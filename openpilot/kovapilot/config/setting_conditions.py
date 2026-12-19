@@ -62,6 +62,9 @@ class CarFacts:
   # KOVA kova_teslanavlimitimpl_1211 (janpoo 12/11 09:13:08): the road speed limit sync takes the comma target only on this car once
   # openpilot longitudinal runs (the car keeps the set speed, stock_plan.road_limit_path). KOVA: 테슬라 = 목표만 길.
   road_limit_target: bool | None = None
+  # KOVA kova_latdelay_1219 (janpoo 12/19 08:36:51 '토크 차량에서만', 09:14:24 승인): torqueSteering (steering.lateral_delay).
+  # KOVA kova_latdelay_1219: 토크 조향 차 조건.
+  torque_steering: bool | None = None
 
 
 def _guarded(predicate, cp) -> bool | None:
@@ -131,6 +134,16 @@ def road_limit_target_capable(cp) -> bool:
   return stock_plan_only(cp)  # card road_limit_path (ROAD_LIMIT_TARGET with openpilot longitudinal and PCM cruise)
 
 
+# KOVA kova_latdelay_1219 (janpoo 12/19 08:36:51 '토크 차량에서만'): a torque steering car - lagd runs the fixed lateral delay
+# (steering.lateral_delay) only there (kovapilot/lateral/lateral_delay.py running_lateral_delay, by car_effective).
+# KOVA kova_latdelay_1219: 토크 조향 차(각도 조향 차는 늘 자동 늦음) — 판단은 이 한 곳.
+def torque_steering(cp) -> bool:
+  from opendbc.car.structs import car
+  if cp.dashcamOnly or cp.notCar or cp.passive:
+    return False  # no steering at all (as card publishes a dashcam car)
+  return cp.steerControlType == car.CarParams.SteerControlType.torque  # lagd LateralDelaySetting.read
+
+
 def openpilot_auto_engage_capable(cp) -> bool:
   """openpilot longitudinal engages by itself (bridges/auto_engage_runtime.py AutoEngageRuntime.supported). KOVA
   kova_sorentolongimpl_1207 (janpoo 12/07 15:11:13 '나', RESULT2 3-1 decision 4 A): on a Hyundai/Kia only where its panda
@@ -163,7 +176,8 @@ def car_facts(cp) -> CarFacts:
                   hands_off_clear=_guarded(hands_off_clear_capable, cp), auto_cruise=_guarded(auto_cruise_capable, cp),
                   lane_departure_haptic=_guarded(lane_departure_haptic_capable, cp),  # KOVA kova_ldwvib_1209
                   adrv_blinker_hold=_guarded(adrv_blinker_hold_capable, cp),  # KOVA kova_adrvhold2_1209
-                  road_limit_target=_guarded(road_limit_target_capable, cp))  # KOVA kova_teslanavlimitimpl_1211
+                  road_limit_target=_guarded(road_limit_target_capable, cp),  # KOVA kova_teslanavlimitimpl_1211
+                  torque_steering=_guarded(torque_steering, cp))  # KOVA kova_latdelay_1219
 
 
 def longitudinal_state(release_branch: bool, facts: CarFacts | None) -> tuple[bool | None, bool, bool | None]:
@@ -230,6 +244,7 @@ def condition_states(facts: CarFacts | None, *, release_branch: bool, longitudin
     "autoCruiseCapable": fact("auto_cruise"),
     "laneDepartureHaptic": fact("lane_departure_haptic"),  # KOVA kova_ldwvib_1209. KOVA: 차선 이탈 진동 지원 차
     "adrvBlinkerHold": fact("adrv_blinker_hold"),  # KOVA kova_adrvhold2_1209. KOVA: 운전자 깜빡이 0x1EA 유지 지원 차
+    "torqueSteering": fact("torque_steering"),  # KOVA kova_latdelay_1219. KOVA: 토크 조향 차
     # KOVA kova_paramstree2_1208: stockLfaGreenCapable (kova_lfagreen3_1208) retired with its setting. KOVA: LFA 켜기 차 조건 은퇴.
   }
 
