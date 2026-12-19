@@ -190,7 +190,10 @@ def main() -> None:
     web_parts.append(owner_part(owner_pairing, pairing_stop if owner_pairing is not None else None, lan[0].registry))
     # device settings, any vehicle state: immediate or reserved for the next boot (kovaweb/settings.py, [전달 ①])
     from openpilot.kovapilot.gateway.kovaweb.settings import settings_part
-    web_parts.append(settings_part(store, native=native_longitudinal, auto_update=auto_update))
+    # KOVA kova_latdelay_1219 (janpoo 12/19 09:14:24 '㉠.B'): and the KovaLink condition source, so kovaweb lists only what this car takes
+    # KOVA kova_latdelay_1219: 링크와 같은 조건 출처 — 코바웹은 이 차가 하는 설정만 보임
+    web_parts.append(settings_part(store, native=native_longitudinal, auto_update=auto_update,
+                                   conditions=partial(vehicle_dependency_conditions, vehicle_params)))
     # Git: a picked origin version prepared outside the running folder, for the next boot (kovaweb/git.py, git_stage.py, [전달 ③])
     from openpilot.kovapilot.gateway.kovaweb.git import git_part
     web_parts.append(git_part(BASEDIR))
