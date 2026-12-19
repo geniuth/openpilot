@@ -68,6 +68,9 @@ class CarFacts:
   # KOVA kova_latdelay_1219 (janpoo 12/19 09:14:24 '3.A'): steerTorqueLimitRaisable (steering.torque_limit).
   # KOVA kova_latdelay_1219: 조향 힘 한도 올림 차 조건.
   steer_torque_raisable: bool | None = None
+  # KOVA kova_teslatick_1219 (janpoo 12/19 17:27:18 '추천대로 진행해봐'): the Tesla whose TACC number the accelerator sync raises with
+  # wheel ticks (any longitudinal). KOVA kova_teslatick_1219: 악셀 동기화 휠 올림 테슬라(종방향 무관) 조건.
+  set_speed_tick: bool | None = None
 
 
 def _guarded(predicate, cp) -> bool | None:
@@ -155,6 +158,14 @@ def steer_torque_limit_raisable(cp) -> bool:
   return raisable(cp)  # card apply_steer_torque_limit
 
 
+# KOVA kova_teslatick_1219 (janpoo 12/19 17:19:10 '1. A', 17:27:18 '추천대로 진행해봐'): the Tesla Model Y HW4.5 whose TACC number the
+# accelerator sync raises with copies of one right scroll wheel tick (the tick form measured; card apply_set_speed_tick with openpilot
+# longitudinal). KOVA kova_teslatick_1219: 휠 올림 테슬라(HW4.5) — 판단은 이 한 곳.
+def set_speed_tick_capable(cp) -> bool:
+  from openpilot.kovapilot.vehicle.stock_set_speed_tick import set_speed_tick_car
+  return set_speed_tick_car(cp)  # card apply_set_speed_tick (and openpilot longitudinal)
+
+
 def openpilot_auto_engage_capable(cp) -> bool:
   """openpilot longitudinal engages by itself (bridges/auto_engage_runtime.py AutoEngageRuntime.supported). KOVA
   kova_sorentolongimpl_1207 (janpoo 12/07 15:11:13 '나', RESULT2 3-1 decision 4 A): on a Hyundai/Kia only where its panda
@@ -189,7 +200,8 @@ def car_facts(cp) -> CarFacts:
                   adrv_blinker_hold=_guarded(adrv_blinker_hold_capable, cp),  # KOVA kova_adrvhold2_1209
                   road_limit_target=_guarded(road_limit_target_capable, cp),  # KOVA kova_teslanavlimitimpl_1211
                   torque_steering=_guarded(torque_steering, cp),  # KOVA kova_latdelay_1219
-                  steer_torque_raisable=_guarded(steer_torque_limit_raisable, cp))  # KOVA kova_latdelay_1219
+                  steer_torque_raisable=_guarded(steer_torque_limit_raisable, cp),  # KOVA kova_latdelay_1219
+                  set_speed_tick=_guarded(set_speed_tick_capable, cp))  # KOVA kova_teslatick_1219
 
 
 def longitudinal_state(release_branch: bool, facts: CarFacts | None) -> tuple[bool | None, bool, bool | None]:
@@ -235,8 +247,12 @@ def condition_states(facts: CarFacts | None, *, release_branch: bool, longitudin
   # the comma target only (Tesla: TACC keeps the set speed) - unsupported with openpilot longitudinal off, saved or on (off showed 'turn
   # openpilot longitudinal on and start again', then unsupported once on). Other cars as before; roadLimitSyncCapable is set above.
   # KOVA kova_teslasettingsimpl_1212: 테슬라(목표만 길 차) = 콤마 종방향 끔·저장만·켬 모두 '지원 안 함'(안내 어긋남 바로잡음), 다른 차 그대로.
+  # KOVA kova_teslatick_1219 (janpoo 12/19 17:19:10 '1. A', 17:27:18 '추천대로 진행해봐' = plan ④ '콤마 종방향을 켰을 때 지원 안 함을 푼니다(현대와
+  # 같은 조건)'): the Tesla whose TACC number the sync raises with wheel ticks (set_speed_tick) takes the openpilot longitudinal state
+  # (met once it runs; off or saved: 'turn it on and start again'); the other Teslas of the target path stay unsupported.
+  # KOVA kova_teslatick_1219: 휠 올림 테슬라(HW4.5) = 콤마 종방향 상태(켬이면 됨), 그 밖 테슬라 그대로 '지원 안 함'.
   if pcm_cruise and facts is not None and facts.road_limit_target:
-    openpilot_speed_owner = UNSUPPORTED
+    openpilot_speed_owner = longitudinal if facts.set_speed_tick else UNSUPPORTED
 
   def fact(name):
     return _condition(getattr(facts, name) if facts is not None else None)

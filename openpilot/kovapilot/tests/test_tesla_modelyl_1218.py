@@ -108,8 +108,13 @@ def test_kovalink_shows_the_blocked_features_unsupported():
   (c_yl, s_yl), (c_hw45, s_hw45) = kovalink(params(YL)), kovalink(params(HW45))
   for condition in BLOCKED_CONDITIONS:
     assert c_yl[condition] == c_hw45[condition] != sc.UNSUPPORTED, condition
-  assert c_yl == c_hw45
-  assert {k: v["visibility"] for k, v in s_yl.items()} == {k: v["visibility"] for k, v in s_hw45.items()}
+  # KOVA kova_teslatick_1219 (janpoo 12/19 17:27:18, the intended change): the accelerator sync wheel tick is on the HW4.5 only (its tick
+  # form measured, the Model Y L stays unsupported) - that condition and its one setting differ, every other as before (expected values only).
+  # KOVA kova_teslatick_1219: 악셀 동기화 휠 올림은 HW4.5 만(Y L 지원 안 함 그대로) — 그 조건·설정 하나만 다름, 그 밖 같음(기대값만)
+  assert c_yl == {**c_hw45, "openpilotCruiseSpeedOwner": sc.UNSUPPORTED}
+  assert c_hw45["openpilotCruiseSpeedOwner"] == c_hw45[sc.LONGITUDINAL]
+  assert {k: v["visibility"] for k, v in s_yl.items()} == {**{k: v["visibility"] for k, v in s_hw45.items()},
+                                                           "cruise.accelerator_sync": sc.UNSUPPORTED}
   for key in ("steering.always_on", "engagement.auto_cruise", "engagement.lane_departure_haptic"):
     assert s_yl[key]["visibility"] != sc.UNSUPPORTED, key
   # the lane change 'Automatic' value (the blind-spot lane change) is shown on both

@@ -333,8 +333,12 @@ def test_every_frame_as_the_base_in_the_curve_world(case):
 
 # the settings KovaLink shows: test_tesla_auto_lane_change_1212.judge on the base 1c8f987f3 (p2c/s/golden_judge.py, worker 12/12 17:44,
 # p2c/out/gjudge_base.json; the changed copy gives the same; the Hyundai cars by the judge replay of their carParams, p2c/s/judge2.py)
-BASE_JUDGE = {"tesla_gen1_m3": "d6317944a3b152ab", "tesla_gen1_my": "d6317944a3b152ab", "tesla_hw45": "6c2e0e9382509419",
-              "tesla_hw45_long": "da1b13ceb67887af"}
+# KOVA kova_teslatick_1219 (janpoo 12/19 17:27:18, the intended change): on the HW4.5 the accelerator sync condition and row now follow
+# openpilot longitudinal (the wheel tick) - expected values only: hw45 6c2e0e9382509419 -> 88bb15c1383ddd17, hw45_long da1b13ceb67887af ->
+# cd37e925b0934f22; with that one fact off (CarFacts.set_speed_tick) both are the old values (test_tesla_set_speed_tick_1219.py).
+# KOVA kova_teslatick_1219: HW4.5 악셀 동기화 조건·칸만 바뀜(기대값만) — 휠 올림 사실을 끄면 옛 해시 그대로(새 시험이 봄).
+BASE_JUDGE = {"tesla_gen1_m3": "d6317944a3b152ab", "tesla_gen1_my": "d6317944a3b152ab", "tesla_hw45": "88bb15c1383ddd17",
+              "tesla_hw45_long": "cd37e925b0934f22"}
 JUDGE_CARS = {"tesla_hw45": lambda: hw45_CP(False), "tesla_hw45_long": lambda: hw45_CP(True),
               "tesla_gen1_m3": lambda: get_params(CAR.TESLA_MODEL_3, gen1_fingerprint()),
               "tesla_gen1_my": lambda: get_params(CAR.TESLA_MODEL_Y, gen1_fingerprint())}

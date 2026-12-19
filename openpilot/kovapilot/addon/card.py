@@ -39,6 +39,7 @@ from openpilot.kovapilot.vehicle.auto_blinker import apply_auto_blinker, read_au
 from openpilot.kovapilot.vehicle.auto_blinker import apply_adrv_blinker_hold  # KOVA kova_adrvhold2_1209
 from openpilot.kovapilot.vehicle.auto_blinker import read_adrv_blinker_hold  # KOVA kova_adrvonly2_1210
 from openpilot.kovapilot.vehicle.steer_torque_limit import apply_steer_torque_limit  # KOVA kova_latdelay_1219
+from openpilot.kovapilot.vehicle.stock_set_speed_tick import apply_set_speed_tick  # KOVA kova_teslatick_1219
 from openpilot.kovapilot.vehicle.radar_scc_check import RadarSccCheck, radar_scc_check_supported, read_radar_scc_moved
 from openpilot.selfdrive.pandad import can_list_to_can_capnp
 from openpilot.selfdrive.car.radartracksd import publish_radar_tracks, radar_in_card
@@ -127,6 +128,11 @@ class CarAddon:
     # chosen once per session, on the CAN cars of the 255 list only; the opendbc car controller reads it at update.
     # KOVA kova_latdelay_1219: 조향 힘 한도 비트(255 목록 CAN 차만, 시동마다 한 번 — 다음 시동부터), carcontroller 는 update 때 읽음.
     apply_steer_torque_limit(self.CP, self.params)
+    # KOVA kova_teslatick_1219 (janpoo 12/19 17:19:10 '1. A', 17:27:18 '추천대로 진행해봐'): the Tesla accelerator sync wheel tick bit, also
+    # chosen once per session (cruise.accelerator_sync on and DisengageOnAccelerator off, the Model Y HW4.5 with openpilot longitudinal),
+    # after the Hyundai flags (the same bit means the Hyundai stock HDA sync there). KOVA kova_teslatick_1219: 테슬라 휠 올림 비트(시동마다 한 번).
+    sync_on = read_cruise_sync_settings(KovaParamsStore(ParamsKovaParamsBackend(self.params)))[0]
+    apply_set_speed_tick(self.CP, sync_on and not self.params.get_bool("DisengageOnAccelerator"))
     # KOVA kova_sorentolongimpl_1207: the radar rewiring check of this start, on the cars it is for (decision 1 A)
     self.radar_scc_check = RadarSccCheck(self.CP, self.params) if radar_scc_check_supported(self.CP) else None
 
@@ -187,10 +193,17 @@ class CarAddon:
 
     CS.vCruise = float(self.v_cruise_helper.planner_v_cruise_kph)
     CS.vCruiseCluster = float(self.v_cruise_helper.v_cruise_cluster_kph)
+    # KOVA kova_teslatick_1219 (janpoo 12/19 17:27:18): the Tesla accelerator sync target above the TACC number, before the road limit
+    # target (which may lower both again). KOVA kova_teslatick_1219: 테슬라 악셀 동기화 목표(TACC 위) — 도로 제한 낮춤 앞.
+    self.cruise_accelerator_sync.apply_tesla_target(CS)
     # KOVA kova_teslanavlimitimpl_1211 (janpoo 12/11 08:28:36, 09:13:08 '1. B'): where the car keeps the set speed (Tesla TACC),
     # the road limit target only in the planner's cruise speed and the comma screen. KOVA: 테슬라 = 계획기·콤마 화면만 목표.
     if self.road_limit_sync is not None:
       self.road_limit_sync.apply_target(CS)
+      # KOVA kova_teslatick_1219: a road limit target (below the TACC number) owns the comma target, the accelerator sync target goes
+      # KOVA kova_teslatick_1219: 도로 제한 목표가 있으면 테슬라 동기화 목표는 버림(다른 차는 목표가 없어 바뀜 0)
+      if self.road_limit_sync.target_kph is not None:
+        self.cruise_accelerator_sync.drop_tesla_target()
 
   def _cruise_inputs_valid(self, CS, can_rcv_valid: bool) -> bool:
     """CAN, card and selfdrived as the set speed syncs need them: fresh, valid and no disable event."""
@@ -213,6 +226,7 @@ class CarAddon:
     stock_target_kph = self.cruise_accelerator_sync.update(
       CS, CC, inputs_valid=inputs_valid, cruise_engaged=CC.enabled and self.CC_prev.enabled,
       enabled=enabled, stock_shadow=stock_shadow, disengage_on_accelerator=disengage_on_accelerator, is_metric=is_metric,
+      tick=getattr(getattr(self.CI, "CC", None), "set_speed_tick", None),  # KOVA kova_teslatick_1219: the Tesla wheel tick state
     )
     if stock_target_kph is not None:
       cloudlog.event('cruise_accelerator_sync_stock_shadow', target_kph=stock_target_kph,
@@ -273,6 +287,10 @@ class CarAddon:
     controller = getattr(self.CI, "CC", None)
     if controller is not None and hasattr(controller, "stock_auto_cruise_allowed"):
       controller.stock_auto_cruise_allowed = read_auto_cruise(self.params, store) and not self.cruise_sync_settings[2]
+    # KOVA kova_teslatick_1219: the Tesla wheel tick stops at once when the accelerator sync is turned off (the panda flag stays until
+    # the next start). KOVA kova_teslatick_1219: 악셀 동기화 끄면 휠 올림 곧바로 멈춤.
+    if controller is not None and hasattr(controller, "stock_set_speed_tick_allowed"):
+      controller.stock_set_speed_tick_allowed = self.cruise_sync_settings[0] and not self.cruise_sync_settings[2]
 
   def _read_cruise_sync_settings(self, *, starting: bool = False, store=None):
     enabled, stock_shadow = read_cruise_sync_settings(self.kova_params if store is None else store)

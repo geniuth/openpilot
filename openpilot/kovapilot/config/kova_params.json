@@ -772,8 +772,8 @@
       "defaultValue": 0,
       "title": {"ko": "크루즈 악셀 동기화", "en": "Cruise speed sync on accelerator release"},
       "description": {
-        "ko": "openpilot이 크루즈 설정속도를 관리할 때, 설정속도를 넘어 가속한 뒤 페달을 놓으면 현재 속도로 설정속도를 올립니다. 가속 페달로 크루즈 해제 설정은 꺼져 있어야 합니다. 주행 중에도 바로 적용됩니다(가속 페달을 밟고 있으면 놓은 뒤부터).",
-        "en": "When openpilot manages the cruise set speed, raise it to your current speed if you accelerate above it and release the pedal. Requires Disengage on Accelerator Pedal to be off. Applies at once, also while driving (after the accelerator is released if it is pressed)."
+        "ko": "openpilot이 크루즈 설정속도를 관리할 때, 설정속도를 넘어 가속한 뒤 페달을 놓으면 현재 속도로 설정속도를 올립니다. 테슬라 모델 Y HW4.5(openpilot 종방향)는 오른쪽 휠 한 칸 올림을 흉내 내 차 TACC 숫자를 올립니다(한 칸에 1 또는 5, 올림만, 켬은 다음 시동부터). 가속 페달로 크루즈 해제 설정은 꺼져 있어야 합니다. 주행 중에도 바로 적용됩니다(가속 페달을 밟고 있으면 놓은 뒤부터).",
+        "en": "When openpilot manages the cruise set speed, raise it to your current speed if you accelerate above it and release the pedal. On the Tesla Model Y HW4.5 (openpilot longitudinal) it raises the car's TACC number with copies of one right scroll wheel tick up (1 or 5 a tick, up only; turning it on applies from the next start). Requires Disengage on Accelerator Pedal to be off. Applies at once, also while driving (after the accelerator is released if it is pressed)."
       },
       "access": "readWrite",
       "risk": "control",

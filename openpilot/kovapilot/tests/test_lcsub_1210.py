@@ -132,7 +132,8 @@ def _by_key(catalog):
 def old_catalog(undo_road_limit_sync=False, undo_tesla_text=False,  # KOVA kova_teslasettingsimpl_1212: + undo_tesla_text
                 undo_mobile_camera=False,  # KOVA kova_mobilecam_1215: + undo_mobile_camera
                 undo_small_model_first=False,  # KOVA kova_smallfirst_1217: + undo_small_model_first
-                undo_latdelay=False):  # KOVA kova_latdelay_1219: + undo_latdelay
+                undo_latdelay=False,  # KOVA kova_latdelay_1219: + undo_latdelay
+                undo_teslatick=False):  # KOVA kova_teslatick_1219: + undo_teslatick
   """The 4b091e360 catalog: today's with the hold back in its place (order 121, the automatic turn signal 2 before the lane change 2)
   and its old title (also in the labs switch's dependency on it); OLD_CATALOG_SHA256 holds it to those bytes."""
   old = deepcopy(RAW)
@@ -168,11 +169,25 @@ def old_catalog(undo_road_limit_sync=False, undo_tesla_text=False,  # KOVA kova_
   if undo_latdelay:
     old["settings"] = [setting for setting in old["settings"] if setting["key"] not in LATDELAY_KEYS]
     old["conditions"] = [condition for condition in old["conditions"] if condition["id"] not in LATDELAY_CONDITIONS]
+  # KOVA kova_teslatick_1219: also undo the Tesla sentence of the accelerator sync description. KOVA: 악셀 동기화 테슬라 문장도 되돌림
+  if undo_teslatick:
+    for lang, added in TESLATICK_TEXT_1219.items():
+      text = _by_key(old)["cruise.accelerator_sync"]["description"][lang]
+      assert text.count(added) == 1, lang
+      _by_key(old)["cruise.accelerator_sync"]["description"][lang] = text.replace(added, "")
   return old
 
 
 LATDELAY_KEYS = {"steering.lateral_delay", "steering.torque_limit", "steering.low_speed_gain"}  # KOVA kova_latdelay_1219; kova_lowsteer_1219: + low_speed_gain
 LATDELAY_CONDITIONS = {"torqueSteering", "steerTorqueLimitRaisable"}  # KOVA kova_latdelay_1219
+# KOVA kova_teslatick_1219 (janpoo 12/19 17:27:18): the Tesla sentence added to the accelerator sync description (undone for the hash).
+# KOVA kova_teslatick_1219: 악셀 동기화 설명에 더한 테슬라 한 문장(해시 때 되돌림).
+TESLATICK_TEXT_1219 = {
+  "ko": "".join((" 테슬라 모델 Y HW4.5(openpilot 종방향)는 오른쪽 휠 한 칸 올림을 흉내 내 차 TACC 숫자를 올립니다(한 칸에 1 또는 5, ",
+                  "올림만, 켬은 다음 시동부터).")),
+  "en": "".join((" On the Tesla Model Y HW4.5 (openpilot longitudinal) it raises the car's TACC number with copies of one ",
+                  "right scroll wheel tick up (1 or 5 a tick, up only; turning it on applies from the next start).")),
+}
 
 
 OLD = old_catalog()
@@ -185,8 +200,9 @@ def test_0_the_old_catalog_is_4b091e360():
   # KOVA kova_mobilecam_1215: and the mobile camera slowdown undone. KOVA: 이동식 카메라 감속도 되돌려 같은 해시
   # KOVA kova_smallfirst_1217: and the small model first switch undone. KOVA: 작은 모델 먼저도 되돌려 같은 해시
   # KOVA kova_latdelay_1219: and the steering delay undone. KOVA: 조향 늦음도 되돌려 같은 해시
+  # KOVA kova_teslatick_1219: and the Tesla sentence of the accelerator sync undone. KOVA: 악셀 동기화 테슬라 문장도 되돌려 같은 해시
   assert _sha(old_catalog(undo_road_limit_sync=True, undo_tesla_text=True, undo_mobile_camera=True,
-                          undo_small_model_first=True, undo_latdelay=True)) == OLD_CATALOG_SHA256
+                          undo_small_model_first=True, undo_latdelay=True, undo_teslatick=True)) == OLD_CATALOG_SHA256
   assert _sha(RAW) != OLD_CATALOG_SHA256
   assert RAW == CATALOG  # the bundled catalog is the file as it is
 

@@ -156,7 +156,9 @@ def test_the_accelerator_sync_is_unsupported_on_a_tesla():
   for alpha, saved, release in itertools.product((False, True), (False, True), (False, True)):
     cp = tesla(alpha)
     s = states(cp, release=release, saved=saved)
-    assert s["openpilotCruiseSpeedOwner"] == sc.UNSUPPORTED, (alpha, saved, release)
+    # KOVA kova_teslatick_1219 (janpoo 12/19 17:27:18, the intended change): the HW4.5 sync now takes the openpilot longitudinal state
+    # (was UNSUPPORTED). KOVA kova_teslatick_1219: 휠 올림 테슬라 = 콤마 종방향 상태(기대값만 바꿈).
+    assert s["openpilotCruiseSpeedOwner"] == s[sc.LONGITUDINAL], (alpha, saved, release)
     facts = sc.car_facts(cp)
     assert s["roadLimitSyncCapable"] == s[sc.LONGITUDINAL]  # as before (the comma target path)
     assert old_speed_owner(facts, release, saved) in (sc.UNMET, sc.PENDING_RESTART, sc.UNSUPPORTED)
@@ -197,10 +199,12 @@ def test_the_tesla_hw45_shows_two_settings_differently():
     for values in (all_on_values(), {s["key"]: s["defaultValue"] for s in SETTINGS}):
       a, b = judged(old, values), judged(new, values)
       changed = {k for k in a if a[k] != b[k]}
-      expected = {LANE_DEPARTURE_HAPTIC_KEY} | ({SYNC} if not alpha else set())
+      # KOVA kova_teslatick_1219: the HW4.5 sync follows openpilot longitudinal (on: shown, was unsupported; off: as ac762679c)
+      # KOVA kova_teslatick_1219: 휠 올림 테슬라 악셀 동기화 = 콤마 종방향 켬이면 보임(기대값만 바꿈)
+      expected = {LANE_DEPARTURE_HAPTIC_KEY} | ({SYNC} if alpha else set())
       assert changed == expected, (alpha, saved, changed)
       assert b[LANE_DEPARTURE_HAPTIC_KEY][0] == sc.SHOWN and a[LANE_DEPARTURE_HAPTIC_KEY][0] == sc.UNSUPPORTED
-      assert b[SYNC][0] == sc.UNSUPPORTED
+      assert b[SYNC][0] == (sc.SHOWN if alpha else sc.CONDITION_HIDDEN)
       if not alpha:
         assert a[SYNC][0] == sc.CONDITION_HIDDEN
 
