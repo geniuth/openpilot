@@ -23,7 +23,10 @@ This runtime owns the openpilot side, which must stay within that permission:
   setting (janpoo 11/29, vault 10-Rules/FEATURE_DEFINITIONS.md; before only with the automatic engagement on). sunnypilot
   MADS pauses in wrongGear/reverseGear and resumes (mads.py:128-133, state.py paused); carrot steers whenever the gear is
   a driving gear (controlsd.py lateral_control_allowed). panda keeps its lateral engagement over the gear change and
-  still needs the car moving.
+  still needs the car moving. KOVA kova_sorrev_1219 (janpoo 12/19 15:23 'A'): the lever passing between two positions reads an
+  unknown gear for a moment (the Sorento LVR12 CF_Lvr_Gear 14, about 10 ms); up to GEAR_UNKNOWN_PAUSE_NS (0.5 s) in a row that is
+  the gear change too, longer it is a fault as before (a lost gear signal).
+  KOVA kova_sorrev_1219: 레버 칸 사이의 짧은 unknown(쏘렌토 LVR12 14, 약 10 ms)도 0.5초 안이면 기어 바꾸는 중(쉬기), 넘으면 지금처럼 'TAKE CONTROL'.
 - the driver's belt or door is a driver condition, not a fault (janpoo 11/30, engagement/driver_condition.py): stopped
   (P, R, N or standing still) it pauses silently like the gear change and resumes with the belt latched, the door closed
   and Drive; driving it keeps steering, the car events only warn. Before (7391d8f1e, 11/28) any SOFT_DISABLE was a
@@ -116,6 +119,12 @@ GEAR_CHANGE_GEARS = STOPPED_GEARS
 GEAR_CHANGE_EVENTS = frozenset((EventName.wrongGear,))
 # Pauses, not faults: the gear change and the driver's belt or door (disable types only while stopped)
 PAUSE_EVENTS = GEAR_CHANGE_EVENTS | DRIVER_CONDITION_EVENTS
+# KOVA kova_sorrev_1219 (janpoo 12/19 15:23 'A'): the gear lever passing between two positions reads a gear outside the car's table for
+# a moment (the 12/19 Sorento drive 00000041 segment 2: LVR12 CF_Lvr_Gear 14 for one frame, about 10 ms, between D, N, R and P), carState
+# gearShifter unknown with its wrongGear. Up to this long in a row (runtime steps, STEP_NS) it is that gear change, a pause like N, P or R;
+# longer it is a fault as before (a lost gear signal, "TAKE CONTROL"). 0 = the old behavior (an unknown gear is a fault at once).
+# KOVA kova_sorrev_1219: 레버 칸 사이 짧은 기어 모름 0.5초(50걸음) 안 = 기어 바꾸는 중(쉬기), 넘으면 지금처럼 끔·경고, 0 = 옛 동작
+GEAR_UNKNOWN_PAUSE_NS = 500_000_000
 # Panda safety blocking this many frames between two pandaStates while we steer means it
 # does not allow our lateral control (a single frame can race a brake press). Rejected stock-frame
 # copies (carState.copyTxRejected) are left out, like sunnypilot MADS looks at panda's lateral
@@ -207,6 +216,7 @@ class AlwaysLateralRuntime:
     self.output_prev = False
     self.active = False
     self.paused = False  # a gear change out of Drive, or the driver's belt or door while stopped
+    self.gear_unknown_steps = 0  # KOVA kova_sorrev_1219: carState steps in a row with the gear unknown. KOVA: 기어 모름이 이어진 걸음 수
     self.driver_off = False  # the driver turned the steering off with the LFA button
     # KOVA kova_canmain_1209: the cruise MAIN (carState.cruiseState.available) of the CAN MAIN switch. KOVA: CAN MAIN 상태
     self.now_ns = 0  # steps * STEP_NS
@@ -350,7 +360,11 @@ class AlwaysLateralRuntime:
     other_fault = (dm_terminal or rejected or has_event_type(events, ET.IMMEDIATE_DISABLE, PAUSE_EVENTS) or
                    has_event_type(events, ET.SOFT_DISABLE, PAUSE_EVENTS))
     driver_condition = any(name in DRIVER_CONDITION_EVENTS for name in events.names)
-    pause_only = not other_fault and (CS.gearShifter in GEAR_CHANGE_GEARS or (driver_condition and stopped(CS)))
+    # KOVA kova_sorrev_1219: a short unknown gear (the lever between two positions) is the gear change too, counted in runtime steps
+    # like the CAN MAIN clock (one per carState); a known gear starts it over. KOVA kova_sorrev_1219: 짧은 기어 모름도 기어 바꾸는 중(걸음으로 셈)
+    self.gear_unknown_steps = self.gear_unknown_steps + 1 if CS.gearShifter == GearShifter.unknown else 0
+    gear_change = CS.gearShifter in GEAR_CHANGE_GEARS or 0 < self.gear_unknown_steps * STEP_NS <= GEAR_UNKNOWN_PAUSE_NS
+    pause_only = not other_fault and (gear_change or (driver_condition and stopped(CS)))
     # paused: steering waits, resumes by itself
     # KOVA kova_canmain_1209: the CAN MAIN off ends a pause too. KOVA: 쉬는 중에도 MAIN 꺼짐 = 끔
     # KOVA kova_teslaaolimpl_1210: a Tesla end is not a pause. KOVA: 테슬라 끝은 쉼이 아님
