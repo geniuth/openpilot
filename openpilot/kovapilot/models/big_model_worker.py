@@ -14,7 +14,14 @@ minute with the counts), stop, failed (step, why) / died with the reason - kova_
 the failure's text is why: 'error' is the line's own, so cloudlog.event raised on it and the line was lost).
 kova_egpuretry_1219: a failed build also says its kind (egpu_retry.kind: not_ready / usb / memory / None) in the failed line (retry)
 and in its LOADED answer, so modeld can wait for the eGPU and start a new child (small_first.RETRY).
+kova_prerunone_1219 (janpoo 12/19 12:08:15 'A'): two calls more for the pre-runs at the hand-over (small_first.PRE_RUN_PROBE):
+PROBE - one run of the big model on the frames modeld put in the shared memory (zeros) and the inputs it sent, through the stock
+ModelState.run only (carrot's probe is its model.run), the answer into the answer room as a frame's; no memory save, no SMU read, not
+counted as a frame; its time is the run's. RESET - what the stock ModelState.warmup does after its run (reset_memory: the packed inputs,
+each recurrent state input, the desire edge to 0), once after the probes; its time is the clearing's. The stock warmup is not changed.
 KOVA: 큰 모델 자식 프로세스 몸 — modeld 가 띄움. 불러오기·데우기·장마다 실행·NaN 기억칸·SMU 읽기, 부모가 사라지면 곧바로 끝.
+kova_prerunone_1219: 넘길 때 가짜 입력용 PROBE(순정 run 한 번만, 답은 한 장처럼 답 칸에 — 기억칸 여분 저장·SMU·늦음 셈 0) ·
+RESET(순정 warmup 의 run 뒤 지우기만, 가짜 입력 뒤 한 번). 순정 warmup 은 손 0.
 """
 import argparse
 import gc
@@ -62,6 +69,21 @@ def _rss_mb() -> float | None:
   except Exception:
     pass
   return None
+
+
+def reset_memory(model) -> None:
+  """kova_prerunone_1219: what the stock ModelState.warmup does after its run (selfdrive/modeld/modeld.py, warmup: the packed host
+  inputs, each recurrent state input on the device and the desire edge to 0) - not its run. A model without them (a stand-in): what it
+  has of them. KOVA: 순정 warmup 의 run 뒤 세 줄과 같은 일(올려 보내는 입력·기억칸·desire 앞 값을 0) — run 은 안 함."""
+  packed = getattr(model, "packed_input", None)
+  if packed is not None:
+    packed[:] = 0
+  queues = getattr(model, "input_queues", None)
+  for key in getattr(model, "state_pairs", ()):
+    queues[key].assign(0).realize()
+  prev = getattr(model, "prev_desire", None)
+  if prev is not None:
+    prev[:] = 0
 
 
 def _resolve(spec: str):
@@ -201,6 +223,33 @@ class Worker:
         self.save_failed = type(e).__name__
         _log("failed", step="save", why=f"{type(e).__name__}: {e}")
 
+  def on_probe(self, seq, a) -> None:
+    """kova_prerunone_1219: one run of the big model on the frames in the shared memory (modeld put zeros there) and the inputs it
+    sent, the stock ModelState.run only - its answer in the answer room as a frame's (the parent reads it back), its time (child_s)
+    the run's. Nothing else a frame does here: no memory save, no SMU read, not counted. KOVA: 큰 모델 한 번 돌리기만(가짜 입력)."""
+    m = self.model
+    bufs = {name: self.frames[i] for i, name in enumerate(m.vision_input_names)}
+    status, payload, error = "OK", None, None
+    t0 = time.perf_counter()
+    try:
+      payload = m.run(bufs, a["tf"], a["in"])
+    except Exception as e:
+      status, error = "ERROR", f"{type(e).__name__}: {e}"
+    dt = time.perf_counter() - t0
+    if getattr(m, "kova_nonfinite", None) is not None:
+      m.kova_nonfinite = None  # a NaN probe is an error here (not a frame for OutputHold)
+    nbytes = 0
+    if status == "OK":
+      try:
+        nbytes = self.put_answer(payload)
+      except Exception as e:
+        status, error = "ERROR", f"{type(e).__name__}: {e}"
+    extra = {}
+    if error is not None:
+      extra["error"] = error
+      _log("failed", step="probe", seq=seq, why=error)
+    self.reply("PROBE", seq, status, dt, nbytes, extra)
+
   def _count(self, dt: float) -> None:
     self.frames_run += 1
     self.exec_max = max(self.exec_max, dt)
@@ -216,6 +265,9 @@ class Worker:
     try:
       if op == "WARMUP":
         self.model.warmup()
+        extra = {}
+      elif op == "RESET":  # kova_prerunone_1219: the stock warmup's clearing only, once after the probes
+        reset_memory(self.model)
         extra = {}
       elif op == "BACKUP":
         from openpilot.kovapilot.models.output_hold import StateBackup
@@ -264,6 +316,8 @@ class Worker:
       op, seq, a = pickle.loads(data)
       if op == "RUN":
         self.on_run(seq, a)
+      elif op == "PROBE":  # kova_prerunone_1219
+        self.on_probe(seq, a)
       elif op == "RT":
         self.on_rt(a)
       elif op == "STOP":

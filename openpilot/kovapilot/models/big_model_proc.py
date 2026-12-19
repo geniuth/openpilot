@@ -33,8 +33,15 @@ the loading place the moment it stops waiting, before the STOP (kova_go_back): w
 STOP, its exit (in the sim 119 ms of CPU) - no longer holds modeld's core at modeld's priority.
 kova_egpuretry_1219: a failed load's exception carries the child's kind of the error (kova_retry: egpu_retry.kind) and its text
 (kova_why); small_first.SmallFirst.big_model then may start a new child after a wait (RETRY), never two at a time.
+kova_prerunone_1219 (janpoo 12/19 12:08:15 'A'; small_first.PRE_RUN_PROBE): the pre-runs at the hand-over are the proxy's kova_probe -
+one run of the big model in the child as carrot's probe (its egpu_recovery prepare_candidate times model.run from the caller): the
+zero frames copied into the shared memory as run() copies a frame, the stock warmup's inputs, the child's PROBE (the stock run only),
+its answer read back - then kova_reset once (the child's RESET: the stock warmup's clearing, not its run). Each waits at most what the
+frame loop has left; last_child_s / last_answer_s / last_reset_s carry the child's own times for the pre-run line.
 KOVA: 켜면 큰 모델은 modeld 가 띄운 자식(새 파이썬)에서 만들고 돌림 — 부모는 eGPU 를 안 열고, 장마다 카메라 두 장을 이름 없는 공유 메모리에
 베끼고 신호 → 0.100초 안 답, 늦거나 죽으면 지금 '큰 모델 실패' 길로 작은 모델. 기억칸 여분도 자식 안. 자식은 부모가 죽으면 스스로 끝남.
+kova_prerunone_1219: 넘길 때 가짜 입력 = kova_probe(자식 PROBE 한 번 돌리기, 0 장을 한 장처럼 베끼고 답까지 받음 — carrot 의
+model.run 과 같은 범위) → kova_reset 한 번(자식 RESET = 순정 warmup 의 지우기만). 각 부름은 남은 상한까지만 기다림.
 """
 import importlib
 import json
@@ -311,6 +318,8 @@ class BigModelProxy:
     self.last_child_s: float | None = None
     self.last_wait_s: float | None = None
     self.last_answer_s: float | None = None  # from the start of the call (the frame copy) to when the child sent its answer
+    self.last_reset_s: float | None = None  # kova_prerunone_1219: the child's own time of its last RESET
+    self._probe_zeros: np.ndarray | None = None  # kova_prerunone_1219: the zero frame a probe copies in (made once)
     self.backup: RemoteBackup | None = None
 
   @property
@@ -365,6 +374,39 @@ class BigModelProxy:
     self.last_answer_s = extra["t"] - m0 if "t" in extra else None
     if status != "OK":
       raise RuntimeError(f"big model process warmup: {extra.get('error')}")
+
+  def kova_probe(self, timeout: float) -> None:
+    """kova_prerunone_1219 (janpoo 12/19 12:08:15 'A'): one run of the big model in the child, as carrot's probe (model.run on zeros,
+    timed by its caller): the zero frames copied into the shared memory as run() copies a frame, the stock warmup's inputs (eye
+    transforms, zeros), the child's PROBE (the stock run only), its answer read back as a frame's. Nothing cleared (kova_reset, after
+    the probes). last_child_s: the child's own run; last_answer_s: until its answer went. Raises as a call does (TimeoutError past
+    timeout, RuntimeError for the child's error or an empty answer). KOVA: 자식에서 큰 모델 한 번 돌리기만(답까지 받음)."""
+    from openpilot.selfdrive.modeld.constants import ModelConstants
+    m0 = time.monotonic()
+    if self._probe_zeros is None:
+      self._probe_zeros = np.zeros(self.frame_copy_size, dtype=np.uint8)
+    for i in range(len(self.vision_input_names)):
+      np.copyto(self.frames[i], self._probe_zeros)
+    dims = {"desire_pulse": ModelConstants.DESIRE_LEN, "traffic_convention": 2, "action_t": 2}  # the stock warmup's inputs
+    args = {"tf": {k: np.eye(3, dtype=np.float32) for k in self.vision_input_names},
+            "in": {k: np.zeros(n, dtype=np.float32) for k, n in dims.items()}}
+    _, _, status, child_s, nbytes, extra = self.kova_child.call("PROBE", args, timeout)
+    self.last_child_s = child_s
+    self.last_answer_s = extra["t"] - m0 if "t" in extra else None
+    if status != "OK":
+      raise RuntimeError(f"big model process probe: {extra.get('error')}")
+    if not self.kova_child.answer(nbytes):
+      raise RuntimeError("big model process probe: no answer")
+
+  def kova_reset(self, timeout: float) -> None:
+    """kova_prerunone_1219: once after the probes - the child clears the memory they moved on (RESET: the stock warmup's clearing,
+    not its run; big_model_worker.reset_memory). last_reset_s: the child's own time. Raises as a call does.
+    KOVA: 가짜 입력 뒤 한 번 — 자식이 기억칸을 0 으로(순정 warmup 의 지우기만)."""
+    self.last_reset_s = None
+    _, _, status, child_s, _, extra = self.kova_child.call("RESET", None, timeout)
+    self.last_reset_s = child_s
+    if status != "OK":
+      raise RuntimeError(f"big model process reset: {extra.get('error')}")
 
   def kova_remote_backup(self) -> "RemoteBackup | None":
     """output_hold.StateBackup.build for this proxy: the copy of the memory made in the child; None when it cannot be made

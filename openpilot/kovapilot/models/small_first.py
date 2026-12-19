@@ -63,6 +63,13 @@ raises (a field of a fixed name renamed, a short line when the whole one fails);
 kova_prerunrt_1218 (the car 12/18 18:05:22, 4d28fd9be: the child's own pre-runs 135-150 ms at its loading place, cores 0-3 nice +10,
 against a limit measured at modeld's place - pre_run_slow; janpoo 18:32:10 'B'): PRE_RUN_AT_HANDOVER - the pre-runs at the first
 frame the hand-over may happen, the child at modeld's place, the frame loop waiting at most PRE_RUN_BUDGET_S (3. above).
+kova_prerunone_1219 (the car 12/19 11:26, ca5e96d7e: the big model loaded, its pre-runs at the hand-over 89.4-90.1 ms in the child at
+modeld's place - pre_run_slow again, five starts out of five since 12/18 18:04; each pre-run was the stock warmup, a run and then the
+memory cleared, judged against a one-frame limit; janpoo 12/19 12:08:15 'A'): PRE_RUN_PROBE - at the hand-over each pre-run is one run
+of the big model (the child's PROBE, carrot's probe: model.run on zeros), judged as carrot does on what its caller waited for
+(PRE_RUN_PROBE_TIMING, the round trip); after the five the memory is cleared once (the child's RESET, the warmup's clearing), outside
+the judgement, within the same PRE_RUN_BUDGET_S - a clearing that fails or does not fit keeps the big model out (the failure way as
+before). The pre-run line has each probe's round trip, the child's own run, the clearing's two times and the whole wait.
 
 KOVA: 켜면(실험실 아래, 시동 때 한 번 읽음) 작은 모델 먼저 바로 → 큰 모델은 뒤에서(다 되면 가짜 입력 5번 시험) → 장푸님 09:17 'B':
 완전 정차 또는 맞물림 꺼짐(달리는 중 포함)일 때만, 핸들 누름·차 입력 낡음이면 기다림, 맞물려 달리는 동안은 작은 모델 계속(상한 없음).
@@ -87,6 +94,10 @@ kova_egpuretry_1219(장푸님 12/19 11:18 'carrot 처럼 준비될 때까지 기
  '아직 준비 안 됨'(PCIe 링크 안 섬·USB 전송 실패·메모리)이면
  5·10·20·30·45초 기다렸다 새 자식으로 다시(링크 5번·USB 3번·메모리 1번까지, 첫 시도에서 180초 안, eGPU USB 가 있어야) — 그동안 작은 모델이 달리고
  넘김은 지금 규칙(B) 그대로. 그 밖의 오류·60초 넘음·가짜 입력 느림 = 지금처럼 다시 안 함. 기록(big.loadDetail)에 몇 번·종류·멈춘 까닭.
+kova_prerunone_1219(장푸님 12/19 12:08 'A', 차 12/19 11:26 자식 안 89~90 ms = 순정 warmup(한 장+기억칸 지우기)을 한 장 문턱에 견줌):
+ 넘길 때 가짜 입력 5번은 큰 모델을 한 번 돌리기만(자식 PROBE, carrot 꼴) — 판정은 modeld 가 기다린 왕복(carrot 꼴), 문턱 50 ms·끝 3번·
+ 7번 코어·실시간 그대로. 통과하면 기억칸 지우기(자식 RESET) 한 번(판정 밖, 같은 0.35초 안) — 실패·시간 넘김이면 안 넘김.
+ 기록 줄에 번마다 왕복·자식 안 ms, 지우기 ms·왕복, 합(waited_ms). 끄면(PRE_RUN_PROBE False) 7987dcc9f 그대로(warmup).
 """
 import math
 import threading
@@ -137,6 +148,21 @@ PRE_RUN_AT_HANDOVER = True
 # the frame loop waits for those pre-runs at most this long in all (each call at most the rest of it, never the 60 s load wait):
 # modelV2 stops for about one frame + this (the alive limit is 10 / 20 Hz = 0.5 s). KOVA: 넘길 때 가짜 입력 전체 상한(modelV2 0.5초 안)
 PRE_RUN_BUDGET_S = 0.35
+# kova_prerunone_1219 (janpoo 12/19 12:08:15 글 1583682348275212349 'A로 작업해줘', the parent's A 12:02 글 1583680884270436534):
+# with PRE_RUN_AT_HANDOVER and the big model's proxy (kova_probe) each pre-run is one run of the big model - the child's PROBE, the
+# stock run only, the answer read back - as carrot's probe (egpu_recovery prepare_candidate: model.run on zeros five times, the last
+# three each within 50 ms, then reset_after_probe once), not the stock warmup (a run and the memory cleared, the car 12/19 11:26:
+# 89.4-90.1 ms in the child). Judged on PRE_RUN_PROBE_TIMING: 'round_trip' as carrot (it times model.run from its caller: the frame
+# copy, the call, the child's run, the answer) - what modeld waits for in a frame after the hand-over (FRAME_WAIT_S counts the same);
+# the frame loop runs them itself, so no wake-up wait of another thread in it (the reason for 'child' after the load, ⑦ B);
+# 'child' / 'answer' as PRE_RUN_TIMING. After the five the memory they moved on is cleared once (kova_reset: the child's RESET, the
+# warmup's clearing), not judged, within the rest of PRE_RUN_BUDGET_S: a clearing that raises or does not fit keeps the big model
+# out this start (pre_run_failed / pre_run_slow). False: as 7987dcc9f (the warmup); a proxy without kova_probe: the warmup as before.
+# KOVA: 넘길 때 가짜 입력 = 한 번 돌리기만(자식 PROBE, carrot 꼴) 5번, 판정 = modeld 가 기다린 왕복(carrot 꼴), 통과면 기억칸 지우기 한 번(판정 밖,
+# 같은 0.35초 안, 실패·시간 넘김이면 안 넘김). 끄면(False) 7987dcc9f 그대로(warmup).
+PRE_RUN_PROBE = True
+PRE_RUN_PROBE_TIMING = "round_trip"
+RESET_STOPS = ("reset_budget", "reset_error")  # the pre-run line's stop when the clearing after the probes failed
 JOIN_SECONDS = 2.0  # the model curvature and acceleration joined over this (0: no join) / 이어 붙이는 초
 JOIN_ACCEL = True  # janpoo B (the parent 09:1x): the acceleration and shouldStop joined too / 목표 가속·정차 판단도 이어 붙임
 JOIN_ACCEL_DONE = 0.005  # m/s^2: the acceleration join ends once its part is under this after JOIN_SECONDS
@@ -281,6 +307,7 @@ class SmallFirst:
     self.t_pre_end: float | None = None  # ... when they ended (clock)
     self._paused = False  # kova_prerunrt_1218 2부: they held modeld's frame loop this frame (pre_run_paused, read once)
     self._pose_next = False  # kova_prerunrt_1218 3부: the frame after that one is next (pose_still_after_pause, read once)
+    self._reset_stop: str | None = None  # kova_prerunone_1219: why the clearing after the probes failed (RESET_STOPS), else None
     # kova_egpuretry_1219: set when modeld leaves the big model (_stop_big) - a wait for another try ends, no new child starts
     self._cancel = threading.Event()
     self._sleep = sleep if sleep is not None else self._cancel.wait  # (seconds) -> True when cancelled; tests pass their clock's
@@ -401,10 +428,17 @@ class SmallFirst:
     """carrot (d): the big model's warmup (zeros in, the memory cleared after) PRE_RUNS times, each timed; one line.
     kova_prerunrt_1218: with budget (at the hand-over: the frame loop waits) each call waits at most the rest of the budget (counted
     from t_begin), and the runs stop at the budget (a late answer counts as the budget) or at the first judged run (the last
-    PRE_RUN_CHECKED) over PRE_RUN_MAX_S - a failure either way; without it as before."""
+    PRE_RUN_CHECKED) over PRE_RUN_MAX_S - a failure either way; without it as before.
+    kova_prerunone_1219: with budget, PRE_RUN_PROBE and a proxy with kova_probe each pre-run is one run (the child's PROBE), judged on
+    PRE_RUN_PROBE_TIMING; when all passed the memory is cleared once (_probe_reset) within the rest of the budget - a failure there is
+    in self._reset_stop (and the line's stop); else the warmup as before."""
     seconds, error = [], None
     child = hasattr(model, "kova_child")  # kova_carrotproc_1217: the child's own run and its answer time too (PRE_RUN_TIMING judges)
     child_ms, answer_ms = [], []
+    # kova_prerunone_1219: one run each (PROBE) at the hand-over, judged on PRE_RUN_PROBE_TIMING; else the warmup, PRE_RUN_TIMING
+    probing = budget is not None and child and PRE_RUN_PROBE and hasattr(model, "kova_probe")
+    timing = PRE_RUN_PROBE_TIMING if probing else PRE_RUN_TIMING
+    self._reset_stop = None
     if child:
       from openpilot.kovapilot.models import big_model_proc
       if not big_model_proc.RT_AT_HANDOVER:
@@ -426,6 +460,8 @@ class SmallFirst:
       try:
         if budget is None:
           model.warmup()
+        elif probing:
+          model.kova_probe(timeout=min(call_wait, left))  # kova_prerunone_1219: one run, its answer back
         else:
           model.warmup(timeout=min(call_wait, left))
       except TimeoutError as e:
@@ -445,12 +481,18 @@ class SmallFirst:
         answer_ms.append(None if model.last_answer_s is None else round(model.last_answer_s * 1e3, 1))
       if budget is not None and i >= PRE_RUNS - PRE_RUN_CHECKED:
         judged = seconds[-1]
-        if child and PRE_RUN_TIMING in ("answer", "child"):
-          ms = answer_ms[-1] if PRE_RUN_TIMING == "answer" else child_ms[-1]
+        if child and timing in ("answer", "child"):
+          ms = answer_ms[-1] if timing == "answer" else child_ms[-1]
           judged = 9. if ms is None else ms / 1e3
         if judged > PRE_RUN_MAX_S:
           stop = "slow"  # a judged run over the limit: it fails anyway
           break
+    # kova_prerunone_1219: all five probes passed - the memory they moved on cleared once, not judged, within the rest of the budget
+    reset = None
+    if probing and stop is None and error is None and len(seconds) == PRE_RUNS:
+      reset = self._probe_reset(model, budget, t_begin, call_wait)
+      stop = reset.pop("stop")
+      self._reset_stop = stop if stop in RESET_STOPS else None
     # kova_prerunrt_1218 4부: stopped early at the hand-over (slow, the budget, an error: a failure) - the child back to its loading
     # place right here, before this line and the STOP (KOVA: 실패면 기다림을 그만둔 곧바로 자식 주 실을 불러오기 자리로)
     back = self._child_back(model) if budget is not None and stop is not None and child else None
@@ -460,9 +502,12 @@ class SmallFirst:
     if child:
       fields["child_ms"] = child_ms  # the child's own run
       fields["answer_ms"] = answer_ms  # until the child's answer went (the copy, the signal, the run, the answer: no wake-up here)
-      if PRE_RUN_TIMING in ("answer", "child"):
-        seconds = [9. if a is None else a / 1e3 for a in (answer_ms if PRE_RUN_TIMING == "answer" else child_ms)]
-        fields.update({"judged": PRE_RUN_TIMING, "ok": pre_run_ok(seconds, error)})
+      if timing in ("answer", "child"):
+        seconds = [9. if a is None else a / 1e3 for a in (answer_ms if timing == "answer" else child_ms)]
+        fields.update({"judged": timing, "ok": pre_run_ok(seconds, error)})
+    if probing:  # kova_prerunone_1219: what ran (one run each), what was judged, the clearing's times (None: not reached)
+      fields.update({"call": "probe", "judged": timing, **(reset or {"reset_ms": None, "reset_rt_ms": None, "reset_error": None})})
+      fields["ok"] = fields["ok"] and self._reset_stop is None
     if budget is not None:  # kova_prerunrt_1218: at the hand-over - its reason, modeld's whole wait, the budget, why it stopped early
       fields.update({"at": "handover", "handover_reason": handover_reason, "waited_ms": round((self.timer() - t_begin) * 1e3, 1),
                      "budget_ms": round(budget * 1e3, 1), "stop": stop})
@@ -470,6 +515,28 @@ class SmallFirst:
         fields["child_back"] = back  # kova_prerunrt_1218 4부: what the move back did (or why not)
     self.log_line("pre_run", fields)
     return seconds, error
+
+  def _probe_reset(self, model, budget: float, t_begin: float, call_wait: float) -> dict:
+    """kova_prerunone_1219: after five probes that passed, the memory they moved on cleared once (kova_reset, the child's RESET)
+    within the rest of the budget, outside the judgement: its own time (reset_ms), what this frame loop waited for it (reset_rt_ms),
+    its exception's name (reset_error) and why it failed (stop: None, 'reset_budget' - the budget spent or no answer in its rest -,
+    'reset_error'). Never raises. KOVA: 가짜 입력 통과 뒤 기억칸 지우기 한 번 — 남은 상한 안, 판정 밖."""
+    got = {"reset_ms": None, "reset_rt_ms": None, "reset_error": None, "stop": None}
+    t0 = self.timer()
+    left = budget - (t0 - t_begin)
+    if left <= 0:
+      got["stop"] = "reset_budget"
+      return got
+    try:
+      model.kova_reset(timeout=min(call_wait, left))
+    except TimeoutError:
+      got["stop"] = "reset_budget"  # no answer in the rest of the budget
+    except Exception as e:
+      got["reset_error"], got["stop"] = type(e).__name__, "reset_error"
+    got["reset_rt_ms"] = round((self.timer() - t0) * 1e3, 1)
+    own = getattr(model, "last_reset_s", None)
+    got["reset_ms"] = None if own is None else round(own * 1e3, 1)
+    return got
 
   def _pre_run_handover(self, reason: str) -> None:
     """kova_prerunrt_1218 (janpoo 12/18 18:32:10 'B'): the first frame the hand-over may happen, in the frame loop - the child moved to
@@ -490,8 +557,10 @@ class SmallFirst:
       seconds, error = [], type(e).__name__
       back = self._child_back(model)  # kova_prerunrt_1218 4부: as a failed pre-run's (kova_go_back does it once)
     self.t_pre_end = self.clock()
-    if not pre_run_ok(seconds, error):
-      self._failed("pre_run_failed" if error is not None else "pre_run_slow", self.result[1] if self.result else None, self.t_pre_end,
+    # kova_prerunone_1219: the probes passed but the clearing after them failed (RESET_STOPS) - kept out as a failed pre-run
+    if not pre_run_ok(seconds, error) or self._reset_stop is not None:
+      failed = error is not None or self._reset_stop == "reset_error"
+      self._failed("pre_run_failed" if failed else "pre_run_slow", self.result[1] if self.result else None, self.t_pre_end,
                    None if back is None else {"child_back": back})
 
   @staticmethod
