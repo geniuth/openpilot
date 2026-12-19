@@ -45,6 +45,13 @@ class CoreProbe(fakes.FakeBig):
         f.write(json.dumps({"cores": sorted(os.sched_getaffinity(0)), "policy": os.sched_getscheduler(0)}) + "\n")
     super().warmup()
 
+  def run(self, *a, **k):  # kova_prerunone_1219 (장푸님 A): the pre-runs at the hand-over are runs now (PROBE) - noted the same way
+    path = os.environ.get("KOVA_PRERUN_PROBE")
+    if path:
+      with open(path, "a") as f:
+        f.write(json.dumps({"cores": sorted(os.sched_getaffinity(0)), "policy": os.sched_getscheduler(0)}) + "\n")
+    return super().run(*a, **k)
+
 
 class Catch(logging.Handler):
   """On the real cloudlog: every kova_smallfirst record handed on to it."""
@@ -467,9 +474,10 @@ def test_real_child_moves_to_its_frame_place_before_its_pre_runs(catch, child_en
   assert len(probe) == 1 + sf.PRE_RUNS
   assert probe[0]["cores"] == [child_env.load] and all(p["cores"] == [child_env.run] for p in probe[1:])  # moved before them
   pre = catch.last("pre_run")
-  assert pre["ok"] is True and pre["at"] == "handover" and pre["stop"] is None and pre["judged"] == "child"
+  assert pre["ok"] is True and pre["at"] == "handover" and pre["stop"] is None and pre["judged"] == "round_trip"  # kova_prerunone_1219 A
   waits = child_env.waits[n0:]
-  assert [op for op, _ in waits] == ["WARMUP"] * sf.PRE_RUNS and all(t <= sf.PRE_RUN_BUDGET_S + 1e-9 for _, t in waits)
+  # kova_prerunone_1219 (장푸님 A): five PROBE (one run each), then RESET once - not five WARMUP
+  assert [op for op, _ in waits] == ["PROBE"] * sf.PRE_RUNS + ["RESET"] and all(t <= sf.PRE_RUN_BUDGET_S + 1e-9 for _, t in waits)
   assert all(waits[i][1] >= waits[i + 1][1] for i in range(len(waits) - 1))  # the rest of the budget, going down
   assert _pick(first, P) is proxy and first.state == sf.BIG  # the next frame hands over
   from openpilot.kovapilot.tests.test_big_model_proc_1217 import _frame_inputs, _gone
@@ -480,7 +488,7 @@ def test_real_child_moves_to_its_frame_place_before_its_pre_runs(catch, child_en
 
 
 def test_real_child_slow_stopped_at_the_budget(catch, child_env, monkeypatch):
-  monkeypatch.setenv("KOVA_FAKEBIG_WARMUP_S", "0.15")
+  monkeypatch.setenv("KOVA_FAKEBIG_RUN_S", "0.15")  # kova_prerunone_1219 (장푸님 A): the pre-runs are runs now (was KOVA_FAKEBIG_WARMUP_S)
   first = sf.SmallFirst(True, clock_ns=lambda: 0)
   bp, _proxy = _real(child_env, first)
   pid, start = bp.proc.pid, bmp.proc_start_time(bp.proc.pid)

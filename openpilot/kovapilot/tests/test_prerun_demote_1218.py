@@ -336,7 +336,7 @@ def real_env(tmp_path, monkeypatch):
 
 
 def test_f_a_real_child_stopped_at_the_budget_goes_back_before_its_stop(order, real_env, monkeypatch):
-  monkeypatch.setenv("KOVA_FAKEBIG_WARMUP_S", "0.15")
+  monkeypatch.setenv("KOVA_FAKEBIG_RUN_S", "0.15")  # kova_prerunone_1219 (장푸님 A): the pre-runs are runs now (was KOVA_FAKEBIG_WARMUP_S)
   first = sf.SmallFirst(True, clock_ns=lambda: 0)
   bp, _proxy = tph._real(real_env, first)
   pid, start = bp.proc.pid, bmp.proc_start_time(bp.proc.pid)
