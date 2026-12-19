@@ -82,6 +82,16 @@
       }
     },
     {
+      "id": "steering.low_speed_gain",
+      "name": "저속 조향 세기",
+      "state": "unsupported",
+      "reason": "이 차에 없음: 토크 조향 차",
+      "guide": {
+        "ko": "'저속 조향 세기': 이 차는 지원 안 함(토크 조향 차만(각도 조향 차는 자동))",
+        "en": "'Low speed steering strength': not supported on this car (torque steering cars only (angle steering cars run Automatic))"
+      }
+    },
+    {
       "id": "engagement.auto_cruise",
       "name": "자동 크루즈",
       "state": "supported",

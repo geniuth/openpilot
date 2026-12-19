@@ -473,6 +473,32 @@
       "availability": "available"
     },
     {
+      "key": "steering.low_speed_gain",
+      "statusTitle": {"ko": "저속 조향 세기", "en": "Low speed steering strength"},
+      "offValue": 100,
+      "readers": ["openpilot.kovapilot.lateral.low_speed_gain"],
+      "dependencies": [
+        {"condition": "torqueSteering", "title": {"ko": "토크 조향 차", "en": "Torque steering car"}}
+      ],
+      "groupId": "steering",
+      "order": 132,
+      "type": "enum",
+      "options": [100, 90, 75, 60],
+      "optionTitles": {"100": {"ko": "100% (기본)", "en": "100% (default)"}, "90": {"ko": "90%", "en": "90%"}, "75": {"ko": "75%", "en": "75%"}, "60": {"ko": "60%", "en": "60%"}},
+      "defaultValue": 100,
+      "title": {"ko": "저속 조향 세기", "en": "Low speed steering strength"},
+      "description": {
+        "ko": "30 km/h 밑에서 차로를 따라가려고 핸들을 되잡는 힘(되먹임)의 세기입니다. 낮추면 저속 핸들 출렁임이 줄 수 있으나 교차로·주차장 회전 따라감이 조금 늦을 수 있습니다. 30~55 km/h 에서 점점 100%로 돌아가고 55 km/h 위는 늘 100%입니다. 모델이 원한 회전에 맞춘 힘(앞먹임)은 그대로입니다. 각도 조향 차는 늘 100%이고, 토크 제어기를 쓰지 않는 토크 조향 차(PID 제어 차: 혼다·폭스바겐 일부 등)에서는 바뀌는 것이 없습니다. 재부팅 뒤 첫 시동부터 적용됩니다.",
+        "en": "How hard comma pulls the wheel back to follow the lane (the feedback) below 30 km/h. Lower, it may calm a low speed wheel wobble, but following a turn at a junction or in a car park may come a little late. From 30 to 55 km/h it goes back to 100% step by step, above 55 km/h it is always 100%. The torque for the turn the model wants (the feedforward) stays as it is. Angle steering cars always run 100%, and on a torque steering car without the torque controller (PID tuned: some Honda, Volkswagen and others) nothing changes. Applies from the first start after a reboot."
+      },
+      "access": "readWrite",
+      "risk": "control",
+      "applyPolicy": "restart",
+      "applyTiming": "reboot",
+      "savePolicy": "anytime",
+      "availability": "available"
+    },
+    {
       "key": "engagement.auto_cruise",
       "statusTitle": {"ko": "자동 크루즈", "en": "Automatic cruise"},
       "offValue": 0,

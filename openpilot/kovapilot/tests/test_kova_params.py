@@ -97,6 +97,7 @@ def test_storage_initialization_saves_legacy_values_as_numbers_once():
     "labs.small_model_first": 0,  # KOVA kova_smallfirst_1217: new key, default 0 (off)
     "steering.lateral_delay": 0,  # KOVA kova_latdelay_1219: new key, default 0 (Automatic)
     "steering.torque_limit": 255,  # KOVA kova_latdelay_1219: new key, default 255 (the stock limit)
+    "steering.low_speed_gain": 100,  # KOVA kova_lowsteer_1219: new key, default 100 (the stock feedback)
   }
   assert backend.value == {"schemaVersion": 1, "revision": 4, "values": values}
   assert all(type(value) is int for value in backend.value["values"].values())
@@ -167,6 +168,7 @@ def test_offroad_update_is_revisioned_and_persisted_synchronously():
       "labs.small_model_first": 0,  # KOVA kova_smallfirst_1217: new key, default 0 (off)
       "steering.lateral_delay": 0,  # KOVA kova_latdelay_1219: new key, default 0 (Automatic)
       "steering.torque_limit": 255,  # KOVA kova_latdelay_1219: new key, default 255 (the stock limit)
+      "steering.low_speed_gain": 100,  # KOVA kova_lowsteer_1219: new key, default 100 (the stock feedback)
       # kova_paramstree2_1208 (B): steering.stock_lfa_green (kova_lfagreen3_1208) retired (always on, no setting)
     },
   }
@@ -322,7 +324,8 @@ def test_janpoo_comma_settings_need_no_write():
               "navigation.mobile_camera_slowdown",  # KOVA kova_mobilecam_1215: new key (0)
               "labs.small_model_first",  # KOVA kova_smallfirst_1217: new key (0)
               "steering.lateral_delay",  # KOVA kova_latdelay_1219: new key (0)
-              "steering.torque_limit"}  # KOVA kova_latdelay_1219: new key (255)
+              "steering.torque_limit",  # KOVA kova_latdelay_1219: new key (255)
+              "steering.low_speed_gain"}  # KOVA kova_lowsteer_1219: new key (100)
   # kova_paramstree2_1208: the stock MAIN/LFA sync and HDA road class retired too (always on): their saved values go in that write
   retired = {"navigation.road_speed_limit_profile", "steering.stock_hda_sync", "steering.stock_hda_road_override"}
   assert set(values) - retired | new_keys == {setting["key"] for setting in kova_params_settings(load_bundled_catalog())}
@@ -339,7 +342,8 @@ def test_janpoo_comma_settings_need_no_write():
                                     "navigation.mobile_camera_slowdown": 0,  # KOVA kova_mobilecam_1215: new key (0)
                                     "labs.small_model_first": 0,  # KOVA kova_smallfirst_1217: new key (0)
                                     "steering.lateral_delay": 0,  # KOVA kova_latdelay_1219: new key (0)
-                                    "steering.torque_limit": 255}  # KOVA kova_latdelay_1219: new key (255)
+                                    "steering.torque_limit": 255,  # KOVA kova_latdelay_1219: new key (255)
+                                    "steering.low_speed_gain": 100}  # KOVA kova_lowsteer_1219: new key (100)
   writes = len(backend.put_calls)
   KovaParamsStore(backend).initialize_storage()
   assert len(backend.put_calls) == writes

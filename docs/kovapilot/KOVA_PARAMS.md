@@ -274,6 +274,14 @@ The launch and leaving a turn run while openpilot longitudinal is engaged (selfd
 
 `steering.torque_limit`(기본 `255`, 조향 131, 조건 `steerTorqueLimitRaisable`): `255`(순정 한도)·`288`·`320`·`352`·`384`. card 가 시동마다 한 번 `CarParams.kovaFlags` 비트 하나(64/128/256/512)를 실음(재부팅 뒤 첫 시동부터). opendbc 현대 carcontroller 가 update 때 읽어 눈금 255 그대로(255 까지 같은 요구에 같은 힘, 1.0 넘는 요구만 고른 한도까지), 운전자가 반대로 밀어 지금(255 식) 한도가 255 밑이면 지금 한도, 오르내림 3/7 그대로. 토크 제어기 한계도 C/255(PID 한계·핸들 한계 경고). 조건: 현대·기아 CAN 토크 조향·ALT 없음·판다 384 인 255 목록 12종 중 대시캠 전용 KIA_OPTIMA_H 빼고 11종(쏘렌토 등)만, CarParams 없으면 모름. 다른 차는 비트 0·링크 '지원 안 함'·코바웹 안 보임. 판다 그대로. 255 넘게 시키면 EPS 경고가 뜰 수 있음(차량 미검증).
 
+## Low speed steering strength (kova_lowsteer_1219)
+
+`steering.low_speed_gain` (`저속 조향 세기`, Low speed steering strength; janpoo 2026-12-19 16:38:45 '추천대로 수정해보고 다시 주행 후 로그분석을 해보자' = the parent's 16:08 ㉠, 16:39:21 '다른 차량도 조향감이 이상해질까봐'; default `100`, Steering group, order 132, condition `torqueSteering`): `100`, `90`, `75`, `60` (%). latcontrol_torque's PID takes its proportional (feedback) gain from the speed table `[INTERP_SPEEDS, KP_INTERP]` (250 at 1 m/s .. 0.8 from 30 m/s); with `90`/`75`/`60` the gain is multiplied by g(v) = the value / 100 up to 30 km/h, a straight line back to 1.0 from 30 to 55 km/h, 1.0 above 55 km/h (`kovapilot/lateral/low_speed_gain.py`: table points = INTERP_SPEEDS, 30 and 55 km/h and points 0.5 m/s apart between them, values = the stock gain there times g). The feedforward (the turn the model wants), the integral, friction, the limits and the saturation warning are as before. Read once when the torque controller is made (controlsd start, `setting_conditions.car_effective`), so it applies from the first start after a reboot; the value read is logged once (`kova_low_speed_gain`). Condition `torqueSteering`: an angle steering car always runs 100% and the setting shows 'not supported on this car' in KovaLink and is not listed in kovaweb; a torque steering car with PID lateral tuning (67 platforms of opendbc 45a276527: 25 Honda, 23 Volkswagen, 7 Chrysler, 6 GM, 5 Subaru, mock) does not use latcontrol_torque, so nothing changes there. `100`, a reading that fails, a value that is not an option or no CarParams: latcontrol_torque gets the two lists themselves - byte for byte as before.
+
+## 저속 조향 세기 (kova_lowsteer_1219)
+
+`steering.low_speed_gain`(기본 `100`, 조향 132, 조건 `torqueSteering`): `100`·`90`·`75`·`60`(%). 토크 제어기(latcontrol_torque) PID 의 되먹임 세기(속도 표 KP_INTERP)에 g(v) 를 곱함 — 30 km/h 밑 고른 값, 30~55 km/h 직선으로 100%, 55 km/h 위 100%. 앞먹임(모델이 원한 회전)·적분·마찰·한도·핸들 한계 경고 그대로. controlsd 시작 때 한 번 읽음(재부팅 뒤 첫 시동부터), 읽은 값 cloudlog 한 번. 각도 조향 차는 늘 100%(링크 '지원 안 함', 코바웹 안 보임), PID 제어 토크 차(혼다·폭스바겐 일부 등 67종)는 토크 제어기를 안 써서 바뀜 0. 100·읽기 실패·이상값·CarParams 없음 = 원래 표 그대로(바이트 같음).
+
 ## Other settings (short)
 
 Each is defined in `kova_params.json` (title, description shown in KovaLink, values, default, conditions); this is where it acts.

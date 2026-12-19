@@ -9,6 +9,7 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.common.pid import PIDController
 from openpilot.kovapilot.vehicle.steer_torque_limit import torque_steer_max  # KOVA kova_latdelay_1219: steering.torque_limit
+from openpilot.kovapilot.lateral.low_speed_gain import low_speed_kp_table  # KOVA kova_lowsteer_1219: steering.low_speed_gain
 
 # At higher speeds (25+mph) we can assume:
 # Lateral acceleration achieved by a specific car correlates to
@@ -42,7 +43,10 @@ class LatControlTorque(LatControl):
     self.torque_params = CP.lateralTuning.torque.as_builder()
     self.torque_from_lateral_accel = CI.torque_from_lateral_accel()
     self.lateral_accel_from_torque = CI.lateral_accel_from_torque()
-    self.pid = PIDController([INTERP_SPEEDS, KP_INTERP], KI, rate=1/self.dt)
+    # KOVA kova_lowsteer_1219 (janpoo 12/19 16:38:45): the kp table - [INTERP_SPEEDS, KP_INTERP] themselves at 100 % (the default) and
+    # on any failure, else the low speed feedback times 90/75/60 % up to 30 km/h, back to 100 % at 55 km/h. KOVA kova_lowsteer_1219:
+    # 저속 조향 세기 — 100%(기본)·실패는 원래 표 그대로, 90/75/60% 는 30 km/h 밑 되먹임만 그 배·55 km/h 에서 100%.
+    self.pid = PIDController(low_speed_kp_table(CP, INTERP_SPEEDS, KP_INTERP), KI, rate=1/self.dt)
     self.update_limits()
     self.steering_angle_deadzone_deg = self.torque_params.steeringAngleDeadzoneDeg
     self.lat_accel_request_buffer_len = int(LAT_ACCEL_REQUEST_BUFFER_SECONDS / self.dt)

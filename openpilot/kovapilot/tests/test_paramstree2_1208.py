@@ -194,6 +194,7 @@ def test_5_the_steering_tree():
     ("steering.auto_blinker", 120, None),
     ("steering.lateral_delay", 130, None),  # KOVA kova_latdelay_1219: the new steering delay
     ("steering.torque_limit", 131, None),  # KOVA kova_latdelay_1219: the new steering torque limit
+    ("steering.low_speed_gain", 132, None),  # KOVA kova_lowsteer_1219: the new low speed steering strength
     ("steering.stock_hands_off_clear", 140, None)]
   for group in {s["groupId"] for s in CATALOG["settings"]}:
     orders = [s["order"] for s in CATALOG["settings"] if s["groupId"] == group]
