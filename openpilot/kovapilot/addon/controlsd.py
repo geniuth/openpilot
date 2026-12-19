@@ -5,6 +5,7 @@ The stock controlsd keeps `class Controls(ControlsAddon)` and the calling lines 
 after longActive (_kova_cc_flags), the turn signals after the lane change blinkers (_kova_turn_signals), the standstill hold
 (_kova_standstill_hold), the cluster fields after the stock lane departure lines (_kova_hud) and the angle request the safety
 check compares (_kova_angle_command). Same code and order as when it was inside controlsd.py.
+KOVA kova_velfbc_1219: and the plan's speed now for the longitudinal speed feedback, just before LongControl.update (_kova_velocity_plan).
 KOVA: controlsd 우리 몸통(믹스인) — 순정 controlsd.py 는 가져오기 + 부르는 줄만.
 """
 from opendbc.car.structs import car
@@ -19,6 +20,7 @@ from openpilot.kovapilot.hud.vw_meb_cluster import apply_cluster_fields, vw_meb_
 from openpilot.kovapilot.lateral.lane_centering import CenteringIcon
 from openpilot.kovapilot.lateral.lane_departure_haptic import LaneDepartureHaptic
 from openpilot.kovapilot.longitudinal.standstill_hold import StandstillHold, cut_in_speed, hold_available, hold_inputs
+from openpilot.kovapilot.longitudinal.velocity_feedback import plan_speed_now
 from openpilot.selfdrive.controls.lib.latcontrol_angle import get_angle_command_filter
 
 # KOVA: kovaNavigation (cluster NAV icon, VW MEB cluster) and radarState (standstill hold cut-in, VW MEB lead distance)
@@ -88,6 +90,11 @@ class ControlsAddon:
         # KOVA kova_lead2_1202: the cut-in car (radarState leadTwo) for the standstill hold's start (decision 2 B)
         cut_in_v=cut_in_speed(self.sm, self.sm.logMonoTime['carState']),
       ))
+
+  def _kova_velocity_plan(self) -> None:
+    """KOVA kova_velfbc_1219: longitudinalPlan.speeds[0] for LongControl's speed feedback (None: nothing added), set every frame.
+    KOVA: 계획 현재 속도를 LongControl 에 실음(낡음·빔·전부 0 이면 None = 보탬 0)."""
+    self.LoC.kova_v_plan_now = plan_speed_now(self.sm)
 
   def _kova_hud(self, CS, CC, hudControl) -> None:
     """The cluster fields, right after the stock lane departure lines (as they were in publish)."""
