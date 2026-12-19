@@ -5,10 +5,10 @@
    every thread and process it makes from here gets the same) and a guard thread that ends it the moment modeld is gone;
 2. builds the big model with the stock class modeld names (--factory, e.g. openpilot.selfdrive.modeld.modeld:ModelState) - its
    tinygrad, its eGPU, its flags are this process's only - and says LOADED (or why not);
-3. then does what modeld asks, one call at a time, in order: WARMUP (the stock warmup), BACKUP (output_hold.StateBackup of its memory),
-   RUN (the two frames from the shared memory through the stock ModelState.run; the answer pickled into the answer room; the memory
-   saved after a good frame), CHECK / RESTORE_DESIRE (the NaN frame, StateBackup.check / restore_desire), RT (the frame core and
-   priority, its main thread only), STOP.
+3. then does what modeld asks, one call at a time, in order: WARMUP (the stock warmup), BACKUP (output_hold.StateBackup of its memory,
+   then tinygrad's compile pool closed - kova_poolclose_1219), RUN (the two frames from the shared memory through the stock
+   ModelState.run; the answer pickled into the answer room; the memory saved after a good frame), CHECK / RESTORE_DESIRE (the NaN
+   frame, StateBackup.check / restore_desire), RT (the frame core and priority, its main thread only), STOP.
 Its lines: cloudlog 'kova_bigproc' (side 'child'): start, loaded, backup, rt, late (a frame over LATE_S: the first, then once a
 minute with the counts), stop, failed (step, why) / died with the reason - kova_logfix_1218: through log_lines.write (never raising;
 the failure's text is why: 'error' is the line's own, so cloudlog.event raised on it and the line was lost).
@@ -19,9 +19,17 @@ PROBE - one run of the big model on the frames modeld put in the shared memory (
 ModelState.run only (carrot's probe is its model.run), the answer into the answer room as a frame's; no memory save, no SMU read, not
 counted as a frame; its time is the run's. RESET - what the stock ModelState.warmup does after its run (reset_memory: the packed inputs,
 each recurrent state input, the desire edge to 0), once after the probes; its time is the clearing's. The stock warmup is not changed.
+kova_poolclose_1219 (janpoo 12/19 19:32:03 '1. B'): right after BACKUP made the memory copy and before its answer (so before any RT),
+tinygrad's pool of compile worker processes is closed (close_compile_pool). tinygrad makes it at the first compile of two or more
+kernels not in its cache - here the backup's programs - and ends it only at the exit, so from there it held memory and nothing else
+(the car 12/19 18:59, d9d3d310a: 4 processes and the resource tracker, about 178 MiB PSS, CPU 0). PARALLEL 0 first (no pool again),
+the pool only looked at (never made), its close waited for at most POOL_CLOSE_S; past it or on an exception the pool is left as it is
+and the big model goes on. The backup line has the pool fields (pool_workers, pool_pids, pool_closed, pool_ms, pool_why, parallel_was).
 KOVA: 큰 모델 자식 프로세스 몸 — modeld 가 띄움. 불러오기·데우기·장마다 실행·NaN 기억칸·SMU 읽기, 부모가 사라지면 곧바로 끝.
 kova_prerunone_1219: 넘길 때 가짜 입력용 PROBE(순정 run 한 번만, 답은 한 장처럼 답 칸에 — 기억칸 여분 저장·SMU·늦음 셈 0) ·
 RESET(순정 warmup 의 run 뒤 지우기만, 가짜 입력 뒤 한 번). 순정 warmup 은 손 0.
+kova_poolclose_1219: BACKUP 뒤(답 전 = 7번·실시간 전) tinygrad 컴파일 일꾼 풀을 닫음 — PARALLEL 0(다시 안 생김)·있는지만 봄(새로 안 만듦)·
+상한 POOL_CLOSE_S, 넘거나 예외면 풀은 그대로·큰 모델은 하던 대로. backup 줄에 찾은 수·닫은 수·ms·까닭.
 """
 import argparse
 import gc
@@ -40,6 +48,8 @@ import numpy as np
 
 LATE_S = 0.050  # a frame's run in here over this counts late (one frame at 20 Hz)
 LATE_LOG_S = 60.  # the late line at most this often after the first
+# kova_poolclose_1219: the compile pool's close waited for at most this (in BACKUP: modeld's loader thread waits, not its frame loop)
+POOL_CLOSE_S = 0.5
 
 
 def _log(phase: str, **fields) -> None:
@@ -84,6 +94,67 @@ def reset_memory(model) -> None:
   prev = getattr(model, "prev_desire", None)
   if prev is not None:
     prev[:] = 0
+
+
+def _ended(procs) -> int | None:
+  """kova_poolclose_1219: how many of the pool's worker processes ended (None when that cannot be read)."""
+  try:
+    return sum(1 for p in procs if p.exitcode is not None)
+  except Exception:
+    return None
+
+
+def close_compile_pool(limit_s: float | None = None) -> dict:
+  """kova_poolclose_1219 (janpoo 12/19 19:32:03 '1. B'): tinygrad's pool of compile worker processes closed after the memory backup.
+
+  tinygrad (9ae5c0bd3 engine/worker.py - the same file in the test kit's ec91b74b) makes it at the first compile of two or more kernels
+  not in its cache (codegen/compile.py lower_and_compile -> get_worker_pool(): PARALLEL processes, PARALLEL = the cores of the process
+  when tinygrad was imported - here the loading ones, 4) and ends it only at the exit (atexit). Here the backup's programs
+  (output_hold.StateBackup) are that compile; nothing compiles after it (the frames, PROBE, RESET and the NaN check run what was
+  compiled), so from there it only holds memory. In order, never raising and never making a pool:
+  1. PARALLEL to 0 (tinygrad.helpers; get_worker_pool() reads it at each call and gives None at 0): no pool again in this process - a
+     compile goes one kernel after another here; a pool made later would be made at modeld's place (its processes on modeld's core
+     at its priority, as the thread that makes it);
+  2. the pool only looked at - the worker module's global worker_pool (a tinygrad not imported here, or no pool: nothing more);
+  3. tinygrad's own terminate_worker_pool() in a thread of its own (made here: the loading place), waited for at most limit_s
+     (POOL_CLOSE_S): past it or on an exception the pool is left as it is (its why) and the big model goes on.
+  The backup line's fields: pool_workers (found), pool_pids, pool_closed (ended after the close; None when the close did not finish),
+  pool_ms, pool_why (None, 'timeout_<s>' or the exception), parallel_was (PARALLEL before).
+  KOVA: 기억칸 여분을 만든 뒤 tinygrad 컴파일 일꾼 풀을 닫음 — ① PARALLEL 0(다시 안 생김) ② 있는지만 봄(새로 안 만듦) ③ tinygrad 의
+  terminate_worker_pool 을 따로 실에서 상한까지만 기다림, 넘거나 예외면 풀은 그대로·큰 모델은 하던 대로. 예외를 밖으로 안 던짐."""
+  limit = POOL_CLOSE_S if limit_s is None else limit_s
+  t0 = time.perf_counter()
+  got: dict = {"pool_workers": 0, "pool_pids": [], "pool_closed": 0, "pool_ms": None, "pool_why": None, "parallel_was": None}
+  try:
+    parallel = getattr(sys.modules.get("tinygrad.helpers"), "PARALLEL", None)
+    if parallel is not None:
+      got["parallel_was"] = parallel.value
+      parallel.value = 0
+    worker = sys.modules.get("tinygrad.engine.worker")
+    pool = getattr(worker, "worker_pool", None)
+    if pool is not None:
+      procs = list(getattr(pool, "_pool", None) or ())
+      got["pool_workers"], got["pool_pids"] = len(procs), [getattr(p, "pid", None) for p in procs]
+      done, failed = threading.Event(), []
+
+      def close() -> None:
+        try:
+          worker.terminate_worker_pool()
+        except Exception as e:  # its why in the line, never the big model's failure
+          failed.append(e)
+        finally:
+          done.set()
+      threading.Thread(target=close, name="kova-poolclose", daemon=True).start()
+      if not done.wait(limit):
+        got["pool_why"], got["pool_closed"] = f"timeout_{limit:.3f}s", None
+      else:
+        got["pool_closed"] = _ended(procs)
+        if failed:
+          got["pool_why"] = f"{type(failed[0]).__name__}: {failed[0]}"
+  except Exception as e:
+    got["pool_why"] = f"{type(e).__name__}: {e}"
+  got["pool_ms"] = round((time.perf_counter() - t0) * 1e3, 1)
+  return got
 
 
 def _resolve(spec: str):
@@ -277,7 +348,12 @@ class Worker:
           extra = {"none": True}
         else:
           extra = {"names": list(self.backup.names), "float_names": list(self.backup.float_names), "nbytes": self.backup.nbytes}
-        _log("backup", made=self.backup is not None)
+        # kova_poolclose_1219: the backup was the last compile; the move to modeld's place (RT) comes only after this answer
+        # 기억칸 여분 = 마지막 컴파일, 7번·실시간(RT)은 이 답 뒤에만 옴 — 그 사이에 풀을 닫음
+        pool = close_compile_pool()
+        extra["pool"] = pool
+        _log("backup", made=self.backup is not None, pool_workers=pool["pool_workers"], pool_pids=pool["pool_pids"],
+             pool_closed=pool["pool_closed"], pool_ms=pool["pool_ms"], pool_why=pool["pool_why"], parallel_was=pool["parallel_was"])
       elif op == "CHECK":
         t_ms: dict = {}
         res = self.backup.check(bool(a["rollback"]), t_ms)
