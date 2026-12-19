@@ -81,7 +81,7 @@ def test_wrong_gear_without_a_gear_change_warns():
   # an unknown gear (signal fault) is not the driver leaving Drive
   d = Drive()
   d.cruise_engage_then_cancel()
-  assert _gear(d, "unknown") == [EventName.alwaysLateralUnavailable]
+  assert _gear(d, "unknown") == [] and d.step(EventName.wrongGear, n=50) == [EventName.alwaysLateralUnavailable]  # kova_sorrev_1219: > 0.5 s
 
 
 def test_lfa_off_and_cruise_engaged_unchanged():
