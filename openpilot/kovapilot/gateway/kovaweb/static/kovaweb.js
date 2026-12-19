@@ -599,16 +599,72 @@ function requestId() {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// KOVA kova_modelpick_1219 A: the comma model and the eGPU on their own lines, '지금' only for what really runs (offroad: the last
+// drive), every reason in Korean, the stored state as it is. KOVA: 콤마 안·eGPU 두 줄, 실제로 돈 모델, 까닭 모두, 받은 상태 그대로.
+const MODEL_STORED_TEXT = { builtin: "판에 듦", verified: "받아 둠", partial: "받다 멈춤", none: "안 받음" };
+const EGPU_STATUS_TEXT = { connected: "연결됨", not_connected: "지금 안 보임(전에 본 적 있음)", never_seen: "한 번도 안 봄" };
+
+function modelPlace(target) { return target === "egpu" ? "eGPU" : target === "comma" ? "콤마 안" : ""; }
+
+function modelRan(name, target) { return (name || "이름 모름") + (modelPlace(target) ? " (" + modelPlace(target) + ")" : ""); }
+
+function modelSummary(doc) {
+  const current = doc.current || {};
+  const hw = doc.hardware || {};
+  const offroad = Boolean(doc.device && doc.device.offroad);
+  const lines = ["콤마 안: " + ((current.commaModel && current.commaModel.displayName) || "이름 모름")];
+  let egpu = EGPU_STATUS_TEXT[hw.egpuStatus] || "상태 모름";
+  if (hw.egpuStatus === "load_failed")
+    egpu = "연결됐지만 " + (offroad ? "지난 주행에" : "이번 시동에") + " 못 올림(" + (hw.egpuFailureText || hw.egpuFailure || "까닭 모름") + ")";
+  lines.push("eGPU: " + egpu);
+  const run = current.lastRun;
+  if (!offroad && current.state === "running") lines.push("지금: " + modelRan(current.displayName, current.target));
+  else if (!offroad && current.state === "loading") lines.push("지금: 큰 모델 올리는 중");
+  else if (!offroad) lines.push("지금: 확인 중");
+  else lines.push("지난 주행: " + (run && run.target ? modelRan(run.displayName, run.target) : "기록 없음"));
+  const chosen = (doc.models || []).find((m) => m.isCurrent);
+  if (chosen && hw.egpuSeen) lines.push("고른 eGPU 모델: " + chosen.displayName);
+  if (doc.next) lines.push("다음 시동: " + (doc.next.displayName || doc.next.modelId));
+  return lines;
+}
+
+function modelCanPick(m) { return Boolean(m.request && (m.request.allowed || m.request.meteredConsentAllowed)) && !m.isNext; }
+
+function modelNote(m) {
+  const tags = [];
+  if (m.isRunning) tags.push("지금 달리는 중");
+  else if (m.isCurrent) tags.push("고른 모델");
+  if (m.isNext) tags.push("다음 시동");
+  tags.push(MODEL_STORED_TEXT[m.stored] || String(m.stored));
+  return tags.join(" · ");
+}
+
+function modelWhyNot(m) {
+  if (modelCanPick(m) || m.isNext) return "";
+  const texts = (m.reasonTexts && m.reasonTexts.length ? m.reasonTexts : m.unselectableReasons) || [];
+  return texts.length ? "고를 수 없음: " + texts.join(", ") : "";
+}
+
 function renderModels(doc) {
   kw.models = doc;
-  const current = doc.current || {};
   const next = doc.next;
-  $("kw-models-current").textContent = "지금: " + (current.displayName || current.modelId || "기본 모델") +
-    (next ? " · 다음 시동: " + (next.displayName || next.modelId) : "");
+  const summary = $("kw-models-current");
+  summary.replaceChildren();
+  for (const line of modelSummary(doc)) {
+    const div = document.createElement("div");
+    div.textContent = line;
+    summary.appendChild(div);
+  }
   const unschedule = doc.actions && doc.actions.unschedule;
   show($("kw-models-unschedule"), Boolean(next && unschedule && unschedule.allowed));
   const list = $("kw-models-list");
   list.replaceChildren();
+  if (!(doc.models || []).some(modelCanPick)) {
+    const none = document.createElement("p");
+    none.className = "kw-muted kw-models-none";
+    none.textContent = "지금 이 판에서 고를 수 있는 모델이 없습니다.";
+    list.appendChild(none);
+  }
   for (const m of doc.models || []) {
     const row = document.createElement("div");
     row.className = "kw-row";
@@ -619,12 +675,18 @@ function renderModels(doc) {
     name.textContent = m.displayName + " " + m.version;
     const note = document.createElement("div");
     note.className = "kw-small kw-muted";
-    note.textContent = (m.isCurrent ? "지금 · " : "") + (m.isNext ? "다음 시동 · " : "") + (m.stored ? "받아 둠" : "안 받음") +
-      (m.request && !m.request.allowed && m.request.reason ? " · " + m.request.reason : "");
+    note.textContent = modelNote(m);
     text.append(name, note);
+    const why = modelWhyNot(m);
+    if (why) {
+      const whyEl = document.createElement("div");
+      whyEl.className = "kw-small kw-muted";
+      whyEl.textContent = why;
+      text.appendChild(whyEl);
+    }
     const pick = document.createElement("button");
     pick.textContent = "다음 시동 때 이 모델";
-    pick.disabled = !(m.request && (m.request.allowed || m.request.meteredConsentAllowed)) || m.isNext;
+    pick.disabled = !modelCanPick(m);
     pick.addEventListener("click", () => modelRequest(m));
     row.append(text, pick);
     list.appendChild(row);
