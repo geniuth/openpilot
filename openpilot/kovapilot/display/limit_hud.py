@@ -13,6 +13,7 @@ kova_limithudfix_1211: 콤마 four 는 검은 상자 없이 설정 속도와 같
 """
 import raylib_nb as rl
 
+from openpilot.kovapilot.display.set_speed_display import set_speed_kph
 from openpilot.kovapilot.longitudinal.limit_display import BUMP, CAMERA, CURVE, NAV_TURN, ROAD_LIMIT, SECTION
 from openpilot.system.ui.lib.application import FONT_SCALE, FontWeight, gui_app
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -79,7 +80,8 @@ class LimitHud:
     when that does not fit; no box, the set speed's drop shadow (its 162 px circle) behind (kova_limithudfix_1211). Returns the ink.
     kova_up10_1215 6부: nothing drawn (the same ink returned) while the personality popup (popup_ink) is over it."""
     if (shown := self.shown(ui_state)) is not None:
-      set_kph = ui_state.sm['carState'].vCruiseCluster
+      # KOVA kova_teslasetnum_1219: right of the number the set speed draws (a Tesla with TACC on: the TACC number). KOVA: 화면 설정 숫자 오른쪽
+      set_kph = set_speed_kph(ui_state.sm['carState'], getattr(ui_state, "CP", None))
       set_text = str(round(set_kph * (1.0 if ui_state.is_metric else 0.621371))) if 0 < set_kph < 255 else "–"
       x, y = rect.x + 17 + measure_text_cached(gui_app.font(FontWeight.DISPLAY), set_text, 112).x + 8, rect.y + 6
       if x + 136 > rect.x + rect.width:

@@ -45,6 +45,7 @@ KOVA: 콤마 four 목표 조각 뺌(평균·남은 거리 한 줄, 못 맞춤만
 import raylib_nb as rl
 
 from openpilot.kovapilot.display.limit_hud import REASONS, ink, overlaps
+from openpilot.kovapilot.display.set_speed_display import set_speed_kph
 from openpilot.kovapilot.longitudinal.limit_display import CAMERA
 from openpilot.system.ui.lib.application import FONT_SCALE, NOTO_FONTS, FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import multilang
@@ -269,7 +270,8 @@ class SectionHud:
       # — with route guidance on as before (its old place, fbecb7e73). KOVA: 목표 조각 뺌(길 안내 켜진 동안은 그대로).
       if not (ui_state.navigation_enabled and ui_state.nav_destination_set):
         pieces = [piece for piece in pieces if not piece[0].startswith(TARGET_PIECE)]
-      set_kph = ui_state.sm['carState'].vCruiseCluster
+      # KOVA kova_teslasetnum_1219: the number the set speed draws (a Tesla with TACC on: the TACC number). KOVA: 화면 설정 숫자와 같은 숫자
+      set_kph = set_speed_kph(ui_state.sm['carState'], getattr(ui_state, "CP", None))
       set_text = str(round(set_kph * (1.0 if ui_state.is_metric else 0.621371))) if 0 < set_kph < 255 else "–"
       x, y = rect.x + 17 + measure_text_cached(gui_app.font(FontWeight.DISPLAY), set_text, 112).x + 8, rect.y + 6
       under = x + 136 > rect.x + rect.width

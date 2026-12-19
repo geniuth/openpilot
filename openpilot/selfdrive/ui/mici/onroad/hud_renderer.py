@@ -15,6 +15,7 @@ from openpilot.kovapilot.display.limit_hud import LimitHud  # KOVA kova_limithud
 from openpilot.kovapilot.addon.mici_hud_renderer import MiciHudAddon  # KOVA kova_up10_1215 5부: 시계 화면 왼쪽 위(믹스인)
 from openpilot.kovapilot.display.section_hud import SectionHud  # KOVA kova_sectionavgimpl_1213: 구간 평균 한 줄(보기만)
 from openpilot.kovapilot.display.personality_name import personality_text  # KOVA kova_up10_1215 5부: 성향 글 넷째 칸 = 설정 이름
+from openpilot.kovapilot.display.set_speed_display import set_speed_kph  # KOVA kova_teslasetnum_1219: 테슬라 설정 숫자 = TACC 숫자
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -195,7 +196,7 @@ class HudRenderer(MiciHudAddon, Widget):  # KOVA kova_up10_1215 5부: 시계 화
 
     car_state = sm['carState']
 
-    set_speed = car_state.vCruiseCluster
+    set_speed = set_speed_kph(car_state, ui_state.CP)  # KOVA kova_teslasetnum_1219: 테슬라 TACC 켬 = TACC 숫자(낮춘 목표는 옆 LIMIT)
     engaged = sm['selfdriveState'].enabled
     if (set_speed != self.set_speed and engaged) or (engaged and not self._engaged):
       self._set_speed_changed_time = rl.get_time()

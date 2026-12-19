@@ -4,6 +4,7 @@ from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.kovapilot.display.limit_hud import LimitHud  # KOVA kova_limithudimpl_1211: 제한 동안 설정 속도 옆 목표·까닭
 from openpilot.kovapilot.display.section_hud import SectionHud  # KOVA kova_sectionavgimpl_1213: 구간 평균 한 줄(보기만)
+from openpilot.kovapilot.display.set_speed_display import set_speed_kph  # KOVA kova_teslasetnum_1219: 테슬라 설정 숫자 = TACC 숫자
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -78,7 +79,7 @@ class HudRenderer(Widget):
 
     car_state = sm['carState']
 
-    self.set_speed = car_state.vCruiseCluster
+    self.set_speed = set_speed_kph(car_state, ui_state.CP)  # KOVA kova_teslasetnum_1219: 테슬라 TACC 켬 = TACC 숫자(낮춘 목표는 옆 LIMIT)
     self.is_cruise_set = 0 < self.set_speed < SET_SPEED_NA
     self.is_cruise_available = self.set_speed != -1
 
