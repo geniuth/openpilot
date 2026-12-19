@@ -1,0 +1,51 @@
+name: Discord release notes
+on:
+  push:
+    branches: [release]
+    paths-ignore:
+      - '.github/workflows/discord-release-notes.yml'
+      - '.github/release-notes/**'
+  workflow_dispatch:
+    inputs:
+      before:
+        description: 'Previous release SHA (preview only)'
+        required: true
+      after:
+        description: 'New release SHA (preview only)'
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  announce:
+    if: >-
+      github.repository == 'janpoo6427/kovapilot' && github.ref == 'refs/heads/release' &&
+      !github.event.deleted && !github.event.created && !github.event.forced
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /.github/release-notes/
+      - name: Test formatter
+        run: python3 -m unittest discover -s .github/release-notes
+      - name: Summarize release range
+        env:
+          BEFORE: ${{ github.event.before || inputs.before }}
+          AFTER: ${{ github.event.after || inputs.after }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/release-notes/notes.py prepare
+      - name: Verify updates webhook
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_UPDATES_WEBHOOK }}
+        run: python3 .github/release-notes/notes.py verify
+      - name: Post release notes
+        if: github.event_name == 'push' && env.PUBLISH_NOTES == 'yes'
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_UPDATES_WEBHOOK }}
+        run: python3 .github/release-notes/notes.py publish
