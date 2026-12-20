@@ -5,6 +5,9 @@ from opendbc.car.structs import car
 from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.kovapilot.config.auto_engage_settings import publish_auto_engage_status, read_auto_cruise, read_auto_engage_status
+from openpilot.kovapilot.config.auto_engage_settings import read_auto_cruise_no_lead_speed  # KOVA kova_lowspeedlead_1220
+from openpilot.kovapilot.config.kova_params_cache import OnceValues, cached_values  # KOVA kova_lowspeedlead_1220
+from opendbc.car.kova_auto_cruise_speed import DEFAULT_KPH as NO_LEAD_DEFAULT_KPH, no_lead_start_allowed  # KOVA kova_lowspeedlead_1220
 from openpilot.kovapilot.config.parked_setting import fresh_message, stopped_in_park
 from openpilot.kovapilot.config.setting_conditions import openpilot_auto_engage_capable
 from openpilot.kovapilot.engagement.auto_engage import READY_NS, AutoEngage, AutoEngageInputs
@@ -261,6 +264,9 @@ class AutoEngageRuntime:
     # first engagement keeps its engage sound on every path; not kept over a process restart (its first engagement keeps it too)
     # KOVA: 이번 시동에 이미 켜진 적 있음(첫 켜짐은 어느 길이든 소리) — 프로세스를 다시 띄우면 그 뒤 첫 켜짐도 소리.
     self.engaged_once = False
+    # KOVA kova_lowspeedlead_1220: the setting '앞차 없이 켜는 속도' (km/h), read with the automatic cruise setting
+    # KOVA kova_lowspeedlead_1220: 자동 크루즈 설정과 같이 읽음(시동마다·1초마다)
+    self.no_lead_min_kph = NO_LEAD_DEFAULT_KPH
     # KOVA kova_engagesound_1220 (janpoo 12/20 14:14:39): the Tesla stock automatic cruise path (CarParams brand), and the alert
     # types each path leaves the sound out of. KOVA: 테슬라 순정 자동 크루즈 길 · 길마다 소리 뺄 알림 목록.
     self.tesla_stock = self.stock and cp.brand == "tesla"
@@ -324,9 +330,19 @@ class AutoEngageRuntime:
     if enabled:
       self.engaged_once = True
 
+  def _read_preferences(self) -> None:
+    """KOVA kova_lowspeedlead_1220: engagement.auto_cruise and engagement.auto_cruise_no_lead_speed from one values() of the store
+    (the KovaParams file read once, as for the automatic cruise alone before). KOVA: 두 설정을 한 번 읽어서."""
+    try:
+      store = OnceValues(cached_values(self.params))
+    except Exception:  # each reader then reads by itself and handles it as before
+      store = None
+    self.requested = read_auto_cruise(self.params, store)
+    self.no_lead_min_kph = read_auto_cruise_no_lead_speed(self.params, store)
+
   def _start_session(self, session: int, now_ns: int) -> None:
     self.session = session
-    self.requested = read_auto_cruise(self.params)
+    self._read_preferences()  # KOVA kova_lowspeedlead_1220: the automatic cruise and its '앞차 없이 켜는 속도' in one read
     self.next_preference_read = now_ns + PREFERENCE_POLL_NS
     try:
       prior = read_auto_engage_status()
@@ -357,7 +373,7 @@ class AutoEngageRuntime:
     if device.startedMonoTime != self.session:
       self._start_session(device.startedMonoTime, now_ns)
     elif now_ns >= self.next_preference_read:
-      self.requested = read_auto_cruise(self.params)
+      self._read_preferences()  # KOVA kova_lowspeedlead_1220
       self.next_preference_read = now_ns + PREFERENCE_POLL_NS
     self.startup.update(cs, sm, initialized=initialized, enabled=enabled, now_ns=now_ns)
 
@@ -409,6 +425,7 @@ class AutoEngageRuntime:
       authority=authority, entry_ok=entry_ok,
       # after the end of "Getting Ready" (janpoo 11/30 09:01) and after the first 20 s in Drive (janpoo 12/07 19:13 A)
       comma_ready=self.startup.ready, drive_wait=self.drive_wait,
+      no_lead_min_kph=self.no_lead_min_kph,  # KOVA kova_lowspeedlead_1220
     ))
 
   def _update_main(self, cs, sm, events, initialized: bool, enabled: bool, now_ns: int) -> bool:
@@ -485,9 +502,12 @@ class AutoEngageRuntime:
       driving=driving and cs.canValid, ready=ready, entry_ok=entry_ok,
       authority=authority,
       gas_pressed=cs.gasPressed, manual_engage=events.contains(ET.ENABLE), hard_stop=hard_stop, enabled=enabled,
+      # KOVA kova_lowspeedlead_1220: the first start takes the one rule of '앞차 없이 켜는 속도' too (vEgo, lead > 0)
+      # KOVA kova_lowspeedlead_1220: 첫 켜짐도 같은 규칙
       accelerator_start_ok=accelerator_start_allowed(v_ego=cs.vEgo, v_ego_cluster=cs.vEgoCluster,
                                                      lead_distance=reads.lead_distance(),
-                                                     blinker=cs.leftBlinker or cs.rightBlinker),
+                                                     blinker=cs.leftBlinker or cs.rightBlinker) and
+                           no_lead_start_allowed(cs.vEgo * 3.6, reads.lead_distance() > 0, self.no_lead_min_kph),
       steering_ok=not steering_blocks(cs.steeringAngleDeg), drive_wait=self.drive_wait,
     ))
     status = (("manualRequired", "manualRequired") if hard_stop else

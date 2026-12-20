@@ -50,6 +50,7 @@ BUNDLES = {"navigation.speed_limits": ("cruise", 120, "내비 속도 제한"), "
 TREE = {
   "engagement": [("cruise.openpilot_longitudinal", 100, None, None), ("steering.always_on", 110, None, None),
                  ("engagement.auto_cruise", 120, None, None),
+                 ("engagement.auto_cruise_no_lead_speed", 121, None, "engagement.auto_cruise"),  # KOVA kova_lowspeedlead_1220: the new setting
                  ("engagement.lane_departure_haptic", 130, None, None)],  # kova_ldwvib_1209: new setting
   "steering": [("steering.lane_centering", 100, None, None), ("steering.lane_centering_low", 101, None, None),
                ("steering.lane_change_mode", 110, None, None),
@@ -113,7 +114,8 @@ def test_1_the_tree_and_the_lfa_settings_as_they_were():
   # KOVA kova_smallfirst_1217: + labs.small_model_first (27). KOVA: 작은 모델 먼저 새 설정 하나 더해 27.
   # KOVA kova_latdelay_1219: + steering.lateral_delay (28), + steering.torque_limit (29). KOVA: 조향 늦음·조향 힘 한도 더해 29.
   # KOVA kova_lowsteer_1219: + steering.low_speed_gain (30). KOVA: 저속 조향 세기 더해 30.
-  assert sum(len(rows) for rows in TREE.values()) == len(CATALOG["settings"]) == 30
+  # KOVA kova_lowspeedlead_1220: + engagement.auto_cruise_no_lead_speed (31). KOVA: 앞차 없이 켜는 속도 더해 31.
+  assert sum(len(rows) for rows in TREE.values()) == len(CATALOG["settings"]) == 31
   # the new parents: the lane change speed under the lane change 1 or 2 (its conditions as before), the one-touch hold under the
   # automatic turn signal 2 (no value condition any more), the diagnostics under the labs switch (then its two conditions)
   speed = BY_KEY["cruise.lane_change_speed"]["dependencies"]

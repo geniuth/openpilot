@@ -99,6 +99,16 @@
       "guide": null
     },
     {
+      "id": "engagement.auto_cruise_no_lead_speed",
+      "name": "앞차 없이 켜는 속도",
+      "state": "supported",
+      "reason": null,
+      "guide": {
+        "ko": "'앞차 없이 켜는 속도' 설정이 보이려면: ① '자동 크루즈' 설정을 '켬' 값으로 하기",
+        "en": "To show 'Speed to start without a lead': 1. set 'Automatic cruise' to 'On'"
+      }
+    },
+    {
       "id": "engagement.lane_departure_haptic",
       "name": "차선 이탈 진동",
       "state": "unsupported",

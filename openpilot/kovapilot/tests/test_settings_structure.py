@@ -64,6 +64,7 @@ KEY_TEXT = {
   "steering.lateral_delay": {"openpilot/kovapilot/lateral/lateral_delay.py"},  # KOVA kova_latdelay_1219: the new key (its constant)
   "steering.torque_limit": {"openpilot/kovapilot/vehicle/steer_torque_limit.py"},  # KOVA kova_latdelay_1219: the new key (its constant)
   "steering.low_speed_gain": {"openpilot/kovapilot/lateral/low_speed_gain.py"},  # KOVA kova_lowsteer_1219: the new key (its constant)
+  "engagement.auto_cruise_no_lead_speed": {"openpilot/kovapilot/config/auto_engage_settings.py"},  # KOVA kova_lowspeedlead_1220: the new key (its constant)
 }
 
 
@@ -110,7 +111,8 @@ def test_t1_keys_are_unique_and_written_only_where_they_were():
   # KOVA kova_smallfirst_1217: + labs.small_model_first (27)
   # KOVA kova_latdelay_1219: + steering.lateral_delay (28), + steering.torque_limit (29)
   # KOVA kova_lowsteer_1219: + steering.low_speed_gain (30)
-  assert len(KEYS) == len(set(KEYS)) == 30
+  # KOVA kova_lowspeedlead_1220: + engagement.auto_cruise_no_lead_speed (31)
+  assert len(KEYS) == len(set(KEYS)) == 31
   assert not set(KEYS) & RETIRED_KEYS and not set(KEYS) & set(RENAMED_KEYS)
   found = defaultdict(set)
   for path, text in _sources():
@@ -168,6 +170,7 @@ def _readers():
   from openpilot.kovapilot.lateral.lateral_delay import read_lateral_delay  # KOVA kova_latdelay_1219
   from openpilot.kovapilot.vehicle.steer_torque_limit import read_steer_torque_limit  # KOVA kova_latdelay_1219
   from openpilot.kovapilot.lateral.low_speed_gain import read_low_speed_gain  # KOVA kova_lowsteer_1219
+  from openpilot.kovapilot.config.auto_engage_settings import read_auto_cruise_no_lead_speed  # KOVA kova_lowspeedlead_1220
 
   def store(params):
     from openpilot.kovapilot.config.kova_params import ParamsKovaParamsBackend
@@ -204,6 +207,7 @@ def _readers():
     "steering.lateral_delay": stored(read_lateral_delay),  # KOVA kova_latdelay_1219: the new key
     "steering.torque_limit": stored(read_steer_torque_limit),  # KOVA kova_latdelay_1219: the new key
     "steering.low_speed_gain": stored(read_low_speed_gain),  # KOVA kova_lowsteer_1219: the new key
+    "engagement.auto_cruise_no_lead_speed": read_auto_cruise_no_lead_speed,  # KOVA kova_lowspeedlead_1220: the new key
     "navigation.road_speed_limit_lower": stored(read_road_limit_sync),  # KOVA kova_limitlower_1208: the new key
     "display.onroad_screen_mode": load_screen_mode,
     "display.onroad_brightness_mode": lambda p: load_display_brightness(p).mode,
@@ -310,7 +314,9 @@ def test_t6_hidden_exactly_when_a_condition_does_not_hold():
                                                               # kova_paramstree_1208: the parent of the one-touch hold, the labs switch
                                                               "steering.auto_blinker": 2, "labs.enabled": 1,
                                                               # kova_adrvhold2_1209: the parent value of the labs one-touch switch
-                                                              "steering.lane_change_one_touch_hold": 1}
+                                                              "steering.lane_change_one_touch_hold": 1,
+                                                              # KOVA kova_lowspeedlead_1220: the parent value of the speed to start without a lead
+                                                              "engagement.auto_cruise": 1}
   shown = sc.evaluate(SETTINGS, values, _all_met(), CATALOG["conditions"])
   assert {key for key, item in shown.items() if item["visibility"] != sc.SHOWN} == set()
   for setting in SETTINGS:

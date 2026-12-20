@@ -33,6 +33,7 @@ from openpilot.kovapilot.vehicle.stock_hda_road import apply_stock_hands_off_cle
 # KOVA kova_paramstree2_1208: 순정 LFA 켜기 비트 — 설정 없이 늘 켬.
 from openpilot.kovapilot.vehicle.stock_lfa_green import apply_stock_lfa_green
 from openpilot.kovapilot.config.auto_engage_settings import read_auto_cruise
+from openpilot.kovapilot.config.auto_engage_settings import read_auto_cruise_no_lead_speed  # KOVA kova_lowspeedlead_1220
 from openpilot.kovapilot.engagement.park_cancel_hold import DASHCAM_MODE_PARAM
 from openpilot.kovapilot.vehicle.stock_auto_cruise import apply_stock_auto_cruise
 from openpilot.kovapilot.vehicle.stock_auto_cruise import stock_auto_cruise_flag  # KOVA kova_engagesound_1220
@@ -310,6 +311,10 @@ class CarAddon:
     controller = getattr(self.CI, "CC", None)
     if controller is not None and hasattr(controller, "stock_auto_cruise_allowed"):
       controller.stock_auto_cruise_allowed = read_auto_cruise(self.params, store) and not self.cruise_sync_settings[2]
+    # KOVA kova_lowspeedlead_1220 (janpoo 12/20 17:26:50 '승인'): the setting '앞차 없이 켜는 속도' for the Tesla and the Hyundai/Kia stock
+    # longitudinal automatic cruise (the controllers that have it). KOVA: 앞차 없이 켜는 속도를 컨트롤러에(있는 차만, 0.1 s 마다)
+    if controller is not None and hasattr(controller, "auto_cruise_no_lead_min_kph"):
+      controller.auto_cruise_no_lead_min_kph = read_auto_cruise_no_lead_speed(self.params, store)
     # KOVA kova_teslatick_1219: the Tesla wheel tick stops at once when the accelerator sync is turned off (the panda flag stays until
     # the next start). KOVA kova_teslatick_1219: 악셀 동기화 끄면 휠 올림 곧바로 멈춤.
     if controller is not None and hasattr(controller, "stock_set_speed_tick_allowed"):

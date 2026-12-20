@@ -527,6 +527,33 @@
       "availability": "available"
     },
     {
+      "key": "engagement.auto_cruise_no_lead_speed",
+      "statusTitle": {"ko": "앞차 없이 켜는 속도", "en": "Speed to start without a lead"},
+      "offValue": 0,
+      "readers": ["openpilot.kovapilot.config.auto_engage_settings"],
+      "dependencies": [
+        {"condition": "autoCruiseCapable", "title": {"ko": "자동 크루즈 지원", "en": "Automatic cruise support"}},
+        {"setting": "engagement.auto_cruise", "equals": 1, "title": {"ko": "자동 크루즈 '켬'", "en": "Automatic cruise 'On'"}}
+      ],
+      "groupId": "engagement",
+      "order": 121,
+      "type": "enum",
+      "options": [0, 5, 10, 15, 20, 25, 30, 35, 40],
+      "optionTitles": {"0": {"ko": "0 (속도·앞차 상관없이)", "en": "0 (any speed, lead or not)"}, "5": {"ko": "시속 5 km", "en": "5 km/h"}, "10": {"ko": "시속 10 km", "en": "10 km/h"}, "15": {"ko": "시속 15 km", "en": "15 km/h"}, "20": {"ko": "시속 20 km", "en": "20 km/h"}, "25": {"ko": "시속 25 km (기본)", "en": "25 km/h (default)"}, "30": {"ko": "시속 30 km", "en": "30 km/h"}, "35": {"ko": "시속 35 km", "en": "35 km/h"}, "40": {"ko": "시속 40 km", "en": "40 km/h"}},
+      "defaultValue": 25,
+      "title": {"ko": "앞차 없이 켜는 속도", "en": "Speed to start without a lead"},
+      "description": {
+        "ko": "이 속도 밑에서는 콤마가 앞차를 볼 때만 자동 크루즈를 켭니다. 0이면 속도·앞차와 상관없이 켭니다. 서서 0.6초 넘게 밟았다 뗀 언덕 멈춤은 그대로.",
+        "en": "Below this speed comma turns the automatic cruise on by itself only while it sees a car ahead. 0: whatever the speed and the car ahead. The hill hold after standing with the brake held longer than 0.6 s stays as it is."
+      },
+      "access": "readWrite",
+      "risk": "control",
+      "applyPolicy": "immediate",
+      "applyTiming": "immediate",
+      "savePolicy": "anytime",
+      "availability": "available"
+    },
+    {
       "key": "engagement.lane_departure_haptic",
       "statusTitle": {"ko": "차선 이탈 진동", "en": "Lane departure vibration"},
       "offValue": 0,

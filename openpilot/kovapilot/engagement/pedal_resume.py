@@ -30,9 +30,22 @@ made here. carrot's soft hold is (kova_hillhold_fix_1201, janpoo 12/01 decision 
 held longer than SOFT_HOLD_BRAKE_NS, the brake release starts cruise standing still also without a close lead or with the
 wheel between 20 and 70 degrees; kovapilot/longitudinal/standstill_hold.py then keeps the car standing until the
 accelerator, or until the planner starts behind a lead that drives off.
+KOVA kova_lowspeedlead_1220 (janpoo 2026-12-20 16:48:27 글 1584115250754617357 'B로 하고 이부분은 현대기아에도 동일하게
+적용해줘', 17:00:02 글 1584118165875458091 '시속 몇 이상부터 켤지는 사용자 설정으로 빼자', 17:16:39 'B 가 좋을것 같은데?',
+17:26:50 글 1584124912447127553 '승인'): the accelerator press and release, and the brake release while moving (the cluster
+speed above AUTO_GAS_TOK_SPEED_KPH, decision B), take the one rule of opendbc/car/kova_auto_cruise_speed.py with the setting
+'앞차 없이 켜는 속도' (no_lead_min_kph: the runtime passes the setting, 25 by default): at or above it as before, below it only
+with a lead (lead_distance > 0); 0 any
+speed (= before). The speed is vEgo, as on the Tesla and the stock longitudinal paths (the moving check of the brake release stays
+the cluster speed v_kph). The soft hold and the standing brake release next
+to a close lead (wheel below 20 degrees, lead within 20 m) stay as they are, and so does everything else.
+KOVA kova_lowspeedlead_1220: 악셀 밟음·뗌·달리며 브레이크 뗌(B)은 설정 속도 이상이면 지금처럼, 밑이면 앞차 있을 때만(0 이면 무관).
+서서 0.6초 넘게 밟았다 뗀 언덕 멈춤·서서 앞차 20 m 안 짧은 뗌은 그대로.
 """
 
 from dataclasses import dataclass
+
+from opendbc.car.kova_auto_cruise_speed import no_lead_start_allowed  # KOVA kova_lowspeedlead_1220
 
 GAS_TOK_NS = 400_000_000              # carrot _gas_tok_timer: accelerator held longer than 0.4 s
 AUTO_GAS_TOK_SPEED_KPH = 0            # carrot AutoGasTokSpeed default
@@ -69,6 +82,10 @@ class PedalResumeInputs:
   entry_ok: bool                  # no NO_ENTRY and the existing entry checks pass
   comma_ready: bool = True        # comma is ready after ignition (the runtime passes CommaStartUp.ready)
   drive_wait: bool = False        # in the first 20 s in Drive (the runtime passes DriveStartWait, janpoo 12/07 19:13 A)
+  # KOVA kova_lowspeedlead_1220: the setting '앞차 없이 켜는 속도' (km/h). The runtime always passes the setting it read (DEFAULT_KPH 25
+  # when unread or odd); not given = 0 = as before, for the callers that build the inputs themselves (tests, the base comparisons)
+  # KOVA kova_lowspeedlead_1220: runtime 은 늘 읽은 설정(못 읽으면 25)을 넘김, 안 주면 0(= 옛 동작)
+  no_lead_min_kph: float = 0.0
 
 
 class DriveStartWait:
@@ -167,6 +184,8 @@ class PedalResume:
   @staticmethod
   def _starts(i: PedalResumeInputs, brake_released: bool, accelerator: bool, soft_hold: bool = False) -> bool:
     v_kph = int(i.v_ego_cluster * 3.6 + 0.5)
+    # KOVA kova_lowspeedlead_1220: the one rule (at or above the setting, or a lead; 0 any speed) on vEgo like the stock paths / 한 규칙(vEgo)
+    no_lead_ok = no_lead_start_allowed(i.v_ego * 3.6, i.lead_distance > 0, i.no_lead_min_kph)
     if accelerator:
       # the accelerator press or release, at any speed (no AutoGasCancelSpeed floor, janpoo 11/28), also with a turn
       # signal on (kova_blinkerresume_1204); the brake release below too (kova_brakeblinker_1204)
@@ -174,13 +193,14 @@ class PedalResume:
       if i.disengage_on_accelerator:
         return False
       return accelerator_start_allowed(v_ego=i.v_ego, v_ego_cluster=i.v_ego_cluster, lead_distance=i.lead_distance,
-                                       blinker=i.blinker)
+                                       blinker=i.blinker) and no_lead_ok
     if brake_released:
       # also with a turn signal on, moving and standing (kova_brakeblinker_1204, janpoo 12/04 22:32 / 22:40 A; before
       # it did not start with the turn signal on, as in carrot)
       # KOVA: 깜빡이를 켜도 브레이크 뗌으로 켜짐(달릴 때·서 있을 때 모두, 나머지 조건은 그대로).
       if v_kph > AUTO_GAS_TOK_SPEED_KPH:
-        return True
+        # KOVA kova_lowspeedlead_1220 (decision B, janpoo 17:16:39 / 17:26:50): moving, the setting too / 달리며 뗌도 설정을 따름
+        return no_lead_ok
       if soft_hold:
         # soft hold: standing with the brake held longer than 0.6 s (the wheel limit stays in _blocked)
         return True
