@@ -475,6 +475,8 @@ function renderGit(doc) {
   box.className = "kw-state " + (stage.phase === "failed" || stage.phase === "rolledBack" ? "error" :
     stage.phase === "ready" || stage.phase === "installed" ? "success" : "waiting");
   show($("kw-git-cancel"), stage.phase === "ready" || stage.phase === "preparing");
+  // KOVA kova_kovawebreboot_1220: '지금 재부팅' only while a version is ready (whoever prepared it), where the device tab's restart is
+  show($("kw-git-reboot"), stage.phase === "ready" && restartPart());
   const select = $("kw-git-branch");
   const keep = select.value;
   select.replaceChildren();
@@ -485,6 +487,7 @@ function renderGit(doc) {
     if (b.name === (keep || cur.branch)) o.selected = true;
     select.appendChild(o);
   }
+  askRebootOnce(stage);  // KOVA kova_kovawebreboot_1220: after the stage is drawn
 }
 
 // a guard gap reads "<스크립트> — <글>"; every other detail is one word of STAGE_DETAIL
@@ -591,8 +594,10 @@ async function gitPrepare() {
   if (commit !== null && !/^[0-9a-f]{40}$/.test(commit)) { message("커밋은 40자리 소문자 16진수입니다.", "warning"); return; }
   preparePending = true;
   stopGitWatch();
+  gitReboot.mine = null;  // KOVA kova_kovawebreboot_1220: only the answer of this preparation names the version to ask about
   try {
     const doc = await gitCall("/api/git/prepare", { branch: branch, commit: commit });
+    rememberPrepared(doc);
     renderGit(doc);
     watchGit(doc);
     if (gitPreparing(doc)) message("준비를 시작했습니다. 지금 판은 그대로입니다.", "waiting");
@@ -619,6 +624,91 @@ async function gitCancel() {
     else if (answer.cancelRequested) message("취소를 받았습니다 — 준비를 멈추는 중이며, 이 판은 다음 부팅에 들어가지 않습니다.", "success");
     else message("준비한 판을 취소했습니다.", "success");
   } catch (e) { message(e.message, "error"); watchGit(kw.git); }
+}
+
+// KOVA kova_kovawebreboot_1220 (janpoo 12/20 13:43:03 글 1584068596424904816 '코바웹에서 판 바꾸기를 하면 재부팅 바로 할꺼냐고, 기기의
+// 재시작 기능에 붙여놓은걸 바로 호출' · 14:42:05 글 1584083450988859434 'A' = 주행 중이어도 똑같이 물음): a version this page
+// prepared asks once, right after its 'ready' is drawn, whether to reboot now. Yes reads /api/git once more (gitCall) and only
+// while that same version is still ready sends the request of the device tab's restart button (/api/device/restart
+// {confirm: true}) once; no sends nothing (it goes in at the next reboot, as before) and that version is not asked again. The
+// version is told by the stage's jobId (git_stage.spawn writes it with 'preparing', the ready record keeps it). A version read
+// first after a reload or prepared elsewhere, a lost prepare answer (unknownGit), not registered or no device part: not asked.
+// The '지금 재부팅' button (ready only, whoever prepared it) asks the same and goes the same way.
+// KOVA: 이 화면이 준비한 판(jobId)이 준비 끝으로 그려지면 한 번 물음 → 확인 = 다시 읽어 같은 판이 준비 끝일 때만 기기 재시작과
+// 같은 요청 한 번 · 취소 = 요청 0(다음 재부팅 때 바뀜), 같은 판 다시 안 물음 · 새로 고침·다른 기기 준비·결과 미확인·등록 안 함·기기 칸 없음 = 안 물음.
+const gitReboot = { mine: null, asked: new Set(), waiting: null, busy: false };
+
+// the device tab's restart: the comma has the device part (its route), and this browser is registered
+function restartPart() {
+  return Boolean(kw.session && (kw.session.parts || []).includes("device"));
+}
+
+function canRestart() {
+  return Boolean(kw.session && kw.session.loggedIn) && restartPart();
+}
+
+// the version a stage names: its preparation (jobId), else its branch and commit
+function stageKey(stage) {
+  return stage.jobId ? "job " + stage.jobId : "at " + (stage.branch || "") + " " + (stage.commit || "");
+}
+
+// the answer of this page's own '이 판 준비' (a lost answer is unknownGit and names nothing)
+function rememberPrepared(doc) {
+  const stage = (doc && doc.stage) || {};
+  if (stage.jobId) gitReboot.mine = stage.jobId;
+}
+
+function rebootQuestion(stage) {
+  return "새 판 준비가 끝났습니다(" + (stage.branch || "(가지 없음)") + " " + (stage.commit || "").slice(0, 12) + ").\n" +
+    "지금 재부팅해서 새 판으로 바꿀까요?\n주행 중이면 조향·가감속이 곧바로 끝납니다.\n취소하면 다음 재부팅 때 바뀝니다.";
+}
+
+// asked once the stage line is on the screen: after a frame, in the next task (setTimeout 0 where there are no frames)
+function afterPaint(fn) {
+  if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") window.requestAnimationFrame(() => setTimeout(fn, 0));
+  else setTimeout(fn, 0);
+}
+
+function askRebootOnce(stage) {
+  const job = stage.jobId;
+  if (stage.phase !== "ready" || !job || job !== gitReboot.mine || gitReboot.asked.has(job) || gitReboot.waiting === job || !canRestart()) return;
+  gitReboot.waiting = job;
+  afterPaint(() => {
+    gitReboot.waiting = null;
+    const now = (kw.git && kw.git.stage) || {};
+    // not on the screen now (another tab, the page hidden, no longer ready): asked when it is drawn ready on the screen again
+    if (gitReboot.asked.has(job) || now.phase !== "ready" || now.jobId !== job || kw.tab !== "git" || !canRestart() ||
+        document.visibilityState !== "visible") return;
+    rebootNow(now);
+  });
+}
+
+async function rebootNow(stage) {
+  if (gitReboot.busy || stage.phase !== "ready" || !canRestart()) return;
+  if (stage.jobId) gitReboot.asked.add(stage.jobId);
+  if (!window.confirm(rebootQuestion(stage))) return;  // no: nothing is sent, the version goes in at the next reboot
+  gitReboot.busy = true;
+  try {
+    stopGitWatch();
+    let doc;
+    try { doc = await gitCall("/api/git"); }
+    catch (e) { message("준비 상태를 다시 읽지 못해 재부팅하지 않았습니다 — " + e.message, "error"); watchGit(kw.git); return; }
+    knownGit();
+    renderGit(doc);
+    watchGit(doc);
+    const now = doc.stage || { phase: "none" };
+    if (now.phase !== "ready" || stageKey(now) !== stageKey(stage)) {
+      message("준비한 판이 바뀌어 재부팅하지 않았습니다 — 지금 준비 상태를 다시 그렸습니다.", "warning");
+      return;
+    }
+    // the same request as the device tab's restart button (restart())
+    try { await api("/api/device/restart", { confirm: true }); message("재시작을 요청했습니다.", "success"); }
+    catch (e) { message(e.message, "error"); }
+  } finally { gitReboot.busy = false; }
+}
+
+function gitRebootClick() {
+  rebootNow((kw.git && kw.git.stage) || { phase: "none" });
 }
 
 // ---- network ----
@@ -903,7 +993,7 @@ async function refreshSession() {
   const parts = new Set(kw.session.parts || []);
   for (const button of document.querySelectorAll("nav.kw-nav button")) show(button, parts.has(button.dataset.tab));
   show($("kw-pair-start"), !loggedIn && parts.has("owner"));
-  for (const id of ["kw-git-prepare", "kw-git-cancel", "kw-vpn-connect", "kw-vpn-stop", "kw-vpn-disconnect",
+  for (const id of ["kw-git-prepare", "kw-git-cancel", "kw-git-reboot", "kw-vpn-connect", "kw-vpn-stop", "kw-vpn-disconnect",
                      "kw-lab-install", "kw-restart", "kw-logout"]) $(id).disabled = !loggedIn;
   const first = parts.has(kw.tab) ? kw.tab : ["settings", "git", "network", "models", "device"].find((t) => parts.has(t));
   if (first) await openTab(first);
@@ -925,6 +1015,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("kw-pair-recover").addEventListener("click", () => pairConfirm("recover"));
   $("kw-git-prepare").addEventListener("click", gitPrepare);
   $("kw-git-cancel").addEventListener("click", gitCancel);
+  $("kw-git-reboot").addEventListener("click", gitRebootClick);
   $("kw-git-refresh").addEventListener("click", () => loadGit(true).catch((e) => message(e.message, "error")));
   $("kw-vpn-connect").addEventListener("click", () => vpn("connect"));
   $("kw-vpn-stop").addEventListener("click", () => vpn("stop"));
