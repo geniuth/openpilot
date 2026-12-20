@@ -233,9 +233,13 @@ nav.kw-nav button { min-width: 0; border-radius: 12px; min-height: 48px; padding
 .kw-row .kw-seg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .kw-seg span {
   flex: 1; display: flex; align-items: center; justify-content: center; min-height: 42px; padding: 0 6px; border-radius: 13px;
-  color: var(--kova-muted); font-weight: 600; text-align: center; line-height: 1.2;
+  color: #5F6D81; font-weight: 600; text-align: center; line-height: 1.2;
 }
-.kw-seg input:checked + span { background: var(--kova-surface); color: var(--kova-accentText); box-shadow: 0 1px 3px rgba(0, 0, 0, .14); }
+/* KOVA kova_kovawebcompact_1220 3단계 (장푸님 12/20 12:40:14 'B'): the pressed part has a teal ring inside its edge (inset, so
+   nothing moves), and on the light screen the other parts' text is a little darker (--kova-muted #657387 4.29:1 -> #5F6D81
+   4.69:1 on --kova-surfaceLow, still grey beside the teal); the dark screen keeps --kova-muted. */
+@media (prefers-color-scheme: dark) { .kw-seg span { color: var(--kova-muted); } }
+.kw-seg input:checked + span { background: var(--kova-surface); color: var(--kova-accentText); box-shadow: inset 0 0 0 2px var(--kova-accentText), 0 1px 3px rgba(0, 0, 0, .14); }
 .kw-seg input:focus-visible { outline: none; }
 .kw-seg input:focus-visible + span { outline: 3px solid var(--kova-accentText); outline-offset: 1px; }
 .kw-setting .kw-help {
