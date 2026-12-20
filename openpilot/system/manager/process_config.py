@@ -136,6 +136,8 @@ procs = [
   PythonProcess("navcamd", "openpilot.kovapilot.navigation.navcamd", only_onroad),
   # KOVA VW MEB: ID.4 BEV app + Navdy HUD feed, UDP 5770 at the modelV2 rate; /data/bev_udp.json "enabled" turns it off
   PythonProcess("bev_udp", "openpilot.kovapilot.hud.bev_udp", volkswagen_onroad, enabled=COMMA_HARDWARE),
+  # KOVA VW MEB: road camera video for the app's reality view, TCP 5773, idle without a phone; "video": false turns it off
+  PythonProcess("bev_video", "openpilot.kovapilot.hud.bev_video", volkswagen_onroad, enabled=COMMA_HARDWARE),
   PythonProcess("maneuversd", "openpilot.tools.longitudinal_maneuvers.maneuversd", long_maneuver),
   PythonProcess("lateral_maneuversd", "openpilot.tools.lateral_maneuvers.lateral_maneuversd", lat_maneuver),
   PythonProcess("radard", "openpilot.selfdrive.controls.radard", only_onroad),
