@@ -204,3 +204,51 @@ nav.kw-nav button { min-width: 0; border-radius: 12px; min-height: 48px; padding
 .kw-mono { overflow-wrap: anywhere; }
 @media (max-width: 360px) { main { padding-left: 12px; padding-right: 12px; } .kw-card { padding: 18px; } .kw-category { padding: 0; } .kw-category summary { padding: 18px; } .kw-category .kw-row { margin: 0 18px; } nav.kw-nav { gap: 2px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
+
+/* KOVA kova_kovawebcompact_1220 (장푸님 12/20 11:08:42): a setting is one line on a wide screen (name ⓘ · badges · control) and
+   two lines on a phone (name ⓘ · badges / control); ⓘ opens the help box under it. Colors, cards and tabs stay as they are. */
+.kw-category .kw-setting {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "head meta" "control control" "help help";
+  gap: 6px 10px; align-items: center; padding: 12px 0; min-height: 0;
+}
+.kw-category .kw-setting.kw-reserved { grid-template-areas: "head head" "meta meta" "control control" "help help"; }
+.kw-category .kw-setting.kw-readonly { grid-template-areas: "head head" "meta meta" "help help"; }
+.kw-setting .kw-head { grid-area: head; display: flex; align-items: center; gap: 2px; min-width: 0; }
+.kw-setting .kw-name { margin: 0; font-size: var(--kova-font-bodyLarge); line-height: 1.35; overflow-wrap: anywhere; }
+.kw-setting .kw-meta { grid-area: meta; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 6px; min-width: 0; }
+.kw-setting.kw-reserved .kw-meta, .kw-setting.kw-readonly .kw-meta { justify-content: flex-start; }
+.kw-setting .kw-badge { margin: 0; white-space: nowrap; }
+.kw-setting .kw-badge.kw-ro { background: var(--kova-surfaceHigh); color: var(--kova-muted); }
+.kw-setting .kw-control { grid-area: control; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.kw-setting .kw-control > select, .kw-setting .kw-control > input { flex: 1; width: auto; min-width: 0; }
+.kw-setting .kw-control > input[type="number"] { flex: 0 1 8em; }
+.kw-setting .kw-control > button.kw-cancel { flex: none; padding: 0 14px; }
+.kw-setting button.kw-info {
+  flex: none; width: 40px; height: 40px; min-width: 40px; min-height: 40px; margin: -8px 0; padding: 0;
+  border: 0; border-radius: 50%; background: transparent; color: var(--kova-accentText); font-size: 19px; font-weight: 400; line-height: 1;
+}
+.kw-setting button.kw-info[aria-expanded="true"] { background: var(--kova-accentTint); }
+.kw-seg { flex: 1; display: flex; gap: 3px; padding: 3px; min-width: 0; border-radius: var(--kova-radius-input); background: var(--kova-surfaceLow); }
+.kw-seg label { flex: 1 1 0; position: relative; display: flex; min-width: 0; cursor: pointer; }
+.kw-row .kw-seg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.kw-seg span {
+  flex: 1; display: flex; align-items: center; justify-content: center; min-height: 42px; padding: 0 6px; border-radius: 13px;
+  color: var(--kova-muted); font-weight: 600; text-align: center; line-height: 1.2;
+}
+.kw-seg input:checked + span { background: var(--kova-surface); color: var(--kova-accentText); box-shadow: 0 1px 3px rgba(0, 0, 0, .14); }
+.kw-seg input:focus-visible { outline: none; }
+.kw-seg input:focus-visible + span { outline: 3px solid var(--kova-accentText); outline-offset: 1px; }
+.kw-setting .kw-help {
+  grid-area: help; margin-top: 2px; padding: 10px 12px; border-radius: var(--kova-radius-panel);
+  background: var(--kova-surfaceLow); font-size: var(--kova-font-small); line-height: 1.55;
+}
+.kw-card .kw-setting .kw-help p { margin: 0 0 6px; }
+.kw-card .kw-setting .kw-help p:last-child { margin: 0; }
+.kw-setting .kw-help strong { color: var(--kova-accentText); }
+@media (min-width: 600px) {
+  .kw-category .kw-setting { grid-template-columns: minmax(0, 1fr) auto minmax(220px, 44%); grid-template-areas: "head meta control" "help help help"; }
+  .kw-category .kw-setting.kw-reserved { grid-template-columns: minmax(0, 1fr) minmax(220px, 44%); grid-template-areas: "head control" "meta control" "help help"; row-gap: 2px; }
+  .kw-category .kw-setting.kw-readonly { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "head meta" "help help"; }
+  .kw-setting.kw-readonly .kw-meta { justify-content: flex-end; }
+  .kw-seg span { white-space: nowrap; }
+}

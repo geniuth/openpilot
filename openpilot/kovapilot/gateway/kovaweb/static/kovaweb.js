@@ -164,40 +164,111 @@ async function pairConfirm(mode) {
 }
 
 // ---- settings ----
-function settingRow(setting, revision) {
-  const row = document.createElement("div");
-  row.className = "kw-row";
-  const text = document.createElement("div");
-  text.className = "kw-grow";
-  const name = document.createElement("div");
-  name.className = "kw-name";
-  name.textContent = title(setting.title);
-  const badges = document.createElement("div");
-  const timing = document.createElement("span");
-  timing.className = "kw-badge" + (setting.applyTiming === "reboot" ? " reboot" : "");
+// KOVA kova_kovawebcompact_1220 (장푸님 12/20 11:08:42 '세로로 너무 영역을 많이 차지 · 각 설정별 설명 아이콘'): one setting = one
+// line on a wide screen (name ⓘ · badges · control), two lines on a phone; 'ⓘ' opens the catalog description, a web-only example
+// (HELP_EXAMPLE below) and the apply line. A choice of up to SEGMENTED_MAX short options is a row of buttons (radio inputs),
+// the rest stay a select. KOVA: 한 줄(넓은 화면)·두 줄(휴대폰) · ⓘ = 카탈로그 설명 + 웹 예시 + 적용 시점 · 짧은 2~3개는 버튼 묶음.
+const SEGMENTED_MAX = 3;
+const SEGMENTED_TEXT_MAX = 14;  // the options' names together (characters) - longer ones stay a select
+const helpOpen = new Set();  // the settings whose ⓘ box is open (kept through save/cancel re-renders)
+// KOVA kova_kovawebcompact_1220: the example line of each ⓘ box (web only; the catalog description is not repeated or changed
+// here). Every number is the code's (RESULT.md 4 table: file:line). A setting without a line shows no example.
+const HELP_EXAMPLE = {
+  "steering.always_on": "켬: 크루즈로 달리다 브레이크를 밟아 크루즈가 꺼져도 핸들은 콤마가 계속 잡습니다. 현대·기아 CAN 순정 크루즈 차는 시동 뒤 D에서 20초 지나고 첫 가속 페달부터 조향합니다.",
+  "steering.stock_hands_off_clear": "켬: 콤마가 조향하는 동안에는 계기판의 순정 손 놓음 경고(소리·표시)가 나오지 않습니다. 콤마 화면의 운전자 감시 경고는 그대로 나옵니다.",
+  "steering.lane_centering": "켬: 시속 60 곧은 길에서 차가 차로 한쪽으로 치우쳐 달리면, 1초에 걸쳐 가운데 쪽으로 살짝(옆 가속 최대 0.15 m/s²) 당깁니다. 핸들을 직접 돌리면 그동안과 놓은 뒤 1초는 쉽니다.",
+  "steering.lane_centering_low": "켬: 시속 20으로 막히는 길에서 차가 늘 가운데보다 10 cm 오른쪽에 있으면, 그만큼을 천천히 배워 목표를 1초에 1 cm씩 가운데로 옮깁니다(최대 30 cm). 시속 25~30에서 줄어 시속 30부터는 0입니다.",
+  "steering.lane_change_mode": "자동(주행 성향 표준): 시속 30 넘게 달리며 방향지시등을 켜면 1.0초 뒤 핸들을 밀지 않아도 옆 차로로 옮깁니다. 그쪽 후측방 경고가 3초 동안 없어야 시작합니다.",
+  "steering.lane_change_one_touch_hold": "켬: 레버를 살짝 눌러 방향지시등을 켰는데 옆 차로가 막혀 있으면, 순정 깜빡임(약 5초)이 끝나도 콤마가 방향지시등을 이어 켜고 누른 때부터 20초까지 빈 틈을 기다립니다.",
+  "steering.auto_blinker": "시속 40에서 TMAP이 앞 우회전을 안내하면 지점 약 78 m 앞(40 km/h × 7초)에서 오른쪽 방향지시등이 켜지고, 돌고 나서 핸들이 20도 안으로 돌아오면 꺼집니다.",
+  "steering.lateral_delay": "자동: 시속 80 넘게 달리는 동안 배운 값을 씁니다. 0.35초로 고르면 재부팅 뒤 첫 시동부터 조향 계획과 제어가 모두 0.35초로 고정됩니다.",
+  "steering.torque_limit": "288(+13%)을 고르면 급커브에서 핸들을 지금(255)보다 13% 세게 돌릴 수 있습니다. 계기판에 조향 장치 경고가 뜨면 255로 되돌리세요.",
+  "steering.low_speed_gain": "75%를 고르면 시속 30까지는 차로를 되잡는 힘이 75%, 시속 40에서는 약 85%, 시속 55부터는 100%입니다.",
+  "engagement.auto_cruise": "켬: D에서 가속 페달을 밟으면 크루즈가 저절로 켜지고, 브레이크로 꺼진 뒤 다시 밟으면 다시 켜집니다. 테슬라 모델 Y HW4.5는 시속 25 km를 넘어 밟을 때 켜집니다.",
+  "engagement.lane_departure_haptic": "켬: 시속 60에서 방향지시등 없이 선을 넘으려 하면 핸들이 1초 떨리고, 3초 쉰 뒤에도 계속 넘으려 하면 다시 떨립니다. 방향지시등을 끈 뒤 5초 동안은 떨리지 않습니다.",
+  "navigation.speed_camera_profile": "목표 60 km/h 카메라 안내를 600 m 앞에서 받으면 여유는 450 m 앞, 균형은 300 m 앞, 근접은 100 m 앞에서 60이 됩니다(늦어도 100 m 앞). 지난 뒤 빨라지는 세기는 여유 0.35·균형 0.55·근접 0.8 m/s²입니다.",
+  "navigation.mobile_camera_slowdown": "켬(카메라 감속 프로필 균형): TMAP이 이동식 카메라를 알려 주면 고정식 카메라와 같은 지점에서 줄입니다. 끔: 이동식 카메라에서는 속도를 줄이지 않습니다.",
+  "navigation.road_speed_limit_lower": "설정 100으로 달리다 제한 80이 3초 이어지면 설정이 80으로 내려갑니다. 그 뒤 제한 100이 3초 이어지면 다시 100으로 올라가고, 제한 110이어도 운전자가 정한 100 위로는 올리지 않습니다.",
+  "navigation.speed_bump_profile": "과속방지턱 안내를 200 m 앞에서 받으면 여유는 150 m 앞, 균형은 100 m 앞, 근접은 20 m 앞에서 시속 35가 됩니다. 지난 뒤 빨라지는 세기는 여유 0.35·균형 0.55·근접 0.8 m/s²입니다.",
+  "display.onroad_screen_mode": "시계: 주행 중 카메라 화면 자리에 시·분·초와 날짜가 크게 보입니다. 길 안내가 시작되면 그 자리에 길 안내가 나옵니다. 차 제어는 같습니다.",
+  "display.onroad_brightness_mode": "자동(어둡게): 밤처럼 주변이 어두우면 기본 자동보다 더 어둡게, 최저 10%까지 낮춥니다. 고정: 아래 '화면 밝기' 값을 그대로 씁니다.",
+  "display.onroad_brightness_fixed": "고정 + 60: 밤낮 상관없이 늘 60%. 자동 + 60: 주변 밝기에 따라 바뀌지만 60%를 넘지 않습니다.",
+  "cruise.accelerator_sync": "설정 80에서 가속 페달로 95까지 밟으면 밟는 동안 설정 속도가 따라 올라 95가 되고, 페달을 놓아도 95로 이어 갑니다. 0.15초보다 짧게 밟거나 1 km/h도 안 빨라지면 그대로입니다.",
+  "cruise.curve_slowdown": "켬: 앞에 반경 200 m 커브가 보이면 약 72 km/h(옆 가속 2 m/s² 기준)로 미리 줄이고, 벗어나면 0.5 m/s²로 설정 속도까지 다시 올립니다.",
+  "cruise.nav_turn_slowdown": "켬: TMAP이 앞 우회전을 안내하면 그 지점에서 약 20 km/h(유턴은 약 12 km/h)가 되게 미리 줄이고, 지나면 설정 속도로 돌아옵니다.",
+  "cruise.lane_change_speed": "시속 80에서 방향지시등을 켜고 기다리는데 옆 차로 앞차가 가까우면 그 뒤로 들어가게 줄이되 60까지만(켤 때보다 20 아래, 시속 35 밑으로는 안 감), 뒤차가 빠르게 다가오면 95까지만 높입니다(설정 속도는 넘지 않음).",
+  "labs.enabled": "켬: 이 칸 밑에 '순정 ACC 동기화 진단'·'작은 모델로 먼저 출발' 같은 시험 기능이 보입니다. 끄면 숨고 차에서도 꺼지며, 다시 켜면 전에 고른 값 그대로입니다.",
+  "cruise.accelerator_sync_stock_shadow": "켬: 순정 크루즈로 달리다 가속 페달을 놓을 때마다 그때의 동기화 후보 속도와 차의 설정 속도가 주행 기록에 남습니다. 기록만 하고 설정 속도는 바꾸지 않습니다.",
+  "steering.lane_change_one_touch_tap_off": "끔: 유지 중 같은 쪽을 다시 살짝 누르면 그때부터 20초를 다시 기다립니다. 켬: 같은 누름이면 기다림이 끝나고, 차가 깜빡이는 동안(최대 7초) 자동 차선 변경을 하지 않습니다.",
+  "labs.small_model_first": "켬: 시동 뒤 큰 모델을 기다리지 않고 작은 모델로 바로 출발합니다. 큰 모델이 준비되면 신호 대기처럼 완전히 섰을 때 넘기고, 핸들·가감속은 2초에 걸쳐 이어 붙입니다. 60초 안에 못 불러오면 그 시동은 작은 모델로 갑니다.",
+  "power.auto_power_off_minutes": "2시간을 고르면 시동을 끄고 2시간 뒤 콤마가 꺼집니다. 30분을 골라도 시동을 끈 뒤 5분 안에는 꺼지지 않습니다.",
+  "cruise.openpilot_longitudinal": "켬: 앞차 따라가기·멈춤·출발의 가속과 감속을 콤마가 맡습니다. 끔: 차의 순정 크루즈가 맡고, 콤마는 조향만 돕습니다.",
+  "software.auto_update": "켬: 저녁에 시동을 끄면 그동안 새 판을 받아 두고, 다음에 켤 때 새 판으로 바뀝니다. 끔: 받던 것과 받아 둔 판을 버려 다음에 켜도 지금 판 그대로입니다.",
+};
+
+function applyText(setting) {
   const offAtOnce = setting.applyTiming === "reboot" && (setting.immediateValues || []).length > 0;
-  timing.textContent = setting.applyTiming === "reboot" ? (offAtOnce ? "재부팅 후 · 끄기는 바로" : "재부팅 후") : "즉시";
-  badges.appendChild(timing);
-  if (setting.reserved !== null && setting.reserved !== undefined) {
-    const reserved = document.createElement("span");
-    reserved.className = "kw-badge reserved";
-    reserved.textContent = " 예약: " + optionText(setting, setting.reserved) + " (재부팅 후)";
-    badges.appendChild(document.createTextNode(" "));
-    badges.appendChild(reserved);
+  return setting.applyTiming === "reboot" ? (offAtOnce ? "재부팅 후 · 끄기는 바로" : "재부팅 후") : "즉시";
+}
+
+function applyHelpText(setting) {
+  if (setting.applyTiming !== "reboot") return "저장하면 바로 적용됩니다(즉시).";
+  if ((setting.immediateValues || []).length > 0) {
+    return "끄기는 저장하면 바로, 켜기는 다음 재부팅 때 적용됩니다(그때까지 예약).";
   }
-  const now = document.createElement("div");
-  now.className = "kw-small kw-muted";
-  now.textContent = "지금: " + optionText(setting, setting.current);
-  text.append(name, badges, now);
-  row.appendChild(text);
-  if (setting.access !== "readWrite") {
-    const ro = document.createElement("span");
-    ro.className = "kw-small kw-muted";
-    ro.textContent = setting.availability === "unsupported" ? "이 차 미지원" : "읽기만";
-    row.appendChild(ro);
-    return row;
+  return "다음 재부팅 때 적용됩니다(그때까지 예약, 지금 값은 그대로).";
+}
+
+function segmented(setting) {
+  if (setting.type !== "enum" || !(setting.options || []).length || setting.options.length > SEGMENTED_MAX) return false;
+  return setting.options.map((option) => optionText(setting, option)).join("").length <= SEGMENTED_TEXT_MAX;
+}
+
+function helpBox(setting, id) {
+  const box = document.createElement("div");
+  box.className = "kw-help";
+  box.id = id;
+  box.setAttribute("role", "region");
+  box.setAttribute("aria-label", title(setting.title) + " 설명");
+  const parts = [["하는 일", title(setting.description)], ["예시", HELP_EXAMPLE[setting.key] || ""],
+                 ["언제 적용", applyHelpText(setting)]];
+  for (const [label, body] of parts) {
+    if (!body) continue;
+    const p = document.createElement("p");
+    const b = document.createElement("strong");
+    b.textContent = label;
+    p.append(b, document.createTextNode(" " + body));
+    box.appendChild(p);
   }
-  const picked = setting.reserved !== null && setting.reserved !== undefined ? setting.reserved : setting.current;
+  box.hidden = !helpOpen.has(setting.key);
+  return box;
+}
+
+function settingControl(setting, picked) {
+  const save = async (raw) => {
+    const value = setting.type === "number" ? Number(raw) : parseInt(raw, 10);
+    await saveSetting(setting.key, value);
+  };
+  if (segmented(setting)) {
+    const group = document.createElement("div");
+    group.className = "kw-seg";
+    group.setAttribute("role", "radiogroup");
+    group.setAttribute("aria-label", title(setting.title));
+    for (const option of setting.options) {
+      const label = document.createElement("label");
+      const radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = "kw-seg-" + setting.key;
+      radio.value = String(option);
+      radio.checked = option === picked;
+      radio.addEventListener("change", () => { if (radio.checked) save(radio.value); });
+      const text = document.createElement("span");
+      text.textContent = optionText(setting, option);
+      label.append(radio, text);
+      group.appendChild(label);
+    }
+    return group;
+  }
   let input;
   if (setting.type === "enum") {
     input = document.createElement("select");
@@ -217,18 +288,83 @@ function settingRow(setting, revision) {
     input.value = picked;
   }
   input.setAttribute("aria-label", title(setting.title));
-  input.addEventListener("change", async () => {
-    let value = input.value;
-    value = setting.type === "number" ? Number(value) : parseInt(value, 10);
-    await saveSetting(setting.key, value);
-  });
-  row.appendChild(input);
-  if (setting.reserved !== null && setting.reserved !== undefined) {
-    const cancel = document.createElement("button");
-    cancel.textContent = "예약 취소";
-    cancel.addEventListener("click", () => cancelSetting(setting.key));
-    row.appendChild(cancel);
+  input.addEventListener("change", () => save(input.value));
+  return input;
+}
+
+function settingRow(setting, revision) {
+  const row = document.createElement("div");
+  const reservedNow = setting.reserved !== null && setting.reserved !== undefined;
+  const readOnly = setting.access !== "readWrite";
+  row.className = "kw-row kw-setting" + (reservedNow ? " kw-reserved" : "") + (readOnly ? " kw-readonly" : "");
+  row.dataset.key = setting.key;
+  const head = document.createElement("div");
+  head.className = "kw-head";
+  const name = document.createElement("span");
+  name.className = "kw-name";
+  name.textContent = title(setting.title);
+  const helpId = "kw-help-" + setting.key.replace(/[^\w-]/g, "-");
+  const info = document.createElement("button");
+  info.type = "button";
+  info.className = "kw-info";
+  info.textContent = "ⓘ";
+  info.setAttribute("aria-label", title(setting.title) + " 설명");
+  info.setAttribute("aria-controls", helpId);
+  info.setAttribute("aria-expanded", String(helpOpen.has(setting.key)));
+  head.append(name, info);
+  const meta = document.createElement("div");
+  meta.className = "kw-meta";
+  const timing = document.createElement("span");
+  timing.className = "kw-badge" + (setting.applyTiming === "reboot" ? " reboot" : "");
+  timing.textContent = applyText(setting);
+  meta.appendChild(timing);
+  if (reservedNow) {
+    const reserved = document.createElement("span");
+    reserved.className = "kw-badge reserved";
+    reserved.textContent = "예약: " + optionText(setting, setting.reserved) + " (재부팅 후)";
+    meta.appendChild(reserved);
   }
+  // the value in effect: its own line only when the control does not show it (a reservation, a read-only setting)
+  if (reservedNow || readOnly) {
+    const now = document.createElement("span");
+    now.className = "kw-small kw-muted kw-now";
+    now.textContent = "지금: " + optionText(setting, setting.current);
+    meta.appendChild(now);
+  }
+  const control = document.createElement("div");
+  control.className = "kw-control";
+  if (readOnly) {
+    const ro = document.createElement("span");
+    ro.className = "kw-badge kw-ro";
+    ro.textContent = setting.availability === "unsupported" ? "이 차 미지원" : "읽기만";
+    meta.appendChild(ro);
+  } else {
+    control.appendChild(settingControl(setting, reservedNow ? setting.reserved : setting.current));
+    if (setting.unit && setting.type !== "enum") {
+      const unit = document.createElement("span");
+      unit.className = "kw-small kw-muted";
+      unit.textContent = title(setting.unit);
+      control.appendChild(unit);
+    }
+    if (reservedNow) {
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.className = "kw-cancel";
+      cancel.textContent = "예약 취소";
+      cancel.addEventListener("click", () => cancelSetting(setting.key));
+      control.appendChild(cancel);
+    }
+  }
+  const help = helpBox(setting, helpId);
+  info.addEventListener("click", () => {
+    const open = help.hidden;
+    help.hidden = !open;
+    info.setAttribute("aria-expanded", String(open));
+    if (open) helpOpen.add(setting.key); else helpOpen.delete(setting.key);
+  });
+  row.append(head, meta);
+  if (!readOnly) row.appendChild(control);
+  row.appendChild(help);
   return row;
 }
 
