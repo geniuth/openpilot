@@ -305,7 +305,9 @@ class HudRenderer(MiciHudAddon, Widget):  # KOVA kova_up10_1215 5부: 시계 화
     # KOVA: 제한 표시가 보이는 동안(끝나고 2초 포함)에도 설정 속도 보임 — 꺼지면 전처럼(바뀐 뒤 2.5초·알파 필터) 사라짐.
     # KOVA kova_up10_1215: the comma 1.0 personality popup (#39567) keeps its 2.5 s after a change. KOVA: 순정 1.0 성향 글은 바뀐 뒤 2.5초.
     recent = 0 < rl.get_time() - self._set_speed_changed_time < SET_SPEED_PERSISTENCE
-    shown = recent or self._kova_limit.shown(ui_state) is not None
+    # KOVA kova_speedset_1220 (janpoo 12/20 17:19:22 '셋트야'): shown by the one rule of the set speed, the limit display and the section line
+    # (addon _kova_speed_set_on: cruise set, engaged, recent or a limit number). KOVA: 설정 속도·제한·구간 묶음 규칙 하나를 따름.
+    shown = self._kova_speed_set_on(recent)
     engaged = 1 - self._status.weight(UIStatus.DISENGAGED)
     alpha = self._set_speed_alpha_filter.update(shown and self._can_draw_top_icons and not (recent and self._show_personality)) * engaged
     personality_alpha = self._personality_alpha_filter.update(recent and self._can_draw_top_icons and self._show_personality)

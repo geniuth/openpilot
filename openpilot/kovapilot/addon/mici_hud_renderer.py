@@ -21,7 +21,8 @@ import raylib_nb as rl
 
 from openpilot.kovapilot.display.limit_hud import LimitHud, ink
 from openpilot.kovapilot.display.section_hud import SectionHud
-from openpilot.selfdrive.ui.ui_state import ChestnutState, ui_state
+from openpilot.kovapilot.display.speed_set import speed_set_on
+from openpilot.selfdrive.ui.ui_state import ChestnutState, UIStatus, ui_state
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 
@@ -35,6 +36,7 @@ class MiciHudAddon:
   @_kova_limit.setter
   def _kova_limit(self, hud: LimitHud) -> None:
     hud.popup_ink = self._kova_popup_ink
+    hud.speed_set = self._kova_speed_set_on  # KOVA kova_speedset_1220: 묶음 규칙
     self.__dict__["_kova_limit"] = hud
 
   @property
@@ -44,7 +46,19 @@ class MiciHudAddon:
   @_kova_section.setter
   def _kova_section(self, hud: SectionHud) -> None:
     hud.popup_ink = self._kova_popup_ink
+    hud.speed_set = self._kova_speed_set_on  # KOVA kova_speedset_1220: 묶음 규칙
     self.__dict__["_kova_section"] = hud
+
+  # KOVA kova_speedset_1220 (janpoo 12/20 17:19:22 글 1584123033067716649 '셋트야 보일 때 같이 보이고 안보일때 같이 안보여야해'): the set
+  # speed number (the stock _draw_set_speed's alpha, its one line marked # KOVA), the limit display and the section line follow this one
+  # rule (speed_set.speed_set_on): the cruise set, engaged, and 2.5 s after a set speed change (recent: the stock _draw_set_speed's, not
+  # the personality popup) or a limit number. KOVA: 설정 속도 숫자·제한 표시·구간 줄이 따르는 규칙 하나(순정 _draw_set_speed 는 한 줄).
+  def _kova_speed_set_on(self, recent: bool | None = None) -> bool:
+    from openpilot.selfdrive.ui.mici.onroad.hud_renderer import SET_SPEED_PERSISTENCE  # the stock file, which imports this one
+    if recent is None:
+      recent = 0 < rl.get_time() - self._set_speed_changed_time < SET_SPEED_PERSISTENCE
+    return speed_set_on(cruise_set=self.is_cruise_set, engaged=ui_state.status != UIStatus.DISENGAGED,
+                        set_speed_own=recent and not self._show_personality, limit=self._kova_limit.data(ui_state))
 
   def _kova_popup_ink(self, rect: rl.Rectangle) -> list[rl.Rectangle]:
     """KOVA kova_up10_1215 6부: the line boxes of the personality popup _draw_set_speed drew in rect in this frame (none when it did

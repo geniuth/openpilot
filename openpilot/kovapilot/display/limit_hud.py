@@ -43,9 +43,19 @@ class LimitHud:
   # draw_mici draws nothing and returns the same ink (the clock page keeps its layout). None: always drawn as before.
   # KOVA: 콤마 four HUD 가 넣음 — 성향 글이 우리 잠크 위에 있으면 안 그림(자리는 그대로 돌려줌).
   popup_ink = None
+  # KOVA kova_speedset_1220 (janpoo 12/20 17:19:22 '셋트야'): set by the HUDs (comma four: addon/mici_hud_renderer.py, comma 3/3X:
+  # speed_set.big_speed_set) — speed_set() tells whether the set speed number, this and the section line show this frame
+  # (speed_set.speed_set_on); off: shown gives None, nothing drawn. None: as before. KOVA: HUD 가 넣음 — 묶음이 꺼지면 제한 표시도 안 그림.
+  speed_set = None
 
   def shown(self, ui_state) -> tuple[str, int] | None:
-    """(number in the screen's unit, reason) of the last longitudinalPlan while onroad, else None."""
+    """What the limit display draws this frame: its data (data) while the set shows (speed_set, kova_speedset_1220), else None."""
+    if self.speed_set is not None and not self.speed_set():
+      return None
+    return self.data(ui_state)
+
+  def data(self, ui_state) -> tuple[str, int] | None:
+    """(number in the screen's unit, reason) of the last longitudinalPlan while onroad, else None (kova_speedset_1220: what shown was)."""
     # KOVA kova_up10_1215 5부 B: our two fields are in kovaLongitudinalPlan (sent just before longitudinalPlan)
     plan = ui_state.sm['kovaLongitudinalPlan'] if ui_state.started and ui_state.received_since_started('kovaLongitudinalPlan') else None
     if plan is None or plan.kovaLimitReason not in REASONS or not 0 < plan.kovaLimitTargetKph < 255:

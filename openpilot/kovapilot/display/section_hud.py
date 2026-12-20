@@ -133,6 +133,9 @@ class SectionHud:
   # KOVA kova_up10_1215 6부 (janpoo 12/16 16:40:36 '1. B'): as LimitHud.popup_ink — set by the comma four HUD; draw_mici draws nothing (the
   # same box returned) while the personality popup is over the line. KOVA: 성향 글이 겹치면 구간 줄 안 그림(자리는 그대로).
   popup_ink = None
+  # KOVA kova_speedset_1220 (janpoo 12/20 17:19:22 '셋트야'): as LimitHud.speed_set — set by the HUDs; off: the line not drawn
+  # (kovaNavigation still read every frame). KOVA: 묶음이 꺼지면 구간 줄 안 그림(받기는 장마다).
+  speed_set = None
 
   def __init__(self):
     self.sm = None  # its own SubMaster, made at the first draw
@@ -247,8 +250,8 @@ class SectionHud:
     """comma 3/3X: 24 px right of the limit display's box (limit_hud.LimitHud.draw_big: 220 x 204, 24 px right of the set speed box —
     hud_renderer._draw_set_speed: x 60 for 172 wide, y 45, 204 tall), top aligned, 24 px clear of the current speed in the middle
     (hud_renderer._draw_current_speed: Inter Bold 176 centered, '888' the widest) (kova_sectionfix_1214); 20 px under the set speed box
-    as before when that does not fit."""
-    if pieces := section_pieces(self.section(ui_state)):
+    as before when that does not fit. kova_speedset_1220: only while the set shows (speed_set), kovaNavigation still read."""
+    if (pieces := section_pieces(self.section(ui_state))) and (self.speed_set is None or self.speed_set()):
       set_width = 200 if ui_state.is_metric else 172
       x = rect.x + 60 + (172 - set_width) // 2
       right = x + set_width + 24 + 220 + 24
@@ -265,7 +268,8 @@ class SectionHud:
     not drawn — the clock page without the set speed number or the limit display (kova_sectionfix_1214_p2). kova_up10_1215 6부: nothing
     drawn (the same box returned) while the personality popup (popup_ink) is over it. kova_sectionbig_1217: first in two larger lines
     under the limit display's place (_below, from its left line: kova_sectionleft_1217), right of it as above only when that does not fit."""
-    if (pieces := section_pieces(self.section(ui_state), short=True)) and shown:
+    # KOVA kova_speedset_1220: and only while the set shows (speed_set). KOVA: 묶음이 켜진 동안만.
+    if (pieces := section_pieces(self.section(ui_state), short=True)) and shown and (self.speed_set is None or self.speed_set()):
       # KOVA kova_egpufix_1218 (janpoo 12/18 13:26:40 '구간 평균속도·남은 거리는 제한 속도 밑에', 18:40:10): no target piece on the comma four
       # — with route guidance on as before (its old place, fbecb7e73). KOVA: 목표 조각 뺌(길 안내 켜진 동안은 그대로).
       if not (ui_state.navigation_enabled and ui_state.nav_destination_set):
