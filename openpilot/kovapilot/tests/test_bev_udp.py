@@ -3,6 +3,7 @@ with its tests. Raw CAN bits are checked against the pinned vw_meb DBC; kovapilo
 (radarTracks, deviceMotion, kovaNavigation, kovaCameraEvents). KOVA: ID.4 BEV 앱·나브디 HUD 송신 시험."""
 import json
 import zlib
+from types import SimpleNamespace
 
 import pytest
 
@@ -145,7 +146,7 @@ def test_model_fields_show_the_planned_stop():
   for i, lead in enumerate(md.leadsV3):
     lead.prob = [0.9, 0.6, 0.2][i]
     lead.x = [20.0, 22.0, 24.0, 26.0, 28.0, 30.0]
-    lead.y = [1.0] * 6   # left +, the frame is right +
+    lead.y = [1.0] * 6   # model y is right +, as in the frame (radard negates it for yRel)
     lead.v = [5.0] * 6
   md.meta.laneChangeState = "laneChangeStarting"
   md.meta.laneChangeDirection = "right"
@@ -157,8 +158,31 @@ def test_model_fields_show_the_planned_stop():
   assert len(m["pv"]) == len(bev_udp.build_frame(msgs, 0.0, [], {}, None)["path"]) == 17
   assert m["pv"][:3] == [10.0, 8.0, 6.0] and m["pv"][5] == 0.0
   assert m["a"] == -1.25 and m["ss"] == 0 and m["src"] == 4 and m["conf"] == 1
-  assert m["lp"] == [0.9, 0.6, 0.2] and m["lt"][0] == [20.0, -1.0, 5.0] and len(m["lt"]) == 6
+  assert m["lp"] == [0.9, 0.6, 0.2] and m["lt"][0] == [20.0, 1.0, 5.0] and len(m["lt"]) == 6
   assert m["lc"] == 2 and m["ld"] == 1 and m["bp"] == 0.31 and m["big"] == 1 and m["et"] == 42.3
+
+
+def test_frame_carries_camera_frame_id_and_road_height():
+  msgs = _msgs()
+  md = msgs["modelV2"]
+  md.frameId = 4321
+  md.position.z = [0.1 * i for i in range(33)]
+  frame = bev_udp.build_frame(msgs, 0.0, [], {}, None)
+  assert frame["fid"] == 4321 and len(frame["pz"]) == len(frame["path"]) == 17 and frame["pz"][:2] == [0.0, 0.2]
+
+
+def test_motion_for_depth():
+  av = SimpleNamespace(x=0.01, y=-0.02, z=0.03, valid=True)
+  msgs = {"modelV2": SimpleNamespace(timestampEof=10_000_000_000), "carState": SimpleNamespace(vEgoRaw=12.5),
+          "deviceMotion": SimpleNamespace(angularVelocityDevice=av)}
+  assert bev_udp.motion_fields(msgs, 10_040_000_000) == [9.9945, 10.04, 0.01, -0.02, 0.03, 12.5]
+  assert bev_udp.motion_fields({**msgs, "deviceMotion": None}, 10_040_000_000) is None
+  av.valid = False
+  assert bev_udp.motion_fields(msgs, 10_040_000_000) is None
+  real = _msgs()   # the real messages have these fields
+  real["modelV2"].timestampEof, real["carState"].vEgoRaw = 10_000_000_000, 3.0
+  got = bev_udp.motion_fields(real, 10_040_000_000)
+  assert got is None or len(got) == 6
 
 
 def test_model_fields_without_plan_or_leads():
@@ -282,9 +306,10 @@ def test_process_runs_only_on_a_volkswagen_onroad():
     from openpilot.system.manager.process_config import managed_processes
   except OSError as e:  # libparams not built
     pytest.skip(str(e))
-  proc = managed_processes["bev_udp"]
-  CP = car.CarParams.new_message()
-  CP.brand = "volkswagen"
-  assert proc.should_run(True, None, CP) and not proc.should_run(False, None, CP)
-  CP.brand = "hyundai"
-  assert not proc.should_run(True, None, CP)
+  for name in ("bev_udp", "bev_video"):
+    proc = managed_processes[name]
+    CP = car.CarParams.new_message()
+    CP.brand = "volkswagen"
+    assert proc.should_run(True, None, CP) and not proc.should_run(False, None, CP)
+    CP.brand = "hyundai"
+    assert not proc.should_run(True, None, CP)

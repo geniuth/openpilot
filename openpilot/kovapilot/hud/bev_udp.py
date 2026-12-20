@@ -43,6 +43,7 @@ PARAMS_REFRESH_S = 5.0
 SIDE_STALE_S = 0.5
 STOCK_STALE_S = 1.0
 LOOP_HZ = 40  # twice the 20 Hz modelV2 rate so no frame is skipped
+HALF_EXPOSURE_S = 0.0055   # timestampEof is the end of the picture
 WIFI_IFACE = "wlan0"
 
 CAN_BUS_PT = 0
@@ -177,6 +178,18 @@ def _pts(line, step=2, n=33):
   return [[_r2(xs[i]), _r2(ys[i])] for i in range(0, k, step)]
 
 
+def motion_fields(msgs, gyro_ns):
+  """Camera motion for the phone's depth measurement: [picture time, gyro time [s], gyro x y z [rad/s, device axes],
+  wheel speed [m/s]], or None. gyro_ns: log time of deviceMotion. The picture time is the middle of the exposure."""
+  md, lp = msgs.get("modelV2"), msgs.get("deviceMotion")
+  eof = int(_get(md, "timestampEof", 0) or 0)
+  av = _get(lp, "angularVelocityDevice") if lp is not None else None
+  if eof <= 0 or gyro_ns <= 0 or av is None or not bool(_get(av, "valid", True)):
+    return None
+  return [round(eof / 1e9 - HALF_EXPOSURE_S, 4), round(gyro_ns / 1e9, 4)] + \
+         [round(_f(_get(av, k, 0.0)), 5) for k in "xyz"] + [round(_f(_get(msgs.get("carState"), "vEgoRaw", 0.0)), 3)]
+
+
 def build_frame(msgs, t, side, stock=None, nav=None, gps=None):
   """msgs: service name -> message (carState, selfdriveState, carControl, modelV2, radarState, radarTracks, deviceMotion,
   longitudinalPlan).
@@ -224,6 +237,12 @@ def build_frame(msgs, t, side, stock=None, nav=None, gps=None):
   stds = list(_get(md, "roadEdgeStds", []) or [])
   f["edges"] = [{"s": _r2(stds[i]) if i < len(stds) else 0, "p": _pts(edges[i])} for i in range(len(edges))]
   f["path"] = _pts(_get(md, "position", None))
+  # Reality view (bev_video): the camera frame this model output belongs to, and the road height along the path
+  # (position z, down +, 0 at the car) at the same samples as "path".
+  f["fid"] = int(_get(md, "frameId", 0) or 0)
+  pz = list(_get(_get(md, "position", None), "z", []) or [])
+  if pz:
+    f["pz"] = [_r2(pz[i]) for i in range(0, min(len(pz), 33), 2)]
   vis = []
   for lead in list(_get(md, "leadsV3", []) or []):
     xs = list(_get(lead, "x", []) or [])
@@ -291,7 +310,7 @@ def model_fields(md, plan=None):
     out["lp"] = [_r2(_get(lead, "prob", 0.0)) for lead in leads[:3]]
     xs, ys, vs = (list(_get(leads[0], k, []) or []) for k in ("x", "y", "v"))
     if _f(_get(leads[0], "prob", 0.0)) > 0.3 and xs:
-      out["lt"] = [[_r2(xs[i]), _r2(-_f(ys[i]) if i < len(ys) else 0.0), _r2(vs[i] if i < len(vs) else 0.0)] for i in range(len(xs))]
+      out["lt"] = [[_r2(xs[i]), _r2(ys[i] if i < len(ys) else 0.0), _r2(vs[i] if i < len(vs) else 0.0)] for i in range(len(xs))]
   meta = _get(md, "meta")
   if meta is not None:
     out["lc"] = _enum_index(_get(meta, "laneChangeState", ""), LANE_CHANGE_STATES)
@@ -671,6 +690,9 @@ def main():
           gps = gps_fields(msgs, time.monotonic_ns(), {n: sm.logMonoTime[n] for n in ("gpsLocationExternal", "gpsLocation")})
           frame = build_frame(msgs, sm.logMonoTime["modelV2"] / 1e9, stock.side_now(started), stock.stock_now(started),
                               nav_fields(msgs.get("kovaNavigation"), cameras), gps)
+          motion = motion_fields(msgs, sm.logMonoTime["deviceMotion"])
+          if motion is not None:
+            frame["mo"] = motion
           bev.send_payload(encode(frame), started)
       else:
         messaging.drain_sock_raw(can_sock, wait_for_one=False)
