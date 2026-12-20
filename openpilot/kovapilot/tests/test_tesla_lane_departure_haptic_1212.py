@@ -240,11 +240,12 @@ def test_the_three_descriptions_name_the_tesla():
   auto = _description(AUTO_CRUISE)
   # KOVA kova_teslalimitaccel_1220 (janpoo 12/20 20:22:58): the words of now - '앞차 없이 켜는 속도' (3425021ce) instead of 'over 25 km/h'
   # KOVA kova_autocruisetext_1220 (janpoo 12/20 21:28:15 'A'): the release as the code (kova_teslaliftfix_1214) - '밟는 순간' -> '떼면'
+  # KOVA kova_teslabrakeresume_1220 (janpoo 12/20 22:02:37 '진행해'): the brake release while moving turns TACC on too
   for words in ("테슬라 모델 Y HW4.5는 D에서 TACC가 대기(회색)일 때 가속 페달을 떼면", "오른쪽 휠 누름을 한 번 보내",
-                "브레이크를 뗄 때 다시 켜기는 아직 없어", "P에 둘 때까지 자동으로 켜지 않습니다"):
+                "달리다 브레이크를 떼도 같은 조건으로 켜고", "P에 둘 때까지 자동으로 켜지 않습니다"):
     assert words in auto["ko"], words
   for words in ("On the Tesla Model Y HW4.5, with TACC on standby (gray) in Drive, comma sends", "one right scroll wheel press",
-                "when the brake is released yet", "put the car in Park"):
+                "when you release the brake while moving", "put the car in Park"):
     assert words in auto["en"], words
   assert auto["ko"].endswith("동작합니다.")  # the last sentence as before
 

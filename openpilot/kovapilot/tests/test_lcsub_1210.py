@@ -102,8 +102,9 @@ OLD_TESLA_TEXT_1212 = {
              "속 페달을 떼면 콤마가 오른쪽 휠 누름을 한 번 보내 TACC를 켭",
              "니다('앞차 없이 켜는 속도'(기본 시속 25 km) 밑에서는 콤마가 앞차를 볼 때만, ",
              "다음 시동부터, 차 메뉴의 오토스티어 끔·브레이크 안 밟음·깜빡이 ",
-             "끔·핸들 70° 안일 때). 브레이크를 뗄 때 다시 켜기는 아직 없어 그",
-             " 뒤 가속 페달을 밟았다 뗄 때 켜고, 오른쪽 휠로 TACC를 끄면 직접 다시",
+             # KOVA kova_teslabrakeresume_1220 (janpoo 12/20 22:02:37 '진행해'): the brake release while moving turns TACC on too
+             "끔·핸들 70° 안일 때). 달리다 브레이크를 떼도 같은 조건으로 켜고(서서 떼면 그",
+             " 뒤 가속 페달을 밟았다 뗄 때), 오른쪽 휠로 TACC를 끄면 직접 다시",
              " 켜거나 P에 둘 때까지 자동으로 켜지 않습니다. "))),
     "en": ("openpilot engages by the same rules (only with MAIN on). ",
            "".join(("openpilot engages by the same rules (only with MAIN on). On the Tesla Model Y HW4.5, with ",
@@ -111,8 +112,10 @@ OLD_TESLA_TEXT_1212 = {
              "TACC on standby (gray) in Drive, comma sends one right scroll wheel press",  # KOVA kova_teslalimitaccel_1220: now
              " when you release the accelerator, which turns TACC on (below 'Speed to start without a lead', default 25 km/h, ",
              "only while comma sees a car ahead; from the next start, with the car",
-             "'s Autosteer setting off, no brake, no turn signal and the wheel within 70°). It does not ",
-             "turn TACC on again when the brake is released yet (the next accelerator release does), and a",
+             # KOVA kova_teslabrakeresume_1220: the brake release while moving turns TACC on too
+             "'s Autosteer setting off, no brake, no turn signal and the wheel within 70°). It also turns TACC on ",
+             "when you release the brake while moving, under the same conditions (released at a standstill, ",
+             "the next accelerator release does), and a",
              "fter you end TACC with the right scroll wheel it does not start by itself until you engage",
              " yourself or put the car in Park. "))),
   },

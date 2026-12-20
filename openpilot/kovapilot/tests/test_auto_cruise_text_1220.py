@@ -14,12 +14,17 @@ from openpilot.kovapilot.config.kova_params import CATALOG_PATH
 
 KEY = "engagement.auto_cruise"
 # (the 2f440d113 words, the new words) of each language in the order of the text / 바탕 낱말, 새 낱말 - 글 차례대로
+# KOVA kova_teslabrakeresume_1220 (janpoo 12/20 22:02:37 '진행해'): the second spot now holds the brake sentence (the brake release while
+# moving turns TACC on too) - the 2f440d113 words of it wider, the hashes of 2f440d113 as before / 둘째 자리 = 브레이크 문장(바탕 해시 그대로)
+EN_BRAKE = "".join(("It also turns TACC on when you release the brake while moving, under the same conditions (released at a standstill, ",
+                    "the next accelerator release does)"))
 SPOTS = {
   "ko": (("TACC가 대기(회색)일 때 가속 페달을 밟는 순간 콤마가", "TACC가 대기(회색)일 때 가속 페달을 떼면 콤마가"),
-         ("그 뒤 가속 페달을 밟을 때 켜고,", "그 뒤 가속 페달을 밟았다 뗄 때 켜고,")),
+         ("브레이크를 뗄 때 다시 켜기는 아직 없어 그 뒤 가속 페달을 밟을 때 켜고,",
+          "달리다 브레이크를 떼도 같은 조건으로 켜고(서서 떼면 그 뒤 가속 페달을 밟았다 뗄 때),")),
   "en": (("comma sends one right scroll wheel press the moment you press the accelerator, which turns TACC on",
           "comma sends one right scroll wheel press when you release the accelerator, which turns TACC on"),
-         ("(the next accelerator press does)", "(the next accelerator release does)")),
+         ("It does not turn TACC on again when the brake is released yet (the next accelerator press does)", EN_BRAKE)),
 }
 OLD_WORDS = {"ko": ("밟는 순간", "밟을 때 켜"), "en": ("the moment you press", "next accelerator press")}
 # sha256 of the 2f440d113 texts (UTF-8) and of the 2f440d113 kova_params.json bytes (94,448) / 바탕 글·파일 해시
@@ -47,9 +52,9 @@ def test_1_the_old_words_are_gone_and_the_new_ones_are_there():
     for old, new in spots:
       assert old not in text and text.count(new) == 1, (lang, new)
   assert "테슬라 모델 Y HW4.5는 D에서 TACC가 대기(회색)일 때 가속 페달을 떼면 콤마가 오른쪽 휠 누름을 한 번 보내 TACC를 켭니다(" in description["ko"]
-  assert "브레이크를 뗄 때 다시 켜기는 아직 없어 그 뒤 가속 페달을 밟았다 뗄 때 켜고, 오른쪽 휠로 TACC를 끄면" in description["ko"]
+  assert "달리다 브레이크를 떼도 같은 조건으로 켜고(서서 떼면 그 뒤 가속 페달을 밟았다 뗄 때), 오른쪽 휠로 TACC를 끄면" in description["ko"]
   assert "with TACC on standby (gray) in Drive, comma sends one right scroll wheel press when you release the accelerator" in description["en"]
-  assert "It does not turn TACC on again when the brake is released yet (the next accelerator release does), and after" in description["en"]
+  assert EN_BRAKE + ", and after" in description["en"]
 
 
 def test_2_undoing_the_two_spots_gives_the_2f440d113_text():
