@@ -19,7 +19,9 @@ from opendbc.car.structs import car
 from openpilot.common.realtime import DT_CTRL
 from openpilot.common.swaglog import cloudlog
 from openpilot.kovapilot.bridges.always_lateral_runtime import AlwaysLateralRuntime
-from openpilot.kovapilot.bridges.auto_engage_runtime import AutoEngageRuntime, without_brake_sounds, without_engage_sound
+from openpilot.kovapilot.bridges.auto_cruise_press import AutoCruisePressReader, driver_buttons  # KOVA kova_engagesound_1220
+from openpilot.kovapilot.bridges.auto_engage_runtime import (QUIET_BRAKE_ALERT_TYPES, QUIET_ENGAGE_ALERT_TYPES, AutoEngageRuntime,
+                                                             without_brake_sounds, without_engage_sound)
 from openpilot.kovapilot.bridges.driver_monitoring import monitoring_is_disabled
 from openpilot.kovapilot.lateral.auto_lane_change import lane_change_blocked_alert
 from openpilot.kovapilot.longitudinal.launch_profile import LeadGoState, lead_go_event  # KOVA kova_leadgo_1207: 앞차 떠남 알림
@@ -33,7 +35,7 @@ from openpilot.kovapilot.engagement.park_cancel_hold import (DASHCAM_MODE_PARAM,
                                                              dashcam_mode_after_hold)
 from openpilot.selfdrive.controls.lib.latcontrol_angle import angle_held_at_limit, get_angle_hold_limit, steer_saturated_alert
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
-from openpilot.selfdrive.selfdrived.events import ET
+from openpilot.selfdrive.selfdrived.events import ET, EVENTS
 
 # KOVA kova_up10_1215 5부 B: our fields of modelV2, longitudinalPlan and driverMonitoringState arrive just before each; selfdrived reads them
 # but checks only those (they are left out of its commIssue checks, so these add no new reason to disengage)
@@ -107,6 +109,10 @@ class SelfdriveDAddon:
   # KOVA: 작은 모델 먼저 스위치(시작 때 한 번) · 그 작은 모델이 도는 것을 봤나
   small_first_on = False
   small_first_running = False
+  # KOVA kova_engagesound_1220 (janpoo 12/20 13:47:22 A): the car events' own enables of this step (_kova_before_state) and card's
+  # automatic cruise press times (the stock automatic cruise path only, made in _kova_init). KOVA: 이 걸음 차 사건의 켜기 · card 누름 시각
+  car_enables: frozenset = frozenset()
+  auto_cruise_press: AutoCruisePressReader | None = None
 
   def _kova_init(self) -> None:
     """Right after the stock StateMachine (as these were in SelfdriveD.__init__)."""
@@ -130,6 +136,9 @@ class SelfdriveDAddon:
     # KOVA kova_smallfirst_1217: read once at the start, like modeld (the next start takes a change)
     self.small_first_on = small_model_first_running(self.params)
     self.small_first_running = False
+    # KOVA kova_engagesound_1220: card's press times, read without waiting on the stock automatic cruise path only
+    self.car_enables = frozenset()
+    self.auto_cruise_press = AutoCruisePressReader() if self.auto_engage is not None and self.auto_engage.stock else None
 
   def _kova_small_first_loading(self, loading: bool) -> bool:
     """KOVA kova_smallfirst_1217 (janpoo 12/17 08:08:24 D1, D4): ChestnutLoading as update_events takes it. With the small model first
@@ -316,10 +325,14 @@ class SelfdriveDAddon:
       self.panda_disallowed_steps = 0
 
   def _kova_quiet_alerts(self, alerts, quiet_brake: bool, quiet_engage: bool):
+    # KOVA kova_engagesound_1220: the alert types of this car's path (the Tesla stock automatic cruise: also pcmDisable; the stock
+    # automatic cruise: pcmEnable), the lists as before without our runtime
+    runtime = getattr(self, "auto_engage", None)
+    ours = isinstance(runtime, AutoEngageRuntime)
     if quiet_brake:
-      alerts = without_brake_sounds(alerts)
+      alerts = without_brake_sounds(alerts, runtime.brake_alert_types if ours else QUIET_BRAKE_ALERT_TYPES)
     if quiet_engage:
-      alerts = without_engage_sound(alerts)
+      alerts = without_engage_sound(alerts, runtime.engage_alert_types if ours else QUIET_ENGAGE_ALERT_TYPES)
     return alerts
 
   def _kova_selfdrive_state(self) -> None:
@@ -345,6 +358,8 @@ class SelfdriveDAddon:
       self.auto_engage.disengage_on_accelerator = getattr(self, "disengage_on_accelerator", False)
     # the car events' own enable (the driver SET/RES release, pcmEnable), before the automatic request is added
     driver_enable = self.events.contains(ET.ENABLE)
+    # KOVA kova_engagesound_1220: which ones (the stock automatic cruise path is quiet only for pcmEnable alone)
+    self.car_enables = frozenset(name for name in self.events.names if ET.ENABLE in EVENTS.get(name, {}))
     if self.auto_engage is not None and self.auto_engage.update(
       CS, self.sm, self.events, initialized=self.initialized, enabled=self.enabled, now_ns=time.monotonic_ns(),
       lateral_engaged=self.always_lateral is not None and self.always_lateral.engaged,
@@ -373,10 +388,23 @@ class SelfdriveDAddon:
       self.always_lateral.update(CS, self.sm, self.events, self.enabled, self.initialized,
                                  self.auto_engage is not None and not self.auto_engage.requested, time.monotonic_ns())
       self._kova_settings_refused_press()  # KOVA kova_kovaweb_1216_fix3b (D9 A)
-    # KOVA: with the automatic engagement on, the brake ending cruise plays no sound
+    # KOVA: with the automatic engagement on, the brake ending cruise plays no sound (the Tesla stock automatic cruise too, kova_engagesound_1220)
     quiet_brake = self.auto_engage is not None and self.auto_engage.quiet_brake_disengage(
       CS, self.events, was_enabled=was_enabled, enabled=self.enabled)
-    # KOVA: comma engaging by itself (brake release, accelerator, first start) plays no engage sound (janpoo 12/02 15:36)
+    # KOVA: comma engaging by itself (brake release, accelerator, the automatic start) plays no engage sound (janpoo 12/02 15:36), the first
+    # engagement of this ignition does (kova_engagesound_1220, janpoo 12/20 13:47:22 A)
     quiet_engage = self.auto_engage is not None and self.auto_engage.quiet_automatic_engage(
       driver_enable=driver_enable, was_enabled=was_enabled, enabled=self.enabled)
+    runtime = self.auto_engage
+    if isinstance(runtime, AutoEngageRuntime) and runtime.stock:
+      # KOVA kova_engagesound_1220 (janpoo 12/20 13:47:22 A): the stock automatic cruise path - the car's cruise came on just after
+      # comma's own press (card kovaAutoCruisePress) / 순정 자동 크루즈 길: 콤마 누름 뒤 1.0 s 안 켜짐이면 조용, 운전자 누름은 소리
+      presses = self.auto_cruise_press
+      if presses is not None:
+        presses.poll()
+      quiet_engage = runtime.quiet_stock_engage(
+        presses.times if presses is not None else (0, 0), self.car_enables, driver_buttons=driver_buttons(CS),
+        was_enabled=was_enabled, enabled=self.enabled, now_ns=time.monotonic_ns())
+    if isinstance(runtime, AutoEngageRuntime):
+      runtime.note_engagement(self.enabled)  # KOVA kova_engagesound_1220: after this step's sounds
     return quiet_brake, quiet_engage

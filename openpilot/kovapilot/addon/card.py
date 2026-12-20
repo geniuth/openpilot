@@ -35,6 +35,8 @@ from openpilot.kovapilot.vehicle.stock_lfa_green import apply_stock_lfa_green
 from openpilot.kovapilot.config.auto_engage_settings import read_auto_cruise
 from openpilot.kovapilot.engagement.park_cancel_hold import DASHCAM_MODE_PARAM
 from openpilot.kovapilot.vehicle.stock_auto_cruise import apply_stock_auto_cruise
+from openpilot.kovapilot.vehicle.stock_auto_cruise import stock_auto_cruise_flag  # KOVA kova_engagesound_1220
+from openpilot.kovapilot.bridges.auto_cruise_press import SERVICE as AUTO_CRUISE_PRESS_SERVICE, AutoCruisePresses  # KOVA kova_engagesound_1220
 from openpilot.kovapilot.vehicle.auto_blinker import apply_auto_blinker, read_auto_blinker_mode
 from openpilot.kovapilot.vehicle.auto_blinker import apply_adrv_blinker_hold  # KOVA kova_adrvhold2_1209
 from openpilot.kovapilot.vehicle.auto_blinker import read_adrv_blinker_hold  # KOVA kova_adrvonly2_1210
@@ -63,6 +65,10 @@ class CarAddon:
   # KOVA kova_sorentolongimpl_1207: the radar rewiring check of this start (radar_scc_check.py); a Car made without __init__
   # has none
   radar_scc_check: RadarSccCheck | None = None
+  # KOVA kova_engagesound_1220 (janpoo 12/20 13:47:22 A): comma's and the driver's press times on the stock automatic cruise path and their
+  # publisher (_kova_start); a Car made without __init__ and every other car have none. KOVA: 순정 자동 크루즈 길만 누름 시각·보내기
+  auto_cruise_presses: AutoCruisePresses | None = None
+  auto_cruise_press_pm: messaging.PubMaster | None = None
 
   def _kova_get_car_kwargs(self) -> dict:
     # KOVA kova_sorentolongimpl_1207 (janpoo 12/07 14:04:50, 15:11:13): the radar rewiring an earlier start's check found
@@ -96,6 +102,11 @@ class CarAddon:
     auto_cruise = read_auto_cruise(self.params)
     apply_pedal_resume(self.CP, auto_cruise)
     apply_stock_auto_cruise(self.CP, auto_cruise)
+    # KOVA kova_engagesound_1220 (janpoo 12/20 13:47:22 A): with the stock automatic cruise flag card sends comma's and the driver's press
+    # times (kovaAutoCruisePress) for the engage sound of selfdrived; no other car sends it. KOVA: 그 비트가 있을 때만 누름 시각을 보냄.
+    if stock_auto_cruise_flag(self.CP):
+      self.auto_cruise_presses = AutoCruisePresses()
+      self.auto_cruise_press_pm = messaging.PubMaster([AUTO_CRUISE_PRESS_SERVICE])
     apply_canfd_lateral_departure(self.CP, auto_cruise)
     # KOVA kova_paramstree2_1208 (janpoo 12/08 13:33·15:46): the stock camera MAIN/LFA sync and the stock HDA road class panda
     # flags are always on, no setting - the car and start decide as with both saved on before (supported car, openpilot longitudinal).
@@ -183,7 +194,8 @@ class CarAddon:
 
   def _kova_cruise_update(self, CS, can_rcv_valid: bool) -> None:
     """After the stock set speed of this step: the resume set speed, the two set speed syncs, then the set speed numbers of
-    carState again (the planner's wheel speed number; the road limit target where the car keeps the set speed)."""
+    carState again (the planner's wheel speed number; the road limit target where the car keeps the set speed), then the automatic
+    cruise press times (kova_engagesound_1220)."""
     CC = self.sm['carControl']
     is_metric = self.is_metric
     self.resume_set_speed.update(CS)
@@ -204,6 +216,17 @@ class CarAddon:
       # KOVA kova_teslatick_1219: 도로 제한 목표가 있으면 테슬라 동기화 목표는 버림(다른 차는 목표가 없어 바뀜 0)
       if self.road_limit_sync.target_kph is not None:
         self.cruise_accelerator_sync.drop_tesla_target()
+    self._kova_auto_cruise_presses(CS)  # KOVA kova_engagesound_1220
+
+  def _kova_auto_cruise_presses(self, CS) -> None:
+    """KOVA kova_engagesound_1220 (janpoo 12/20 13:47:22 A): after this step's CI.update (before carState and apply), comma's last
+    automatic cruise press (the controller's press_frame changed in the last apply) and the driver's own press of this update; sent
+    when one changed, before carState (bridges/auto_cruise_press.py). KOVA: 바뀜 때만 보냄(carState 앞)."""
+    if self.auto_cruise_presses is None or self.auto_cruise_press_pm is None:
+      return
+    now_ns = getattr(self, 'can_log_mono_time', 0) if REPLAY else time.monotonic_ns()
+    if self.auto_cruise_presses.update(self.CI, CS, now_ns):
+      self.auto_cruise_press_pm.send(AUTO_CRUISE_PRESS_SERVICE, self.auto_cruise_presses.message())
 
   def _cruise_inputs_valid(self, CS, can_rcv_valid: bool) -> bool:
     """CAN, card and selfdrived as the set speed syncs need them: fresh, valid and no disable event."""

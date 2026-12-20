@@ -31,6 +31,9 @@ ENTRY_BLOCKING_EVENTS = (ET.NO_ENTRY, ET.SOFT_DISABLE, ET.IMMEDIATE_DISABLE, ET.
 ACCELERATOR_OVERRIDE = log.OnroadEvent.EventName.gasPressedOverride
 # braking (also regen) before the start is normal driving: it does not lock the start
 PEDAL_PRESSED = log.OnroadEvent.EventName.pedalPressed
+# KOVA kova_engagesound_1220: the car's cruise coming on / going off (pcmCruise cars, the stock automatic cruise path)
+PCM_ENABLE = log.OnroadEvent.EventName.pcmEnable
+PCM_DISABLE = log.OnroadEvent.EventName.pcmDisable
 # The start-up of the system ends when panda has run the safety of these CarParams with valid rx checks this long
 PANDA_READY_NS = 500_000_000
 # The services comma needs before it can engage (steering or cruise); the automatic start uses the same ones
@@ -45,14 +48,27 @@ QUIET_BRAKE_ALERT_TYPES = frozenset((
   f"{EVENT_NAME[log.OnroadEvent.EventName.pedalPressed]}/{ET.USER_DISABLE}",
   f"{EVENT_NAME[log.OnroadEvent.EventName.alwaysLateralEngaged]}/{ET.PERMANENT}",
 ))
-# The engagement comma makes by itself (pedal resume at the brake release or the accelerator, the first automatic start)
-# plays no engage sound (janpoo 12/02 15:36, A). The driver's own SET/RES/MAIN press keeps it, also when it comes in the
-# same step as an automatic request. Only the engage sound: the engagement itself, its state and the other alerts and
-# sounds (disengage, warnings, fcw) stay as they are; the engage alert has no text of its own.
-# KOVA: 콤마가 스스로 다시 켤 때(브레이크 뗌·악셀·자동 첫 출발)만 켜짐 소리 없음, 운전자 SET·RES·MAIN은 소리 그대로.
+# KOVA kova_engagesound_1220 (janpoo 12/20 14:14:39 '꺼질때도 소리도 현대기아처럼' 글 1584076547747348533): the Tesla stock automatic cruise
+# turns TACC on again after the brake (at the next accelerator release), so the brake ending TACC is quiet there too: the same two
+# alert types and the car's own cruise end of that moment (pcmDisable). Their alerts are still shown; the Hyundai/Kia list stays.
+# KOVA: 테슬라 자동 크루즈에서 브레이크로 TACC 꺼짐 — 현대·기아 둘 + pcmDisable 소리 뺌(화면 알림 그대로), 현대·기아 목록은 그대로.
+QUIET_TESLA_BRAKE_ALERT_TYPES = QUIET_BRAKE_ALERT_TYPES | frozenset((f"{EVENT_NAME[PCM_DISABLE]}/{ET.USER_DISABLE}",))
+TESLA_BRAKE_DISABLES = frozenset((PEDAL_PRESSED, PCM_DISABLE))
+# The engagement comma makes by itself (pedal resume at the brake release or the accelerator, the automatic start) plays no engage
+# sound (janpoo 12/02 15:36, A), except the first engagement of this ignition (janpoo 12/20 13:47:22 A). The driver's own SET/RES/MAIN
+# press keeps it, also when it comes in the same step as an automatic request. Only the engage sound: the engagement itself, its state
+# and the other alerts and sounds (disengage, warnings, fcw) stay as they are; the engage alert has no text of its own.
+# KOVA: 콤마가 스스로 다시 켤 때(브레이크 뗌·악셀·자동 출발)만 켜짐 소리 없음, 이번 시동 첫 켜짐·운전자 SET·RES·MAIN은 소리 그대로.
 QUIET_ENGAGE_ALERT_TYPES = frozenset((
   f"{EVENT_NAME[log.OnroadEvent.EventName.buttonEnable]}/{ET.ENABLE}",
 ))
+# KOVA kova_engagesound_1220 (janpoo 12/20 13:47:22 A): on the stock automatic cruise path comma presses the car's button and openpilot
+# engages on the car's cruise (pcmEnable): that engagement plays no engage sound when the car's cruise came on within
+# COMMA_PRESS_ENGAGE_NS after comma's press with no driver press since (card kovaAutoCruisePress), and it is not the first of this
+# ignition. Only there: pcmEnable keeps its sound on every other path.
+# KOVA: 순정 자동 크루즈 길 — 콤마 누름 뒤 1.0 s 안 차 크루즈 켜짐(그사이 운전자 누름 0, 첫 켜짐 아님)의 pcmEnable 소리만 뺌.
+QUIET_STOCK_ENGAGE_ALERT_TYPES = frozenset((f"{EVENT_NAME[PCM_ENABLE]}/{ET.ENABLE}",))
+COMMA_PRESS_ENGAGE_NS = 1_000_000_000
 
 
 def contains_except(events, event_type: str, ignored) -> bool:
@@ -70,12 +86,12 @@ def _without_sounds(alerts, alert_types, sounds=None):
   return quiet
 
 
-def without_brake_sounds(alerts):
-  return _without_sounds(alerts, QUIET_BRAKE_ALERT_TYPES)
+def without_brake_sounds(alerts, alert_types=QUIET_BRAKE_ALERT_TYPES):
+  return _without_sounds(alerts, alert_types)
 
 
-def without_engage_sound(alerts):
-  return _without_sounds(alerts, QUIET_ENGAGE_ALERT_TYPES, (AudibleAlert.engage,))
+def without_engage_sound(alerts, alert_types=QUIET_ENGAGE_ALERT_TYPES):
+  return _without_sounds(alerts, alert_types, (AudibleAlert.engage,))
 
 
 def lead_distance(sm, now_ns: int) -> float:
@@ -241,6 +257,15 @@ class AutoEngageRuntime:
     # KOVA: D 넣고 20초 동안 페달 자동 켜짐 안 함(두 길 한 타이머), 운전자 버튼은 그대로.
     self.drive_start_wait = DriveStartWait()
     self.drive_wait = True
+    # KOVA kova_engagesound_1220 (janpoo 12/20 13:47:22 A): openpilot engaged already in this ignition session (note_engagement): the
+    # first engagement keeps its engage sound on every path; not kept over a process restart (its first engagement keeps it too)
+    # KOVA: 이번 시동에 이미 켜진 적 있음(첫 켜짐은 어느 길이든 소리) — 프로세스를 다시 띄우면 그 뒤 첫 켜짐도 소리.
+    self.engaged_once = False
+    # KOVA kova_engagesound_1220 (janpoo 12/20 14:14:39): the Tesla stock automatic cruise path (CarParams brand), and the alert
+    # types each path leaves the sound out of. KOVA: 테슬라 순정 자동 크루즈 길 · 길마다 소리 뺄 알림 목록.
+    self.tesla_stock = self.stock and cp.brand == "tesla"
+    self.brake_alert_types = QUIET_TESLA_BRAKE_ALERT_TYPES if self.tesla_stock else QUIET_BRAKE_ALERT_TYPES
+    self.engage_alert_types = QUIET_STOCK_ENGAGE_ALERT_TYPES if self.stock else QUIET_ENGAGE_ALERT_TYPES
 
   @property
   def resumes_on_pedal(self) -> bool:
@@ -249,6 +274,8 @@ class AutoEngageRuntime:
 
   def quiet_brake_disengage(self, cs, events, *, was_enabled: bool, enabled: bool) -> bool:
     """This step ended cruise by the brake pedal alone, with the automatic engagement on."""
+    if self.tesla_stock:  # KOVA kova_engagesound_1220: the Tesla stock automatic cruise (no pedal resume there)
+      return self._quiet_tesla_brake(cs, events, was_enabled=was_enabled, enabled=enabled)
     if not (self.resumes_on_pedal and was_enabled and not enabled and cs.brakePressed):
       return False
     # a fault at the same moment keeps every sound
@@ -257,12 +284,45 @@ class AutoEngageRuntime:
     disables = {name for name in events.names if ET.USER_DISABLE in EVENTS.get(name, {})}
     return disables == {PEDAL_PRESSED}
 
+  def _quiet_tesla_brake(self, cs, events, *, was_enabled: bool, enabled: bool) -> bool:
+    """KOVA kova_engagesound_1220 (janpoo 12/20 14:14:39 '꺼질때도 소리도 현대기아처럼'): the brake alone ended TACC while the Tesla stock
+    automatic cruise can turn it on again (the setting on now and DisengageOnAccelerator off - card lets the presses go then), as the
+    Hyundai/Kia pedal resume above; the car's own cruise end (pcmDisable) of that moment counts as the brake's too.
+    KOVA: 테슬라 — 자동 크루즈 켬·'악셀 때 끄기' 끔에서 브레이크만으로 꺼진 걸음(같은 걸음 고장 0, 끄는 사건 = pedalPressed·pcmDisable 만)."""
+    if not (self.requested and not self.disengage_on_accelerator and was_enabled and not enabled and cs.brakePressed):
+      return False
+    if events.contains(ET.IMMEDIATE_DISABLE) or events.contains(ET.SOFT_DISABLE):
+      return False
+    disables = {name for name in events.names if ET.USER_DISABLE in EVENTS.get(name, {})}
+    return bool(disables) and disables <= TESLA_BRAKE_DISABLES
+
   def quiet_automatic_engage(self, *, driver_enable: bool, was_enabled: bool, enabled: bool) -> bool:
     """This step engaged openpilot on comma's own request alone (no engage sound).
 
     driver_enable: the car events of this step had an enable of their own before the automatic request was added
-    (the driver SET/RES release, buttonEnable; or pcmEnable): the driver's press wins and keeps the sound."""
-    return self.automatic_request and not driver_enable and not was_enabled and enabled
+    (the driver SET/RES release, buttonEnable; or pcmEnable): the driver's press wins and keeps the sound.
+    KOVA kova_engagesound_1220 (janpoo 12/20 13:47:22 A): the first engagement of this ignition keeps it too."""
+    return self.automatic_request and not driver_enable and not was_enabled and enabled and self.engaged_once
+
+  def quiet_stock_engage(self, presses: tuple[int, int], car_enables, *, driver_buttons: bool, was_enabled: bool, enabled: bool,
+                         now_ns: int) -> bool:
+    """KOVA kova_engagesound_1220 (janpoo 12/20 13:47:22 A): on the stock automatic cruise path this step engaged openpilot on the car's
+    cruise that came on just after comma's own press (no engage sound): pcmEnable the only enable of the car events, at most
+    COMMA_PRESS_ENGAGE_NS after comma's last press, no driver press since it (presses = card's comma and driver press times) nor a
+    driver cruise button in this step, and not the first engagement of this ignition. Any other engagement keeps the sound.
+    KOVA: 콤마 누름 뒤 1.0 s 안 pcmEnable 하나만으로 켜짐 ∧ 그사이·이 걸음 운전자 누름 0 ∧ 첫 켜짐 아님 → 조용, 그 밖 소리."""
+    if not (self.stock and not was_enabled and enabled and self.engaged_once):
+      return False
+    if set(car_enables) != {PCM_ENABLE} or driver_buttons:
+      return False
+    comma_ns, driver_ns = presses
+    return comma_ns > 0 and 0 <= now_ns - comma_ns <= COMMA_PRESS_ENGAGE_NS and driver_ns < comma_ns
+
+  def note_engagement(self, enabled: bool) -> None:
+    """KOVA kova_engagesound_1220: after this step's sounds - openpilot engaged in this ignition session (the next engagements may be
+    quiet). KOVA: 이 걸음 소리를 정한 뒤, 켜져 있으면 '이번 시동 켜진 적 있음'."""
+    if enabled:
+      self.engaged_once = True
 
   def _start_session(self, session: int, now_ns: int) -> None:
     self.session = session
@@ -280,6 +340,7 @@ class AutoEngageRuntime:
     self.panda_ready = False
     self.panda_ready_since = None
     self.startup.reset()
+    self.engaged_once = False  # KOVA kova_engagesound_1220: a new ignition - its first engagement keeps the engage sound
 
   def update(self, cs, sm, events, *, initialized: bool, enabled: bool, now_ns: int, lateral_engaged: bool = False) -> bool:
     self.preparing = False

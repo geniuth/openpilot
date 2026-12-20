@@ -2686,7 +2686,8 @@ struct Event {
     kovaNavigation @112 :Custom.KovaNavigation;
     kovaLaneLine @113 :Custom.KovaLaneLine;
     kovaRoadLimitSync @114 :Custom.KovaRoadLimitSync;
-    customReserved8 @115 :Custom.CustomReserved8;
+    # KOVA kova_engagesound_1220 (janpoo 12/20 13:47:22): card's automatic cruise press times (customReserved8 renamed, its ID and struct kept)
+    kovaAutoCruisePress @115 :Custom.KovaAutoCruisePress;
     customReserved9 @116 :Custom.CustomReserved9;
     customReserved10 @136 :Custom.CustomReserved10;
     customReserved11 @137 :Custom.CustomReserved11;
