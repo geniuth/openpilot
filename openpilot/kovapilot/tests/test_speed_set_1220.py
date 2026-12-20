@@ -4,15 +4,17 @@
 
 The set speed number (MAX), the limit display and the section line follow one rule (kovapilot/display/speed_set.py speed_set_on):
 on = the cruise set, engaged and (the set speed shown by its own rule — the comma four: 2.5 s after a change, the comma 3/3X: always —
-or a limit number); while on the set speed number always, the limit display and the section line when they have data; off none of
+or a limit number or (B) a section line); while on the set speed number always, the limit display and the section line when they have data; off none of
 them. Drawn headless with the real widgets (test_limit_display_clock_1211's page) on the comma four, driving and clock pages:
-① no limit number: none of the three, even in a zone (past the 2.5 s of a change); a limit number but disengaged or the cruise off: none
+① no limit number outside a zone: none of the three (past the 2.5 s of a change); a limit number but disengaged or the cruise off: none;
+B: in a zone without a limit number the set speed number and the section line all through it
 ② a limit number in a zone: all three ③ a limit number outside a zone: the set speed and the limit display
-④ in a zone without a limit number, 2.5 s after a set speed change: the set speed and the section line, then none
+④ no data, 2.5 s after a set speed change: the set speed number alone, then none
 ⑤ the limit number ending for a frame (the plan's 2 s tail covers gaps under 2 s): the limit display and the section line go and come in
 the same frame, the set speed's own fade as before; in no frame of random drives the limit display or the section line without MAX.
 The comma 3/3X: its LimitHud and SectionHud take the same rule (big_speed_set), the set speed box always drawn.
-KOVA: 설정 속도 숫자·제한 표시·구간 줄 = 한 규칙 · 제한 숫자 없으면(바꾼 뒤 2.5초 밖) 셋 다 없음 · 꺼짐·크루즈 끔이면 셋 다 없음 ·
+KOVA: 설정 속도 숫자·제한 표시·구간 줄 = 한 규칙 · 제한 숫자·구간 둘 다 없으면(바꾼 뒤 2.5초 밖) 셋 다 없음 ·
+B 구간 안 = 설정 속도+구간 줄 · 꺼짐·크루즈 끔이면 셋 다 없음 ·
 제한·구간은 값 있을 때만 · 깜빡일 때 제한·구간 같은 장에 같이 · 무작위 주행 어느 장에도 MAX 없는 제한·구간 0 · 3X 도 같은 규칙.
 """
 import inspect
@@ -66,16 +68,27 @@ def test_one_rule():
     for engaged in (False, True):
       for own in (False, True):
         for limit in (None, ("30", ld.CAMERA)):
-          on = speed_set_on(cruise_set=cruise_set, engaged=engaged, set_speed_own=own, limit=limit)
-          assert on == (cruise_set and engaged and (own or limit is not None))
+          for section in (False, True):  # B: a section line turns it on as a limit number does
+            on = speed_set_on(cruise_set=cruise_set, engaged=engaged, set_speed_own=own, limit=limit, section=section)
+            assert on == (cruise_set and engaged and (own or limit is not None or section))
 
 
 @headless
 @MODES
-def test_1_no_limit_number_none_of_the_three_even_in_a_zone(page, monkeypatch, mode):  # noqa: F811
+def test_1_no_limit_number_no_zone_none_of_the_three(page, monkeypatch, mode):  # noqa: F811
+  monkeypatch.setattr(ui_state, "screen_mode", mode)
+  rows = drive(page, monkeypatch, limit=NO_LIMIT, zone=None)
+  assert not any(row.max or row.limit or row.section for row in rows)
+
+
+@headless
+@MODES
+def test_1_b_zone_without_limit_number_the_set_speed_and_the_section_line(page, monkeypatch, mode):  # noqa: F811
+  # B: in a zone the set speed number comes with the section line all through it (before: the section line alone)
   monkeypatch.setattr(ui_state, "screen_mode", mode)
   rows = drive(page, monkeypatch, limit=NO_LIMIT, zone=OK)
-  assert not any(row.max or row.limit or row.section for row in rows)
+  assert all(row.max and row.section and not row.limit for row in rows[1:])  # from the frame after the zone is read
+  assert rows[0].max or not rows[0].section
 
 
 @headless
@@ -106,40 +119,40 @@ def test_3_limit_number_outside_a_zone_the_set_speed_and_the_limit(page, monkeyp
 
 @headless
 @MODES
-def test_4_zone_without_limit_number_with_the_set_speed_after_a_change_only(page, monkeypatch, mode):  # noqa: F811
+def test_4_no_limit_number_no_zone_the_set_speed_alone_after_a_change(page, monkeypatch, mode):  # noqa: F811
   monkeypatch.setattr(ui_state, "screen_mode", mode)
-  rows = drive(page, monkeypatch, limit=NO_LIMIT, zone=OK, change=90.0, after=80)
+  rows = drive(page, monkeypatch, limit=NO_LIMIT, zone=None, change=90.0, after=80)
   with_set = [i for i, row in enumerate(rows) if row.max]
   assert with_set and with_set == list(range(with_set[0], with_set[-1] + 1)) and with_set[0] <= 2  # from the change on, one stretch
-  assert 45 <= len(with_set) <= 65  # its 2.5 s and the fade out as before
-  assert all(not row.limit for row in rows)
-  # the section line with it in its 2.5 s only (not in the fade out after), one stretch
-  with_line = [i for i, row in enumerate(rows) if row.section]
-  assert with_line and set(with_line) <= set(with_set) and with_line == list(range(with_line[0], with_line[-1] + 1))
-  assert 45 <= len(with_line) <= 51 and not rows[-1].max
+  assert 45 <= len(with_set) <= 65 and not rows[-1].max  # its 2.5 s and the fade out as before
+  assert not any(row.limit or row.section for row in rows)  # no data: the set speed number alone
 
 
 @headless
 @MODES
-def test_5_limit_display_and_section_line_go_and_come_in_the_same_frame(page, monkeypatch, mode):  # noqa: F811
+def test_5_limit_display_goes_and_comes_in_the_same_frame(page, monkeypatch, mode):  # noqa: F811
   monkeypatch.setattr(ui_state, "screen_mode", mode)
-  page.now[0] = 1000.0
-  page.feed.limit, page.feed.set_kph = LIMIT, 100.0
-  view = page.new_view()
-  view._hud_renderer._kova_section.sm = navigation = Navigation()
-  navigation.record = OK
-  spy = Spy(monkeypatch, view)
-  for _ in range(60):
-    frame(spy, page, view)
-  rows = []
-  for gap in (1, 3, 1, 10, 1):  # the limit number gone for `gap` frames, then back for 10
-    page.feed.limit = NO_LIMIT
-    rows += [("gap", frame(spy, page, view)) for _ in range(gap)]
-    page.feed.limit = LIMIT
-    rows += [("on", frame(spy, page, view)) for _ in range(10)]
-  view.close()
-  assert all(row.limit == row.section == (kind == "on") for kind, row in rows)
-  assert all(row.max for kind, row in rows if kind == "on")  # with the set speed number in every frame they show
+  for zone in (OK, None):
+    page.now[0] = 1000.0
+    page.feed.limit, page.feed.set_kph = LIMIT, 100.0
+    view = page.new_view()
+    view._hud_renderer._kova_section.sm = navigation = Navigation()
+    navigation.record = zone
+    spy = Spy(monkeypatch, view)
+    for _ in range(80):
+      frame(spy, page, view)
+    rows = []
+    for gap in (1, 3, 1, 10, 1):  # the limit number gone for `gap` frames, then back for 10
+      page.feed.limit = NO_LIMIT
+      rows += [("gap", frame(spy, page, view)) for _ in range(gap)]
+      page.feed.limit = LIMIT
+      rows += [("on", frame(spy, page, view)) for _ in range(10)]
+    view.close()
+    assert all(row.limit == (kind == "on") for kind, row in rows)
+    if zone is not None:  # B: in a zone the set speed number and the section line stay through the gaps
+      assert all(row.section and row.max for kind, row in rows)
+    else:  # outside a zone the set goes with the limit number: the set speed number's own fade as before
+      assert not any(row.section for kind, row in rows) and all(row.max for kind, row in rows if kind == "on")
 
 
 def test_5_the_plan_keeps_the_number_through_a_gap_under_its_tail():

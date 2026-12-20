@@ -139,9 +139,14 @@ class SectionHud:
 
   def __init__(self):
     self.sm = None  # its own SubMaster, made at the first draw
+    self.last = None  # KOVA kova_speedset_1220 B: what section gave last (has_line). KOVA: 마지막으로 읽은 구간(묶음 켜짐에 씀)
 
   def section(self, ui_state):
-    """The last fresh kovaNavigation.sectionAverage while onroad, else None."""
+    """The last fresh kovaNavigation.sectionAverage while onroad, else None (kept in last, kova_speedset_1220 B)."""
+    self.last = self._section(ui_state)
+    return self.last
+
+  def _section(self, ui_state):
     if not ui_state.started:
       return None
     try:
@@ -152,6 +157,11 @@ class SectionHud:
       return self.sm[SERVICE].sectionAverage if self.sm.alive[SERVICE] and self.sm.valid[SERVICE] else None
     except Exception:
       return None
+
+  def has_line(self) -> bool:
+    """KOVA kova_speedset_1220 B: the last read gives a section line (in a zone): it turns the set on as a limit number does.
+    KOVA: 마지막으로 읽은 구간에 줄이 있음 — 제한 숫자처럼 묶음을 켬."""
+    return bool(section_pieces(self.last))
 
   def _draw(self, x: float, y: float, size: float, max_width: float, pieces: list[tuple[str, bool]], boxed: bool = True,
             paint: bool = True) -> rl.Rectangle:
