@@ -88,12 +88,14 @@ class RoadLimitSyncBridge:
     return self.limit_kph
 
   def update(self, CS, CC, *, mode: int, now_ns: int, inputs_valid: bool, engaging: bool, start: Start | None,
-             held_buttons, is_metric: bool) -> float | None:
+             held_buttons, is_metric: bool, accel_kph: float | None = None) -> float | None:
     """Every card step after VCruiseHelper, the engagement and the accelerator sync; returns the new set speed or None.
 
     mode: the setting (0 off, 1 on = lower only). engaging, start: what card gives (openpilot engages on this step,
     ResumeSetSpeed.last_start), not used since kova_limitlower_1208 (an engagement keeps the driver's choice). held_buttons:
-    the cruise buttons held (CruiseAcceleratorSyncBridge.held_buttons, already updated for this step)."""
+    the cruise buttons held (CruiseAcceleratorSyncBridge.held_buttons, already updated for this step). accel_kph (KOVA
+    kova_teslalimitaccel_1220): the Tesla accelerator sync's target of this step under a road limit target
+    (CruiseAcceleratorSyncBridge.tesla_limit_press_kph), for the target path (RoadLimitTarget.target); None as before."""
     if mode != ON:
       if self.on_prev:
         self.policy = RoadLimitSync()
@@ -115,7 +117,8 @@ class RoadLimitSyncBridge:
     # comma target for apply_target and never writes the TACC number. KOVA: 한 계산 — 테슬라는 TACC 숫자 손 0.
     if self.path == ROAD_LIMIT_TARGET:
       comma = self.target.target(self.policy, now_ns=now_ns, mode=mode, limit_kph=limit_kph, is_metric=is_metric,
-                                 engaged=engaged, driving=driving, buttons=buttons, set_kph=set_kph, speed_kph=speed_kph)
+                                 engaged=engaged, driving=driving, buttons=buttons, set_kph=set_kph, speed_kph=speed_kph,
+                                 accel_kph=accel_kph)  # KOVA kova_teslalimitaccel_1220
       changed = (comma is None) != (self.target_kph is None) or (
         comma is not None and self.target_kph is not None and abs(comma - self.target_kph) > SET_EPS_KPH)
       if changed:

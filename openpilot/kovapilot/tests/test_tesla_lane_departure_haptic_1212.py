@@ -238,10 +238,11 @@ def test_the_three_descriptions_name_the_tesla():
     assert words in always_on["en"], words
   assert always_on["ko"].endswith("다음 시동부터 적용됩니다.") and always_on["en"].endswith("Applies from the next start.")
   auto = _description(AUTO_CRUISE)
-  for words in ("테슬라 모델 Y HW4.5는 D에서 TACC가 대기(회색)이고 시속 25 km를 넘을 때 가속 페달을 밟는 순간", "오른쪽 휠 누름을 한 번 보내",
+  # KOVA kova_teslalimitaccel_1220 (janpoo 12/20 20:22:58): the words of now - '앞차 없이 켜는 속도' (3425021ce) instead of 'over 25 km/h'
+  for words in ("테슬라 모델 Y HW4.5는 D에서 TACC가 대기(회색)일 때 가속 페달을 밟는 순간", "오른쪽 휠 누름을 한 번 보내",
                 "브레이크를 뗄 때 다시 켜기는 아직 없어", "P에 둘 때까지 자동으로 켜지 않습니다"):
     assert words in auto["ko"], words
-  for words in ("On the Tesla Model Y HW4.5, with TACC on standby (gray) in Drive above 25 km/h", "one right scroll wheel press",
+  for words in ("On the Tesla Model Y HW4.5, with TACC on standby (gray) in Drive, comma sends", "one right scroll wheel press",
                 "when the brake is released yet", "put the car in Park"):
     assert words in auto["en"], words
   assert auto["ko"].endswith("동작합니다.")  # the last sentence as before

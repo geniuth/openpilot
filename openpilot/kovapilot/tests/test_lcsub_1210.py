@@ -97,16 +97,18 @@ OLD_TESLA_TEXT_1212 = {
   "engagement.auto_cruise": {
     "ko": ("같은 규칙으로 켭니다(MAIN이 켜져 있을 때만). ",
            "".join(("같은 규칙으로 켭니다(MAIN이 켜져 있을 때만). 테슬라 모델 Y HW",
-             "4.5는 D에서 TACC가 대기(회색)이고 시속 25 km를 넘을 때 가",
+             "4.5는 D에서 TACC가 대기(회색)일 때 가",  # KOVA kova_teslalimitaccel_1220: the text of now ('앞차 없이 켜는 속도', 3425021ce)
              "속 페달을 밟는 순간 콤마가 오른쪽 휠 누름을 한 번 보내 TACC를 켭",
-             "니다(다음 시동부터, 차 메뉴의 오토스티어 끔·브레이크 안 밟음·깜빡이 ",
+             "니다('앞차 없이 켜는 속도'(기본 시속 25 km) 밑에서는 콤마가 앞차를 볼 때만, ",
+             "다음 시동부터, 차 메뉴의 오토스티어 끔·브레이크 안 밟음·깜빡이 ",
              "끔·핸들 70° 안일 때). 브레이크를 뗄 때 다시 켜기는 아직 없어 그",
              " 뒤 가속 페달을 밟을 때 켜고, 오른쪽 휠로 TACC를 끄면 직접 다시",
              " 켜거나 P에 둘 때까지 자동으로 켜지 않습니다. "))),
     "en": ("openpilot engages by the same rules (only with MAIN on). ",
            "".join(("openpilot engages by the same rules (only with MAIN on). On the Tesla Model Y HW4.5, with ",
-             "TACC on standby (gray) in Drive above 25 km/h, comma sends one right scroll wheel press th",
-             "e moment you press the accelerator, which turns TACC on (from the next start, with the car",
+             "TACC on standby (gray) in Drive, comma sends one right scroll wheel press th",  # KOVA kova_teslalimitaccel_1220: now
+             "e moment you press the accelerator, which turns TACC on (below 'Speed to start without a lead', default 25 km/h, ",
+             "only while comma sees a car ahead; from the next start, with the car",
              "'s Autosteer setting off, no brake, no turn signal and the wheel within 70°). It does not ",
              "turn TACC on again when the brake is released yet (the next accelerator press does), and a",
              "fter you end TACC with the right scroll wheel it does not start by itself until you engage",
@@ -185,9 +187,10 @@ LATDELAY_CONDITIONS = {"torqueSteering", "steerTorqueLimitRaisable"}  # KOVA kov
 # KOVA kova_teslatick_1219: 악셀 동기화 설명에 더한 테슬라 한 문장(해시 때 되돌림).
 TESLATICK_TEXT_1219 = {
   "ko": "".join((" 테슬라 모델 Y HW4.5(openpilot 종방향)는 오른쪽 휠 한 칸 올림을 흉내 내 차 TACC 숫자를 올립니다(한 칸에 1 또는 5, ",
-                  "올림만, 켬은 다음 시동부터).")),
+                  "올림만). 테슬라에서는 켜는 것만 다음 시동부터이고, 끄는 것은 바로 적용됩니다.")),  # KOVA kova_teslalimitaccel_1220: now
   "en": "".join((" On the Tesla Model Y HW4.5 (openpilot longitudinal) it raises the car's TACC number with copies of one ",
-                  "right scroll wheel tick up (1 or 5 a tick, up only; turning it on applies from the next start).")),
+                  "right scroll wheel tick up (1 or 5 a tick, up only). On the Tesla only turning it on waits for the next start; ",
+                  "turning it off applies at once.")),
 }
 
 

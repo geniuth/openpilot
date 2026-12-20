@@ -3,6 +3,7 @@ from opendbc.car.tesla.stock_set_speed_tick import ABOVE_KPH, tesla_set_speed_ti
 from openpilot.common.constants import CV
 from openpilot.kovapilot.longitudinal.cluster_speed import cluster_speed
 from openpilot.kovapilot.longitudinal.cruise_accelerator_sync import CruiseAcceleratorSync
+from openpilot.kovapilot.longitudinal.road_limit_sync import SET_EPS_KPH  # KOVA kova_teslalimitaccel_1220
 from openpilot.selfdrive.car.cruise import IMPERIAL_INCREMENT, VCruiseHelper, V_CRUISE_MAX
 
 
@@ -37,6 +38,11 @@ class CruiseAcceleratorSyncBridge:
     self.tesla_target_kph: float | None = None
     self.tesla_tacc_prev: float | None = None
     self.tesla_release_count: int | None = None
+    # KOVA kova_teslalimitaccel_1220 (janpoo 12/20 20:09:39 'A', 20:22:58 '진행해'): under a road limit target (card's limit_kph = last
+    # step's comma target under the TACC number) this step's sync target, for the road limit target (RoadLimitTarget.target accel_kph):
+    # at or under the TACC number it is the comma target only (no tick), over it also the held target (the ticks) as before.
+    # KOVA kova_teslalimitaccel_1220: 제한 목표 밑에서 밟은 속도(이 걸음) — TACC 밑이면 콤마 목표만, 위면 휠 올림 목표도.
+    self.tesla_limit_press_kph: float | None = None
 
   def accelerator_alone(self, CS) -> bool:
     """On the step openpilot engages (CS from that step): the accelerator is held and no cruise button joined the press.
@@ -47,7 +53,7 @@ class CruiseAcceleratorSyncBridge:
     return bool(CS.gasPressed and self.press_without_buttons and not self.held_buttons)
 
   def update(self, CS, CC, *, inputs_valid: bool, cruise_engaged: bool, enabled: bool, stock_shadow: bool,
-             disengage_on_accelerator: bool, is_metric: bool, tick=None) -> float | None:
+             disengage_on_accelerator: bool, is_metric: bool, tick=None, limit_kph: float | None = None) -> float | None:
     stock = self.cruise.CP.pcmCruise
     tesla_tick = stock and self.tesla_tick  # KOVA kova_teslatick_1219
     manual_input = bool(self.held_buttons)
@@ -87,8 +93,16 @@ class CruiseAcceleratorSyncBridge:
                 not (manual_input or CS.buttonEnable or CC.cruiseControl.resume))
     step_kph = 1.0 if is_metric else CV.MPH_TO_KPH
     set_speed_kph = self.cruise.v_cruise_cluster_kph if stock else self.cruise.v_cruise_kph
+    tacc_kph, under_limit = set_speed_kph, False  # KOVA kova_teslalimitaccel_1220
+    self.tesla_limit_press_kph = None
     if tesla_tick:
       set_speed_kph = self._tesla_follow(CS, eligible, set_speed_kph, step_kph, tick)
+      # KOVA kova_teslalimitaccel_1220 (janpoo 12/20 20:09:39 'A'): with a road limit target under the TACC number (none held: card drops a
+      # held one under a road limit target) the sync's set speed is that comma target, so a press over it counts as on Hyundai/Kia.
+      # KOVA kova_teslalimitaccel_1220: 도로 제한 목표(TACC 밑)가 있으면 정책 설정 속도 = 그 콤마 목표(그 사이 누름도 봄).
+      under_limit = limit_kph is not None and self.tesla_target_kph is None
+      if under_limit:
+        set_speed_kph = min(set_speed_kph, limit_kph)
     target_kph = self.policy.update(
       eligible=eligible,
       can_arm=stock or CC.longActive,
@@ -101,9 +115,15 @@ class CruiseAcceleratorSyncBridge:
     )
     if target_kph is not None:
       if tesla_tick:
-        # KOVA kova_teslatick_1219: hold it (above the TACC number and the held one); the next steps see it as the set speed (ours)
-        self.tesla_target_kph = target_kph
-        self.policy.follow_setpoint(target_kph, step_kph)
+        if under_limit:
+          # KOVA kova_teslalimitaccel_1220: the road limit target goes up to it this step (at or over the TACC number it is gone)
+          self.tesla_limit_press_kph = target_kph
+        if not under_limit or target_kph > tacc_kph + ABOVE_KPH:
+          # KOVA kova_teslatick_1219: hold it (above the TACC number and the held one); the next steps see it as the set speed (ours)
+          self.tesla_target_kph = target_kph
+        # KOVA kova_teslalimitaccel_1220: at the TACC number (not held) the road limit target is gone, the next set speed is the TACC number
+        reached = under_limit and tacc_kph - SET_EPS_KPH <= target_kph <= tacc_kph + ABOVE_KPH
+        self.policy.follow_setpoint(tacc_kph if reached else target_kph, step_kph)
         return None
       if stock:
         return target_kph
@@ -147,5 +167,8 @@ class CruiseAcceleratorSyncBridge:
 
   def drop_tesla_target(self) -> None:
     """KOVA kova_teslatick_1219: a road limit target below the TACC number owns the comma target: no accelerator sync target is kept
-    for when it ends. KOVA: 도로 제한 목표가 있으면 동기화 목표는 버림(끝난 뒤 늦게 올리지 않게)."""
+    for when it ends. KOVA: 도로 제한 목표가 있으면 동기화 목표는 버림(끝난 뒤 늦게 올리지 않게).
+    KOVA kova_teslalimitaccel_1220: a press over the comma target raises the road limit target instead (tesla_limit_press_kph) - over the
+    TACC number it is gone and the held target stays, so this drops only a target held when a lowered limit target comes (as before).
+    KOVA kova_teslalimitaccel_1220: 콤마 목표 위 누름은 제한 목표를 올림(TACC 위면 제한 목표 없음 → 안 버림), 새로 낮춘 제한 목표 때만 버림."""
     self.tesla_target_kph = None

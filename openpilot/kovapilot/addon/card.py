@@ -215,6 +215,9 @@ class CarAddon:
       self.road_limit_sync.apply_target(CS)
       # KOVA kova_teslatick_1219: a road limit target (below the TACC number) owns the comma target, the accelerator sync target goes
       # KOVA kova_teslatick_1219: 도로 제한 목표가 있으면 테슬라 동기화 목표는 버림(다른 차는 목표가 없어 바뀜 0)
+      # KOVA kova_teslalimitaccel_1220 (janpoo 12/20 20:09:39 'A'): a press over it raised the road limit target this step instead (at or
+      # under TACC that is the comma target and nothing is held; over TACC no road limit target is left and the held target stays)
+      # KOVA kova_teslalimitaccel_1220: 누름은 제한 목표를 올림(TACC 밑 = 콤마 목표·든 것 없음, 위 = 제한 목표 없음·든 목표 그대로)
       if self.road_limit_sync.target_kph is not None:
         self.cruise_accelerator_sync.drop_tesla_target()
     self._kova_auto_cruise_presses(CS)  # KOVA kova_engagesound_1220
@@ -251,6 +254,8 @@ class CarAddon:
       CS, CC, inputs_valid=inputs_valid, cruise_engaged=CC.enabled and self.CC_prev.enabled,
       enabled=enabled, stock_shadow=stock_shadow, disengage_on_accelerator=disengage_on_accelerator, is_metric=is_metric,
       tick=getattr(getattr(self.CI, "CC", None), "set_speed_tick", None),  # KOVA kova_teslatick_1219: the Tesla wheel tick state
+      # KOVA kova_teslalimitaccel_1220 (janpoo 12/20 20:09:39 'A'): last step's road limit target (Tesla: the comma target under TACC)
+      limit_kph=self.road_limit_sync.target_kph if self.road_limit_sync is not None else None,
     )
     if stock_target_kph is not None:
       cloudlog.event('cruise_accelerator_sync_stock_shadow', target_kph=stock_target_kph,
@@ -265,7 +270,9 @@ class CarAddon:
     self.road_limit_sync.update(CS, CC, mode=mode, now_ns=now_ns,
                                 inputs_valid=bool(mode) and self._cruise_inputs_valid(CS, can_rcv_valid),
                                 engaging=CC.enabled and not self.CC_prev.enabled, start=self.resume_set_speed.last_start,
-                                held_buttons=self.cruise_accelerator_sync.held_buttons, is_metric=is_metric)
+                                held_buttons=self.cruise_accelerator_sync.held_buttons, is_metric=is_metric,
+                                # KOVA kova_teslalimitaccel_1220: the Tesla sync's speed over the comma target raises it (the driver's)
+                                accel_kph=self.cruise_accelerator_sync.tesla_limit_press_kph)
 
   def _kova_state_publish(self, RD):
     """After carState: the road limit sync state, then the radar tracks on the radar publisher (radartracksd sends them unless

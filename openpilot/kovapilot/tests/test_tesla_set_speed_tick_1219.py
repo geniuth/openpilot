@@ -249,11 +249,12 @@ def test_the_road_limit_target_owns_the_comma_target(monkeypatch):
   assert targets(out) == (69.0, 69.0)  # the road limit target (12/11)
   drive.ramp(84.0, 95.0, 2.0, gas=True)
   out = drive.step(95.0)
-  assert targets(out) == (69.0, 69.0)  # lowered after the accelerator sync
-  assert drive.held is None  # the road limit owns the comma target: no accelerator sync target left for later
+  # KOVA 12/20 장푸님 A(20:09:39 글 1584165886271553700, kova_teslalimitaccel_1220): 제한 목표 밑 누름 = 밟은 속도까지(TACC 위면 휠 올림), 그 제한 동안 유지
+  assert targets(out) == (95.0, 95.0)  # the press over the road limit target: up to 95 (over the TACC number: the wheel tick target)
+  assert drive.held == 95.0  # held for the ticks (no road limit target is left to drop it)
   drive.limit = None
   out = drive.run(2.0, speed_kph=90.0)
-  assert drive.held is None
+  assert drive.held == 95.0
 
 
 # ---- other cars the same ----------------------------------------------------------------------------------------------------
