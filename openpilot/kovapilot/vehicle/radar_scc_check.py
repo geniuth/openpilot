@@ -26,6 +26,12 @@ records and what card passes for them are as before.
 KOVA kova_seltos_engage_1220: 셀토스도 CAN 시동마다 확인, 기록에 잰 차 VIN 도 둠. card 는 그 기록을 그대로 넘기고 get_car 가 그 차·
 그 VIN 시동에만 씀, 그 전엔 셀토스 콤마 종방향 쉼(가감속·레이더 끄기 0). 12/07 차 기록·넘기는 값은 그대로.
 
+KOVA kova_seltos_buscache_1220 (janpoo 2026-12-20 17:22, 17:54 '확인되면 저장하고 다음 시동때도 써서 오류없이 시동되게'): the record card
+passes also tells get_car whether its own decision window was a clean bus 2 pattern (RadarSccKept.rx_clean,
+clean_moved_window); with that a moved record of the Seltos goes on as the receive path only at a start whose VIN does not show
+the vehicle (opendbc radar_scc_moved.py SccRxHint). The check itself, what it writes and when, is as before.
+KOVA kova_seltos_buscache_1220: 기록의 2초 창이 깨끗한 버스 2 꼴이면 그 표시도 넘김(VIN 모를 때 수신 경로만). 확인·저장은 그대로.
+
 KOVA: 레이더 개조 확인. 판다가 차 모드로 바뀐 뒤 10초 동안 버스 0·2에서 받은 SCC11·SCC12·FCA11 장 수(판다가 넘긴 사본 128·130 뺌)를
 세어, 마지막 2초가 '버스 2만'(FCA11도)이면 개조됨, '버스 0만'이면 개조 안 됨, 그 밖은 그대로 둠. 바뀔 때만 저장하고 다음 시동에
 card가 get_car에 넘김. 이번 주행의 제어는 바꾸지 않음.
@@ -46,6 +52,8 @@ LOW_HZ = 1.0
 HIGH = HIGH_HZ * SPAN_NS / 1e9   # frames in the last 2 s: at least 80
 LOW = LOW_HZ * SPAN_NS / 1e9     # under 2
 NAMES = {SCC11_ADDR: "scc11", SCC12_ADDR: "scc12", FCA11_ADDR: "fca11"}
+# KOVA kova_seltos_buscache_1220: the radar's rate band in a clean decision window (80-120 frames in 2 s, the offline observer)
+RX_CLEAN_HZ = (HIGH_HZ, 60.0)
 # a frame's counter slot: (address, received bus) -> index; the copies panda forwarded (src 128 / 130) are not counted
 SLOTS = {(addr, bus): i for i, (addr, bus) in enumerate((a, b) for a in (SCC11_ADDR, SCC12_ADDR, FCA11_ADDR) for b in (0, 2))}
 ADDRS = frozenset(NAMES)
@@ -63,12 +71,34 @@ def read_saved(params) -> dict | None:
 def read_radar_scc_moved(params) -> bool | RadarSccKept:
   """For card before get_car: the radar was found on bus 2 at an earlier start. KOVA kova_seltos_engage_1220: a bound car's
   record (the Seltos) goes as it is, moved or stock, with the car and the VIN it was measured on; get_car keeps it only at a
-  start of that vehicle. KOVA: 셀토스 기록은 차종·VIN 과 함께 그대로 넘김(get_car 가 그 차 시동에만 씀)."""
+  start of that vehicle. KOVA: 셀토스 기록은 차종·VIN 과 함께 그대로 넘김(get_car 가 그 차 시동에만 씀).
+  KOVA kova_seltos_buscache_1220: with rx_clean (clean_moved_window) for the receive path of a start whose VIN is unknown."""
   saved = read_saved(params)
   if saved is not None and isinstance(saved.get("car"), str) and saved["car"] in BOUND_CARS:
     vin = saved.get("vin")
-    return RadarSccKept(saved["car"], vin if isinstance(vin, str) else "", saved["moved"])
+    return RadarSccKept(saved["car"], vin if isinstance(vin, str) else "", saved["moved"], rx_clean=clean_moved_window(saved))
   return bool(saved is not None and saved["moved"])
+
+
+def clean_moved_window(saved) -> bool:
+  """KOVA kova_seltos_buscache_1220: a moved record whose own decision window (hz: [bus 0, bus 2] over its last 2 s) was a
+  clean bus 2 pattern, the count rule of the 12/20 offline observer (kova_seltos_livebus_1220): SCC11 and SCC12
+  40-60 Hz on bus 2 and none on bus 0, FCA11 40-60 Hz on bus 2. A stock record, a malformed or missing hz: False.
+  KOVA: 개조 기록의 판정 창이 SCC11·SCC12 버스2 40~60 Hz·버스0 0장, FCA11 버스2 40~60 Hz 일 때만."""
+  hz = saved.get("hz") if isinstance(saved, dict) and saved.get("moved") is True else None
+  if not isinstance(hz, dict):
+    return False
+  rates = {}
+  for name in NAMES.values():
+    pair = hz.get(name)
+    if not (isinstance(pair, (list, tuple)) and len(pair) == 2 and
+            all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in pair)):
+      return False
+    rates[name] = (float(pair[0]), float(pair[1]))
+
+  def band(x: float) -> bool:
+    return RX_CLEAN_HZ[0] <= x <= RX_CLEAN_HZ[1]
+  return all(rates[n][0] == 0.0 and band(rates[n][1]) for n in ("scc11", "scc12")) and band(rates["fca11"][1])
 
 
 def radar_scc_check_supported(CP) -> bool:
