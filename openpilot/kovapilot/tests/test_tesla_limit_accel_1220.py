@@ -453,7 +453,8 @@ def test_9_the_three_descriptions():
   assert "(TACC 보다 빠르면 휠 올림으로 TACC 도 그 속도까지), 그 제한이 이어지는 동안 다시 낮추지 않습니다." in limit["ko"]
   assert "accelerating above the comma target and releasing the pedal raises the comma target to that speed" in limit["en"]
   assert "(above the TACC number the wheel tick raises TACC to it too), and it is not lowered again while that limit lasts." in limit["en"]
-  assert "TACC가 대기(회색)일 때 가속 페달을 밟는 순간" in auto["ko"] and "시속 25 km를 넘을 때" not in auto["ko"]
+  # KOVA kova_autocruisetext_1220 (janpoo 12/20 21:28:15 'A'): the release as the code (kova_teslaliftfix_1214) - '밟는 순간' -> '떼면'
+  assert "TACC가 대기(회색)일 때 가속 페달을 떼면" in auto["ko"] and "시속 25 km를 넘을 때" not in auto["ko"]
   assert "'앞차 없이 켜는 속도'(기본 시속 25 km) 밑에서는 콤마가 앞차를 볼 때만" in auto["ko"]
   assert "standby (gray) in Drive, comma sends" in auto["en"] and "above 25 km/h" not in auto["en"]
   assert "below 'Speed to start without a lead', default 25 km/h, only while comma sees a car ahead" in auto["en"]

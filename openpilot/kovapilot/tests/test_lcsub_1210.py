@@ -98,19 +98,21 @@ OLD_TESLA_TEXT_1212 = {
     "ko": ("같은 규칙으로 켭니다(MAIN이 켜져 있을 때만). ",
            "".join(("같은 규칙으로 켭니다(MAIN이 켜져 있을 때만). 테슬라 모델 Y HW",
              "4.5는 D에서 TACC가 대기(회색)일 때 가",  # KOVA kova_teslalimitaccel_1220: the text of now ('앞차 없이 켜는 속도', 3425021ce)
-             "속 페달을 밟는 순간 콤마가 오른쪽 휠 누름을 한 번 보내 TACC를 켭",
+             # KOVA kova_autocruisetext_1220 (janpoo 12/20 21:28:15 'A'): the release as the code - '밟는 순간' -> '떼면', '밟을 때' -> '밟았다 뗄 때'
+             "속 페달을 떼면 콤마가 오른쪽 휠 누름을 한 번 보내 TACC를 켭",
              "니다('앞차 없이 켜는 속도'(기본 시속 25 km) 밑에서는 콤마가 앞차를 볼 때만, ",
              "다음 시동부터, 차 메뉴의 오토스티어 끔·브레이크 안 밟음·깜빡이 ",
              "끔·핸들 70° 안일 때). 브레이크를 뗄 때 다시 켜기는 아직 없어 그",
-             " 뒤 가속 페달을 밟을 때 켜고, 오른쪽 휠로 TACC를 끄면 직접 다시",
+             " 뒤 가속 페달을 밟았다 뗄 때 켜고, 오른쪽 휠로 TACC를 끄면 직접 다시",
              " 켜거나 P에 둘 때까지 자동으로 켜지 않습니다. "))),
     "en": ("openpilot engages by the same rules (only with MAIN on). ",
            "".join(("openpilot engages by the same rules (only with MAIN on). On the Tesla Model Y HW4.5, with ",
-             "TACC on standby (gray) in Drive, comma sends one right scroll wheel press th",  # KOVA kova_teslalimitaccel_1220: now
-             "e moment you press the accelerator, which turns TACC on (below 'Speed to start without a lead', default 25 km/h, ",
+             # KOVA kova_autocruisetext_1220 (janpoo 12/20 21:28:15 'A'): the release as the code - 'the moment you press' -> 'when you release'
+             "TACC on standby (gray) in Drive, comma sends one right scroll wheel press",  # KOVA kova_teslalimitaccel_1220: now
+             " when you release the accelerator, which turns TACC on (below 'Speed to start without a lead', default 25 km/h, ",
              "only while comma sees a car ahead; from the next start, with the car",
              "'s Autosteer setting off, no brake, no turn signal and the wheel within 70°). It does not ",
-             "turn TACC on again when the brake is released yet (the next accelerator press does), and a",
+             "turn TACC on again when the brake is released yet (the next accelerator release does), and a",
              "fter you end TACC with the right scroll wheel it does not start by itself until you engage",
              " yourself or put the car in Park. "))),
   },

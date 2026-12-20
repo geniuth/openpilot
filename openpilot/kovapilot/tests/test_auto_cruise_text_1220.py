@@ -1,0 +1,71 @@
+"""KOVA kova_autocruisetext_1220 (janpoo 12/20 21:28:15 글 1584185666802163774 'A' = 부모 21:22:36 글 1584184246027948084 'A: 그 글만
+'뗄 때'로 고칩니다, 한글·영어 둘 다, 차 동작과 CAN은 그대로'): the two Tesla sentences of the automatic cruise description
+(engagement.auto_cruise) say the accelerator release, as the code does since kova_teslaliftfix_1214 (opendbc tesla/stock_auto_cruise.py:
+the press window starts at the release, none while the accelerator is held). Text only - no car behaviour, no CAN, no other setting.
+1 ko and en: the old words are gone and the new words are there, once each
+2 undoing the two spots of a language gives the 2f440d113 text (its sha256, no git needed)
+3 undoing the four spots in the file gives the 2f440d113 file byte for byte (the other settings, the keys, the order and the JSON form
+  as they were); a later change of kova_params.json adds its own spots here or moves BASE_FILE_SHA256 (as test_lcsub_1210 old_catalog)
+KOVA kova_autocruisetext_1220: 자동 크루즈 설명의 테슬라 두 문장 - '밟는 순간'을 '떼면'으로, '밟을 때 켜고'를 '밟았다 뗄 때 켜고'로(en 같은 뜻), 글만."""
+import hashlib
+import json
+
+from openpilot.kovapilot.config.kova_params import CATALOG_PATH
+
+KEY = "engagement.auto_cruise"
+# (the 2f440d113 words, the new words) of each language in the order of the text / 바탕 낱말, 새 낱말 - 글 차례대로
+SPOTS = {
+  "ko": (("TACC가 대기(회색)일 때 가속 페달을 밟는 순간 콤마가", "TACC가 대기(회색)일 때 가속 페달을 떼면 콤마가"),
+         ("그 뒤 가속 페달을 밟을 때 켜고,", "그 뒤 가속 페달을 밟았다 뗄 때 켜고,")),
+  "en": (("comma sends one right scroll wheel press the moment you press the accelerator, which turns TACC on",
+          "comma sends one right scroll wheel press when you release the accelerator, which turns TACC on"),
+         ("(the next accelerator press does)", "(the next accelerator release does)")),
+}
+OLD_WORDS = {"ko": ("밟는 순간", "밟을 때 켜"), "en": ("the moment you press", "next accelerator press")}
+# sha256 of the 2f440d113 texts (UTF-8) and of the 2f440d113 kova_params.json bytes (94,448) / 바탕 글·파일 해시
+BASE_TEXT_SHA256 = {"ko": "1d731bae33ad2e6d14c1c07bfb43de9acffd8fb43babf2d6b058484a82bf6735",
+                    "en": "8e4cd0da93423b07cadc7601a25525d00ffcc0c98de68a8b6474bcd6866fee77"}
+BASE_FILE_SHA256 = "75ce57ce4438c9a7ecbd849b54ddbdf78183c10c9e6fc47025b39bdc53af176b"
+
+
+def _sha(data: bytes) -> str:
+  return hashlib.sha256(data).hexdigest()
+
+
+def _description() -> dict[str, str]:
+  settings = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))["settings"]
+  return next(s for s in settings if s["key"] == KEY)["description"]
+
+
+def test_1_the_old_words_are_gone_and_the_new_ones_are_there():
+  description = _description()
+  assert list(description) == ["ko", "en"]
+  for lang, spots in SPOTS.items():
+    text = description[lang]
+    for word in OLD_WORDS[lang]:
+      assert word not in text, (lang, word)
+    for old, new in spots:
+      assert old not in text and text.count(new) == 1, (lang, new)
+  assert "테슬라 모델 Y HW4.5는 D에서 TACC가 대기(회색)일 때 가속 페달을 떼면 콤마가 오른쪽 휠 누름을 한 번 보내 TACC를 켭니다(" in description["ko"]
+  assert "브레이크를 뗄 때 다시 켜기는 아직 없어 그 뒤 가속 페달을 밟았다 뗄 때 켜고, 오른쪽 휠로 TACC를 끄면" in description["ko"]
+  assert "with TACC on standby (gray) in Drive, comma sends one right scroll wheel press when you release the accelerator" in description["en"]
+  assert "It does not turn TACC on again when the brake is released yet (the next accelerator release does), and after" in description["en"]
+
+
+def test_2_undoing_the_two_spots_gives_the_2f440d113_text():
+  description = _description()
+  for lang, spots in SPOTS.items():
+    text = description[lang]
+    assert _sha(text.encode("utf-8")) != BASE_TEXT_SHA256[lang], lang
+    for old, new in spots:
+      text = text.replace(new, old)
+    assert _sha(text.encode("utf-8")) == BASE_TEXT_SHA256[lang], lang
+
+
+def test_3_undoing_the_spots_in_the_file_gives_the_2f440d113_file():
+  raw = CATALOG_PATH.read_bytes().decode("utf-8")
+  for spots in SPOTS.values():
+    for old, new in spots:
+      assert raw.count(new) == 1 and raw.count(old) == 0, new
+      raw = raw.replace(new, old)
+  assert _sha(raw.encode("utf-8")) == BASE_FILE_SHA256
