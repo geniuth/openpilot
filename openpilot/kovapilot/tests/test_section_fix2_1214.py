@@ -206,8 +206,12 @@ def test_f_clock_page_no_block_without_the_set_speed_or_the_limit_display(page, 
   for _ in range(20):
     page.frame()
     frames.append(gui_app.frame)
-  assert drawn == [] and got == [[]] * 20  # no block and nothing given back: the clock page as outside a zone
-  assert set(frames) <= set(page.glyphs)  # the clock drawn every frame
+  # KOVA kova_speedset_1220 B (janpoo 12/20 17:53:41 '추천대로'): in a zone the set speed number all through it (2.5 s after a change
+  # before) — so the block in every frame with it, given back after the number and MAX; they meet the clock on this screen: hidden
+  # (no block and nothing given back before, the clock every frame). Without the set speed number in a zone now only with the cruise
+  # off or disengaged: none of the three (test_speed_set_1220). KOVA: B 구간 안 = 설정 속도 숫자 늘 → 시계 화면 구간 줄도 장마다(겹쳐 시계 숨음).
+  assert len(drawn) == 20 and all(len(top) == 3 and plain(top[-1]) == box for top, (_, box) in zip(got, drawn, strict=True))
+  assert not set(frames) & set(page.glyphs)  # the clock hidden while they are over it
   assert navigation.reads - reads == 20  # kovaNavigation still read every frame
 
 
@@ -220,11 +224,13 @@ def test_f_clock_page_block_with_the_set_speed_after_a_change_at_its_place(page,
   drawn, got = spy_boxes(monkeypatch), returns(monkeypatch, hud)
   page.feed.set_kph = set_kph  # the driver changes the set speed
   page.frame()  # its own frame: 0 s since the change, not shown
-  assert drawn == [] and got[-1] == []
+  # KOVA kova_speedset_1220 B (janpoo 12/20 17:53:41 '추천대로'): in a zone the set speed number all through it — shown in this frame too,
+  # the block with it at the new number's place (nothing in this frame before). KOVA: B 구간 안 = 바꾼 그 장에도 설정 속도·구간 줄(새 숫자 자리).
+  assert len(drawn) == 1 and list(drawn[0][1]) == REF[f"ok/{set_kph:.0f}/wide"]["box"] and len(got[-1]) == 3
   page.frame()
-  assert hud._set_speed_alpha >= 1e-2 and len(drawn) == 1 and drawn[0][0] == SCREEN_MODE_CLOCK  # with the set speed number
-  assert list(drawn[0][1]) == REF[f"ok/{set_kph:.0f}/wide"]["box"]  # kova_sectionmerge_1217: at the place and size of 0cc2adcc7 (870939cf7 before)
-  assert len(got[-1]) == 3 and plain(got[-1][-1]) == drawn[0][1]  # given back after the set speed number and MAX
+  assert hud._set_speed_alpha >= 1e-2 and len(drawn) == 2 and drawn[-1][0] == SCREEN_MODE_CLOCK  # with the set speed number
+  assert list(drawn[-1][1]) == REF[f"ok/{set_kph:.0f}/wide"]["box"]  # kova_sectionmerge_1217: at the place and size of 0cc2adcc7 (870939cf7 before)
+  assert len(got[-1]) == 3 and plain(got[-1][-1]) == drawn[-1][1]  # given back after the set speed number and MAX
 
 
 @headless
@@ -237,6 +243,9 @@ def test_f_clock_page_block_with_the_limit_display(page, monkeypatch, set_kph): 
   page.feed.limit = (30, ld.CAMERA)
   for _ in range(60):  # 3 s, past the 2.5 s of a set speed change
     page.frame()
+  if set_kph == 0.0:  # KOVA kova_speedset_1220 (janpoo 12/20 17:53:41 '추천대로', B): the cruise off — none of the three, nothing given back
+    assert drawn == [] and got == [[]] * 60  # KOVA: 크루즈 끔 = 셋 다 안 그림(옛 기대: 제한 표시와 구간 줄만)
+    return
   assert len(drawn) == 60 and all(plain(top[-1]) == box for top, (_, box) in zip(got, drawn, strict=True))  # every frame, given back last
 
 
@@ -253,7 +262,10 @@ def test_f_clock_page_block_goes_with_the_set_speed_number(page, monkeypatch):  
     frames.append((hud._set_speed_alpha >= 1e-2, len(drawn) - count))
   assert all(blocks == int(number) for number, blocks in frames)  # the block in every frame of the set speed number, in no other
   last = max(index for index, (number, _) in enumerate(frames) if number)
-  assert 50 <= last < 79 and frames[last + 1] == (False, 0)  # the frame its alpha falls under 1e-2 it goes with the number
+  # KOVA kova_speedset_1220 B (janpoo 12/20 17:53:41 '추천대로'): in a zone the set speed number all through it (2.5 s after the change and
+  # its fade before, the block going with it), the block in every frame with it; going when the set goes off: test_speed_set_1220_layout.
+  # KOVA: B 구간 안 = 숫자·구간 줄 80장 내내(옛 기대: 2.5초 뒤 숫자와 같이 사라짐).
+  assert last == 79 and frames == [(True, 1)] * 80
 
 
 @headless
@@ -309,6 +321,9 @@ def test_box_comma_four_none_one_shadow_its_text_as_870939cf7(app, page, monkeyp
     page.frame()
     for where, rect in (("wide", page.view._content_rect), ("narrow", narrow)):
       new_calls, new_boxes = calls_of(app, monkeypatch, lambda rect=rect: hud._kova_section.draw_mici(rect, ui_state, hud._kova_limit))
+      if set_kph == 0.0:  # KOVA kova_speedset_1220 (janpoo 12/20 17:53:41 '추천대로', B): the cruise off — none of the three, no call
+        assert new_calls == [] and new_boxes == []  # KOVA: 크루즈 끔 = 안 그림(옛 기대: REF 의 대시 숫자 자리 그림)
+        continue
       ref = REF[f"{scene}/{set_kph:.0f}/{where}"]
       box = plain(new_boxes[0])
       assert list(box) == ref["box"]
@@ -326,7 +341,9 @@ def test_box_comma_four_none_one_shadow_its_text_as_870939cf7(app, page, monkeyp
       else:  # stacked right of the limit display's place: the set speed's shadow at its center, behind its text
         kinds.add("stacked")
         assert len(shadows) == 1 and shadows[0][0] == center(box) and shadows[0][1:] == SHADOW and new_calls[0][0] == "draw_circle_gradient"
-  assert kinds == ({"below", "stacked", "line"} if scene == "ok" else kinds | {"below", "stacked"})
+  # KOVA kova_speedset_1220 B: 'line' came from the cruise off (its dash, narrow) — none drawn now; the line under the set speed with the cruise
+  # set (its text only): test_speed_set_1220_layout. KOVA: '밑 한 줄'은 크루즈 끔에서만 나왔음(이제 안 그림) → 크루즈 켬 장면은 새 시험.
+  assert kinds == ({"below", "stacked"} if scene == "ok" else kinds | {"below", "stacked"})
 
 
 @headless

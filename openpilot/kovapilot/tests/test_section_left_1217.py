@@ -97,6 +97,9 @@ def kept(without, with_section) -> bool:
 @pytest.mark.parametrize("scene", sorted(SCENES))
 def test_both_lines_from_the_limit_displays_left_ink(page, monkeypatch, scene, set_kph):  # noqa: F811
   without, with_section, drawn = two_frames(page, monkeypatch, set_kph, SCENES[scene])
+  if not 0 < set_kph < 255:  # KOVA kova_speedset_1220 (janpoo 12/20 17:53:41 '추천대로', B): the cruise off — none of the three
+    assert drawn == [] and not (with_section != without).any()  # KOVA: 크루즈 끔 = 안 그림(옛 기대: 제한 표시 왼쪽 선부터 두 줄)
+    return
   box, texts = drawn[-1]
   rect = page.view._content_rect
   x, y = limit_place(rect, set_kph)
@@ -139,6 +142,10 @@ def test_the_line_of_what_the_limit_display_draws_or_of_camera_in_its_place(page
 @headless
 def test_cruise_off_from_the_line_left_of_max_clear_of_what_is_drawn(page, monkeypatch):  # noqa: F811
   without, with_section, drawn = two_frames(page, monkeypatch, 0.0, WIDEST)
+  # KOVA kova_speedset_1220 (janpoo 12/20 17:53:41 '추천대로', B): the cruise off — none of the three, nothing drawn (the lines from the
+  # limit display's line left of 'MAX' before); with the cruise set: test_speed_set_1220_layout. KOVA: 크루즈 끔 = 안 그림.
+  assert drawn == [] and not (with_section != without).any()
+  return
   rect = page.view._content_rect
   x, _ = limit_place(rect, 0.0)
   box, texts = drawn[-1]

@@ -58,6 +58,9 @@ def drawn(app, page, monkeypatch):  # noqa: F811
 def test_one_line_under_the_limit_no_target_clear_of_the_ball(app, page, monkeypatch, scene, set_kph, limit):  # noqa: F811
   settle(page, RECORDS[scene], set_kph, LIMITS[limit])
   texts, returned, rect, hud = drawn(app, page, monkeypatch)
+  if not 0 < set_kph < 255:  # KOVA kova_speedset_1220 (janpoo 12/20 17:53:41 '추천대로', B): the cruise off — none of the three, no line
+    assert texts == [] and returned == []  # KOVA: 크루즈 끔 = 셋 다 안 그림(옛 기대: 제한 왼쪽 선부터 그림)
+    return
   rows = ROWS[scene]
   assert not any("TARGET" in args[1] for args in texts)  # the target piece is not drawn on the comma four
   assert [args[1] for args in texts] == [text for row in rows for text in row]  # 'AVG … • … km' one line, "CAN'T MEET" its own

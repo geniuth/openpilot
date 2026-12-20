@@ -65,6 +65,9 @@ def test_two_larger_lines_left_aligned_under_the_limit_displays_place(app, page,
   hud, rect = page.view._hud_renderer, page.view._content_rect
   calls, returned = recorded(app, monkeypatch, lambda: hud._kova_section.draw_mici(rect, ui_state, hud._kova_limit))
   texts = [args for name, args in calls if name == "draw_text_ex"]
+  if not 0 < set_kph < 255:  # KOVA kova_speedset_1220 (janpoo 12/20 17:53:41 '추천대로', B): the cruise off — none of the three, no lines
+    assert texts == [] and returned == []  # KOVA: 크루즈 끔 = 셋 다 안 그림(옛 기대: 제한 왼쪽 선부터 두 줄)
+    return
   rows = ROWS[scene]
   assert [args[1] for args in texts] == [text for row in rows for text in row]  # the pieces as they were, two lines
   sizes = {args[3] for args in texts}
@@ -118,7 +121,10 @@ def test_the_same_place_with_or_without_the_limit_display_on_both_pages(page, mo
       ui_state.screen_mode = SCREEN_MODE_DRIVING
       driving.render(RECT)
     on_driving = [box for mode, box in drawn if mode == SCREEN_MODE_DRIVING][-1]
-    assert on_clock == ([(SCREEN_MODE_CLOCK, on_driving)] if limit[1] != ld.NONE else [])  # the clock page as kova_sectionfix_1214_p2
+    # KOVA kova_speedset_1220 B (janpoo 12/20 17:53:41 '추천대로'): in a zone the set speed number all through it, so the clock page
+    # draws the block with or without the limit display (kova_sectionfix_1214_p2: with the set speed number) — only with it before.
+    # KOVA: B 구간 안 = 설정 속도 숫자 늘 → 시계 화면도 제한 표시 있든 없든 같은 자리에 구간 줄(옛 기대: 제한 표시 있을 때만).
+    assert on_clock == [(SCREEN_MODE_CLOCK, on_driving)]
     boxes[limit] = on_driving
   assert boxes[(0, ld.NONE)] == boxes[(30, ld.CAMERA)]
   top = page.view._hud_renderer.render_clock_top(page.view._content_rect)
@@ -135,6 +141,9 @@ def test_clear_of_max_the_limit_display_the_torque_bar_and_the_dot(page, monkeyp
   drawn = spy_below(monkeypatch)
   lines(page).record = {**OK, "averageKph": 108.0, "remainingM": 12_000.0}  # the widest: 'AVG 108 • 12.0 km'
   with_section = page.frame()
+  if not 0 < set_kph < 255:  # KOVA kova_speedset_1220 (janpoo 12/20 17:53:41 '추천대로', B): the cruise off — none of the three
+    assert drawn == [] and not (without != with_section).any()  # KOVA: 크루즈 끔 = 안 그림, 화소 바뀜 0(옛 기대: 두 줄)
+    return
   box = drawn[-1][1]
   changed = np.nonzero((without != with_section).any(axis=2))
   assert len(changed[0])

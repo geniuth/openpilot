@@ -446,9 +446,11 @@ def test_c_the_block_sits_right_of_the_limit_displays_place_on_both_pages(page, 
       ui_state.screen_mode = SCREEN_MODE_DRIVING
       driving.render(RECT)
     clock = [box for mode, box in drawn if mode == SCREEN_MODE_DRIVING][-1]
-    # kova_sectionfix_1214_p2 (f): on the clock page only with the limit display here (the set speed gone), the same drawing on both pages
-    assert on_clock == ([(SCREEN_MODE_CLOCK, clock)] if limit[1] != ld.NONE else [])
-    assert box_pixels(screen, clock) > 30 or limit[1] == ld.NONE
+    # kova_sectionfix_1214_p2 (f): on the clock page only with the set speed number or the limit display, the same drawing on both pages
+    # KOVA kova_speedset_1220 B (janpoo 12/20 17:53:41 '추천대로'): in a zone the set speed number all through it — the block on the clock
+    # page with or without the limit display (only with it before, the set speed gone). KOVA: B 구간 안 = 시계 화면에도 늘(옛 기대: 제한 있을 때만).
+    assert on_clock == [(SCREEN_MODE_CLOCK, clock)]
+    assert box_pixels(screen, clock) > 30
     boxes[limit] = clock
   assert boxes[(0, ld.NONE)] == boxes[(30, ld.CAMERA)]  # the same place with or without the limit display (e. A)
   rect, box = page.view._content_rect, boxes[(0, ld.NONE)]
@@ -479,6 +481,9 @@ def test_c_one_piece_per_line_within_its_place(app, page, monkeypatch, set_kph, 
   hud, rect = page.view._hud_renderer, page.view._content_rect
   calls, returned = recorded(app, monkeypatch, lambda: hud._kova_section.draw_mici(rect, ui_state, hud._kova_limit))
   texts = [args for name, args in calls if name == "draw_text_ex"]
+  if not 0 < set_kph < 255:  # KOVA kova_speedset_1220 (janpoo 12/20 17:53:41 '추천대로', B): the cruise off — none of the three, no lines
+    assert texts == [] and returned == []  # KOVA: 크루즈 끔 = 셋 다 안 그림(옛 기대: 제한 표시 자리 밑 두 줄)
+    return
   # kova_sectionmerge_1217 (the name kept): two lines in one size from BELOW_TOP to BELOW_MIN (one piece per line, 18 to 28 px before)
   assert [args[1] for args in texts] == stacked
   sizes = {args[3] for args in texts}
@@ -546,11 +551,16 @@ def test_c_the_clock_hides_only_while_overlapped_and_comes_back_in_the_same_plac
     page.frame()
     covered.append(gui_app.frame)
   # kova_sectionfix_1214_p2 (f): no block without the set speed number or the limit display, so nothing over the clock
-  assert set(covered) <= set(page.glyphs)
-  assert sum(1 for c in page.calls if c[1] == "render_clear_of") == 0
+  # KOVA kova_speedset_1220 B (janpoo 12/20 17:53:41 '추천대로'): in a zone the set speed number all through it — from the frame after the
+  # zone is read (its fade in) the number and the block are over the clock: hidden meanwhile, as before 'f' (the clock every frame
+  # before). KOVA: B 구간 안 = 설정 속도 숫자·구간 줄이 시계 위 → 격치는 동안 시계 숨음.
+  assert covered[0] in page.glyphs and not set(covered[1:]) & set(page.glyphs)
+  assert sum(1 for c in page.calls if c[1] == "render_clear_of") == 19
   navigation.record = None  # out of the zone
   page.frame()
-  assert page.glyphs[-1] == gui_app.frame and page.view._clock_view.offset == place  # back in the same place
+  # KOVA kova_speedset_1220 B: the set speed number fades out as before (its 0.1 s filter), the clock still hidden in its place
+  # (back at once before); back in the same place after the fade: test_speed_set_1220_layout. KOVA: 숫자가 사라지는 동안 숨음(자리 그대로).
+  assert page.glyphs[-1] != gui_app.frame and page.view._clock_view.offset == place
 
 
 @headless
@@ -568,8 +578,13 @@ def test_c_both_show_when_they_do_not_overlap(page, monkeypatch):  # noqa: F811
   monkeypatch.setattr(page.view._clock_view, "_draw", lambda rect, offset: None)
   block_only = page.frame()
   a, b = clock_only[:, SIDE_PANEL_WIDTH:].max(axis=2) > 0, block_only[:, SIDE_PANEL_WIDTH:].max(axis=2) > 0
-  assert a.any() and not b.any()  # kova_sectionfix_1214_p2 (f): no block without the set speed number or the limit display
-  assert np.array_equal(both[:, SIDE_PANEL_WIDTH:].max(axis=2) > 0, a | b)
+  # kova_sectionfix_1214_p2 (f): no block without the set speed number or the limit display
+  # KOVA kova_speedset_1220 B (janpoo 12/20 17:53:41 '추천대로'): in a zone the set speed number all through it — in the frame the zone is
+  # read the number is still at alpha 0 and so no block (the clock alone), from the next frame the number and the block, over the
+  # clock on this screen (no block before; hidden while overlapped: test_c_the_clock_hides_only_while_overlapped_…).
+  # KOVA: B 구간 안 = 다음 장부터 설정 속도·구간 줄(이 화면엔 시계와 겹침), 읽은 그 장은 시계만.
+  assert a.any() and b.any()
+  assert np.array_equal(both[:, SIDE_PANEL_WIDTH:].max(axis=2) > 0, a)
 
 
 @headless
@@ -583,6 +598,11 @@ def test_c_route_guidance_goes_below_the_block(app, page, monkeypatch):  # noqa:
   assert page.calls[-1][:2] == ("ClockRouteView", "render") and page.calls[-1][2][0] is page.view._content_rect  # its whole area
   navigation.record, page.feed.limit = OK, (30, ld.CAMERA)
   page.frame()
+  # KOVA kova_speedset_1220 (janpoo 12/20 17:53:41 '추천대로', B): the cruise off — none of the three: no block, route guidance in its
+  # whole area (the block with the limit display and route guidance under it before); with the cruise set: test_speed_set_1220_layout.
+  # KOVA: 크루즈 끔 = 안 그림, 길 안내는 전체 자리.
+  assert drawn == [] and page.calls[-1][:2] == ("ClockRouteView", "render") and page.calls[-1][2][0] is page.view._content_rect
+  return
   area, box = page.calls[-1][2][0], drawn[-1][1]
   assert page.calls[-1][:2] == ("ClockRouteView", "render") and area.y == pytest.approx(box[1] + box[3] - 8)  # 8 px under its box
   assert abs(area.y + area.height - H) < 1e-3
