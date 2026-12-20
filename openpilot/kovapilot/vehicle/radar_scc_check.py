@@ -18,6 +18,14 @@ The result is kept (KovaRadarSccCheck, PERSISTENT) when it changes; card passes 
 the interface turns on the camera SCC path and offers openpilot longitudinal (the existing setting turns it on). The check
 never changes anything in the drive it runs in. A decision is logged (cloudlog radar_scc_check).
 
+KOVA kova_seltos_engage_1220 (janpoo 2026-12-20 14:25 A, 14:41 A): the Kia Seltos too (opendbc radar_scc_moved.py
+BOUND_CARS), at every CAN start of it. Its record also keeps the VIN it was measured on (a change of VIN is a change), and
+card passes it to get_car as it is, moved or stock (RadarSccKept): get_car keeps it only at a start of that car with that
+VIN, and the Seltos rests openpilot longitudinal until it has one (no accel commands, no radar disable). The 12/07 cars'
+records and what card passes for them are as before.
+KOVA kova_seltos_engage_1220: 셀토스도 CAN 시동마다 확인, 기록에 잰 차 VIN 도 둠. card 는 그 기록을 그대로 넘기고 get_car 가 그 차·
+그 VIN 시동에만 씀, 그 전엔 셀토스 콤마 종방향 쉼(가감속·레이더 끄기 0). 12/07 차 기록·넘기는 값은 그대로.
+
 KOVA: 레이더 개조 확인. 판다가 차 모드로 바뀐 뒤 10초 동안 버스 0·2에서 받은 SCC11·SCC12·FCA11 장 수(판다가 넘긴 사본 128·130 뺌)를
 세어, 마지막 2초가 '버스 2만'(FCA11도)이면 개조됨, '버스 0만'이면 개조 안 됨, 그 밖은 그대로 둠. 바뀔 때만 저장하고 다음 시동에
 card가 get_car에 넘김. 이번 주행의 제어는 바꾸지 않음.
@@ -25,6 +33,7 @@ card가 get_car에 넘김. 이번 주행의 제어는 바꾸지 않음.
 from collections import deque
 
 from opendbc.car.hyundai.radar_scc_moved import FCA11_ADDR, SCC11_ADDR, SCC12_ADDR, radar_scc_check_candidate
+from opendbc.car.hyundai.radar_scc_moved import BOUND_CARS, RadarSccKept  # KOVA kova_seltos_engage_1220
 from openpilot.common.swaglog import cloudlog
 
 PARAM = "KovaRadarSccCheck"
@@ -51,9 +60,14 @@ def read_saved(params) -> dict | None:
   return data if isinstance(data, dict) and data.get("version") == VERSION and isinstance(data.get("moved"), bool) else None
 
 
-def read_radar_scc_moved(params) -> bool:
-  """For card before get_car: the radar was found on bus 2 at an earlier start."""
+def read_radar_scc_moved(params) -> bool | RadarSccKept:
+  """For card before get_car: the radar was found on bus 2 at an earlier start. KOVA kova_seltos_engage_1220: a bound car's
+  record (the Seltos) goes as it is, moved or stock, with the car and the VIN it was measured on; get_car keeps it only at a
+  start of that vehicle. KOVA: 셀토스 기록은 차종·VIN 과 함께 그대로 넘김(get_car 가 그 차 시동에만 씀)."""
   saved = read_saved(params)
+  if saved is not None and isinstance(saved.get("car"), str) and saved["car"] in BOUND_CARS:
+    vin = saved.get("vin")
+    return RadarSccKept(saved["car"], vin if isinstance(vin, str) else "", saved["moved"])
   return bool(saved is not None and saved["moved"])
 
 
@@ -62,7 +76,8 @@ def radar_scc_check_supported(CP) -> bool:
   runs panda's hyundai mode this start (not passive, dashcam or noOutput)."""
   if CP.brand != "hyundai" or CP.passive or CP.dashcamOnly or CP.notCar or len(CP.safetyConfigs) == 0:
     return False
-  return str(CP.safetyConfigs[-1].safetyModel) == "hyundai" and radar_scc_check_candidate(CP.flags)
+  # KOVA kova_seltos_engage_1220: with the car (the Seltos at every CAN start). KOVA: 셀토스는 CAN 시동마다.
+  return str(CP.safetyConfigs[-1].safetyModel) == "hyundai" and radar_scc_check_candidate(CP.flags, CP.carFingerprint)
 
 
 class RadarSccCheck:
@@ -150,6 +165,11 @@ class RadarSccCheck:
       moved = result == "moved"
       record = {"version": VERSION, "car": str(self.CP.carFingerprint), "moved": moved, "hz": rates}
       changed = self.saved is None or self.saved["moved"] != moved or self.saved.get("car") != record["car"]
+      # KOVA kova_seltos_engage_1220: a bound car's record keeps the VIN it was measured on; another VIN is a change.
+      # KOVA: 셀토스 기록엔 잰 차 VIN 도, VIN 이 다르면 바뀜.
+      if record["car"] in BOUND_CARS:
+        record["vin"] = str(self.CP.carVin)
+        changed = changed or self.saved.get("vin") != record["vin"]
       if changed:
         self.params.put(PARAM, record)
         self.writes += 1
