@@ -37,6 +37,7 @@ class MiciHudAddon:
   def _kova_limit(self, hud: LimitHud) -> None:
     hud.popup_ink = self._kova_popup_ink
     hud.speed_set = self._kova_speed_set_on  # KOVA kova_speedset_1220: 묶음 규칙
+    hud.zone = self._kova_zone  # KOVA kova_seclimit_1221: 구간 안 제한 칸(구간 제한 SECTION)
     self.__dict__["_kova_limit"] = hud
 
   @property
@@ -60,6 +61,11 @@ class MiciHudAddon:
     return speed_set_on(cruise_set=self.is_cruise_set, engaged=ui_state.status != UIStatus.DISENGAGED,
                         set_speed_own=recent and not self._show_personality, limit=self._kova_limit.data(ui_state),
                         section=self._kova_section.has_line())  # B: 구간 줄도 켬
+
+  def _kova_zone(self, state) -> int | None:
+    """KOVA kova_seclimit_1221 (janpoo 12/21 19:54:53 글 1584524556691963978 'B'): LimitHud.zone — the section zone's limit this frame
+    (SectionHud.zone_kph, the read the line draws). KOVA: 제한 칸이 쓰는 구간 제한(구간 줄과 같은 값)."""
+    return self._kova_section.zone_kph(state)
 
   def _kova_popup_ink(self, rect: rl.Rectangle) -> list[rl.Rectangle]:
     """KOVA kova_up10_1215 6부: the line boxes of the personality popup _draw_set_speed drew in rect in this frame (none when it did

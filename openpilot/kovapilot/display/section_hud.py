@@ -140,11 +140,39 @@ class SectionHud:
   def __init__(self):
     self.sm = None  # its own SubMaster, made at the first draw
     self.last = None  # KOVA kova_speedset_1220 B: what section gave last (has_line). KOVA: 마지막으로 읽은 구간(묶음 켜짐에 씀)
+    # KOVA kova_seclimit_1221: the UI frame (gui_app.frame) zone read kovaNavigation in, None: not read by zone. KOVA: zone 이 읽은 장
+    self._zone_frame = None
 
   def section(self, ui_state):
-    """The last fresh kovaNavigation.sectionAverage while onroad, else None (kept in last, kova_speedset_1220 B)."""
+    """The last fresh kovaNavigation.sectionAverage while onroad, else None (kept in last, kova_speedset_1220 B).
+    kova_seclimit_1221: the read zone made in this frame when it made one (the limit display and the line draw the same)."""
+    if self._zone_frame is not None and self._zone_frame == gui_app.frame:
+      return self.last
     self.last = self._section(ui_state)
     return self.last
+
+  def zone(self, ui_state):
+    """KOVA kova_seclimit_1221 (janpoo 12/21 19:54:53 'B'): this frame's kovaNavigation.sectionAverage, read once a UI frame — the limit
+    display (zone_kph) and the line (section) take this one read in a frame, so the zone's number goes in the frame the line goes.
+    KOVA: 한 장에 한 번 읽음 — 제한 칸·구간 줄이 같은 값을 씀."""
+    if self._zone_frame != gui_app.frame:
+      self._zone_frame = None
+      self.section(ui_state)
+      self._zone_frame = gui_app.frame
+    return self.last
+
+  def zone_kph(self, ui_state) -> int | None:
+    """KOVA kova_seclimit_1221: the zone's limit (km/h) while in a zone — the section line has something to draw (section_pieces, the
+    same condition) — from this frame's read (zone); None outside a zone or without a limit number (LimitHud.zone).
+    KOVA: 구간 줄이 뜨는 조건이면 구간 제한(km/h), 아니거나 제한 숫자가 없으면 None."""
+    section = self.zone(ui_state)
+    if not section_pieces(section):
+      return None
+    try:
+      kph = int(section.limitKph)
+    except (AttributeError, TypeError, ValueError):
+      return None
+    return kph if 0 < kph < 255 else None
 
   def _section(self, ui_state):
     if not ui_state.started:
