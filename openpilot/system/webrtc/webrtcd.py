@@ -239,6 +239,7 @@ def _text_response(text: str, status: int = 200) -> tuple[int, bytes, str]:
   return (status, text.encode(), "text/plain; charset=utf-8")
 
 
+# KOVA: preserve_viewer is set only by the /kovalink/stream route; the stock /stream route keeps replacing viewers.
 async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: str, *, preserve_viewer: bool = False) -> tuple[int, bytes, str]:
   if content_type != "application/json":
     return _json_response({"error": "unsupported media type"}, status=415)
