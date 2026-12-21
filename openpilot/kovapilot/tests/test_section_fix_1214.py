@@ -452,19 +452,27 @@ def test_c_the_block_sits_right_of_the_limit_displays_place_on_both_pages(page, 
     assert on_clock == [(SCREEN_MODE_CLOCK, clock)]
     assert box_pixels(screen, clock) > 30
     boxes[limit] = clock
-  assert boxes[(0, ld.NONE)] == boxes[(30, ld.CAMERA)]  # the same place with or without the limit display (e. A)
+  # KOVA kova_seclimit_1221 (janpoo 12/21 19:54:53 글 1584524556691963978 'B'): without a target the limit display shows the zone's
+  # limit ('110 SECTION'), so each case's lines start at what it draws — its left ink line (kova_sectionleft_1217) or, at 26 px, as far
+  # left as x 489 needs — at the same y (the same place before: 'CAMERA' stood in). KOVA: 목표 없음 = '110 SECTION' 왼쪽 선(옛 기대: 같은 자리).
+  rect = page.view._content_rect
+  x, _ = limit_place(rect, page.feed.set_kph)
+  for limit, shown in (((0, ld.NONE), ("110", ld.SECTION)), ((30, ld.CAMERA), ("30", ld.CAMERA))):
+    box, line = boxes[limit], section_hud.limit_left(x, shown)
+    assert box[1] == boxes[(30, ld.CAMERA)][1]
+    assert line - 2 < box[0] <= line or box[0] + box[2] == pytest.approx(rect.x + rect.width - BELOW_RIGHT)
   rect, box = page.view._content_rect, boxes[(0, ld.NONE)]
   x, y = limit_place(rect, page.feed.set_kph)
   # kova_sectionmerge_1217 (the name kept): under the limit display's place from its left line ('CAMERA' there), the box less its first
   # letters' bearing (under 2 px), over the torque bar — right of it (x + 136 + 8, y) within 112 px before
-  line = section_hud.limit_left(x, None)
+  line = section_hud.limit_left(x, ("110", ld.SECTION))  # KOVA kova_seclimit_1221: what the zone draws without a target (None: 'CAMERA' before)
   # kova_egpufix_1218 (6 B): its right end at x 489 (BELOW_RIGHT), at 26 px moved left only as far as that needs
   right = rect.x + rect.width - BELOW_RIGHT
   assert box[1] == pytest.approx(y + 112 + BELOW_GAP, abs=1e-3) and box[0] + box[2] <= right + 1e-3
   assert line - 2 < box[0] <= line or box[0] + box[2] == pytest.approx(right)
   assert box[1] + box[3] <= rect.y + rect.height - BELOW_BOTTOM + 1e-3
   top = page.view._hud_renderer.render_clock_top(page.view._content_rect)
-  assert (top[-1].x, top[-1].y, top[-1].width, top[-1].height) == box  # its box goes back with the others
+  assert (top[-1].x, top[-1].y, top[-1].width, top[-1].height) == boxes[(30, ld.CAMERA)]  # its box goes back with the others (the last drawn)
   driving.close()
 
 
@@ -514,10 +522,12 @@ def test_c_too_narrow_falls_back_to_the_line_of_before(app, page, monkeypatch): 
   hud, narrow = page.view._hud_renderer, rl.Rectangle(SIDE_PANEL_WIDTH, 0, 220, H)
   new, returned = recorded(app, monkeypatch, lambda: hud._kova_section.draw_mici(narrow, ui_state, hud._kova_limit))
   pieces = [piece for piece in section_pieces(reader(OK), short=True) if not piece[0].startswith(section_hud.TARGET_PIECE)]  # kova_egpufix_1218
-  old, _ = recorded(app, monkeypatch, lambda: old_draw(hud._kova_section, narrow.x + 9, narrow.y + 150, 28, narrow.width - 18, pieces))
+  # KOVA kova_seclimit_1221 (janpoo 12/21 19:54:53 글 1584524556691963978 'B'): in the zone the limit display ('110 SECTION') goes under the set speed
+  # here, so the line of before goes under it (156 + 112, as with a limit number). KOVA: 좁은 화면 = 제한 칸 밑 한 줄(옛 기대: 설정 속도 밑 150).
+  old, _ = recorded(app, monkeypatch, lambda: old_draw(hud._kova_section, narrow.x + 9, narrow.y + 156 + 112, 28, narrow.width - 18, pieces))
   # kova_sectionfix_1214_p2: its text as before, without the box (comma four)
   assert new and new == [call for call in old if call[0] != "draw_rectangle_rounded"] and len(old) == len(new) + 1
-  assert (returned[0].x, returned[0].y) == (narrow.x + 9, narrow.y + 150)  # one line under the set speed
+  assert (returned[0].x, returned[0].y) == (narrow.x + 9, narrow.y + 156 + 112)  # one line under the limit display under the set speed
 
 
 @headless

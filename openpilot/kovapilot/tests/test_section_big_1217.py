@@ -126,9 +126,17 @@ def test_the_same_place_with_or_without_the_limit_display_on_both_pages(page, mo
     # KOVA: B 구간 안 = 설정 속도 숫자 늘 → 시계 화면도 제한 표시 있든 없든 같은 자리에 구간 줄(옛 기대: 제한 표시 있을 때만).
     assert on_clock == [(SCREEN_MODE_CLOCK, on_driving)]
     boxes[limit] = on_driving
-  assert boxes[(0, ld.NONE)] == boxes[(30, ld.CAMERA)]
+  # KOVA kova_seclimit_1221 (janpoo 12/21 19:54:53 글 1584524556691963978 'B'): without a target the limit display shows the zone's
+  # limit ('110 SECTION'), so each case's lines start at what it draws — its left ink line (kova_sectionleft_1217) or, at 26 px, as far
+  # left as x 489 needs — at the same y (the same place before: 'CAMERA' stood in). KOVA: 목표 없음 = '110 SECTION' 왼쪽 선(옛 기대: 같은 자리).
+  rect = page.view._content_rect
+  x, _ = limit_place(rect, page.feed.set_kph)
+  for limit, shown in (((0, ld.NONE), ("110", ld.SECTION)), ((30, ld.CAMERA), ("30", ld.CAMERA))):
+    box, line = boxes[limit], section_hud.limit_left(x, shown)
+    assert box[1] == boxes[(30, ld.CAMERA)][1]
+    assert line - 2 < box[0] <= line or box[0] + box[2] == pytest.approx(rect.x + rect.width - BELOW_RIGHT)
   top = page.view._hud_renderer.render_clock_top(page.view._content_rect)
-  assert (top[-1].x, top[-1].y, top[-1].width, top[-1].height) == boxes[(0, ld.NONE)]  # its box goes back with the others
+  assert (top[-1].x, top[-1].y, top[-1].width, top[-1].height) == boxes[(30, ld.CAMERA)]  # its box goes back with the others (the last drawn)
   driving.close()
 
 

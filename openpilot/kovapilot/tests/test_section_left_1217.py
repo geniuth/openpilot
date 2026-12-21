@@ -125,9 +125,10 @@ def test_the_line_of_what_the_limit_display_draws_or_of_camera_in_its_place(page
   without, with_section, drawn = two_frames(page, monkeypatch, 110.0, OK, limit)
   x, _ = limit_place(page.view._content_rect, 110.0)
   inks = line_inks(without, with_section)
-  if limit[1] == ld.NONE:  # where 'CAMERA' would be: measured on the frame drawn with it
-    lines(page).record = None
-    settle(page, None, 110.0, (30, ld.CAMERA))
+  # KOVA kova_seclimit_1221 (janpoo 12/21 19:54:53 글 1584524556691963978 'B'): in the zone without a target the limit display draws '110 SECTION'
+  # from the next frame (the set on then, B) and the line is placed by it from the first: measured on that next frame (where 'CAMERA'
+  # would be before). KOVA: 목표 없음 = 다음 장부터 그려지는 '110 SECTION' 왼쪽 선(옛 기대: 'CAMERA' 자리).
+  if limit[1] == ld.NONE:
     expected = limit_ink(page.frame(), x)
   else:
     expected = limit_ink(without, x)

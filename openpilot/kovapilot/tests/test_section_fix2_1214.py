@@ -47,6 +47,14 @@ SHADOW = (81, (0, 0, 0, 127), (0, 0, 0, 0))  # radius, inner and outer color of 
 # KOVA kova_egpufix_1218 (janpoo 12/18 18:40:10 승인): the reference is now this commit's drawing — one line under the limit display, no
 # target, its right end at x 489 — recorded the same way in fixtures/section_one_line_egpufix_1218.json (the 0cc2adcc7 file kept).
 REF = json.loads((Path(__file__).with_name("fixtures") / "section_one_line_egpufix_1218.json").read_text(encoding="utf-8"))
+# KOVA kova_seclimit_1221 (janpoo 12/21 19:54:53 'B', 21:04:01 '1. A'): in a zone without a target the limit display now draws '110 SECTION',
+# so the line starts at its left ink line (1.70-1.75 px left of the 'CAMERA' stand-in's, a size 1 px larger where that fits) — REF
+# recorded again the same way (gen_ref9.py, no entry where nothing is drawn now) for the 20 keys these tests read:
+# test_box_comma_four_none_one_shadow_its_text_as_870939cf7 <scene>/80,105,115/wide,narrow,
+# test_f_clock_page_block_with_the_set_speed_after_a_change_at_its_place ok/80,105,115/wide and
+# test_f_driving_page_block_all_through_the_zone_as_870939cf7_without_its_box ok/100,90/wide;
+# 8 of them moved (unknown/105/wide also 31 -> 32 px), the 18 keys no test reads byte for byte as before.
+# KOVA: 구간 안 목표 없음 = '110 SECTION' 왼쪽 선(1.70~1.75 px 왼쪽·맞으면 1 px 큼) → 시험이 읽는 키 20개만 다시 기록(8개 바뀜), 나머지 18개 그대로.
 
 
 def jsonable(value):
@@ -210,7 +218,9 @@ def test_f_clock_page_no_block_without_the_set_speed_or_the_limit_display(page, 
   # before) — so the block in every frame with it, given back after the number and MAX; they meet the clock on this screen: hidden
   # (no block and nothing given back before, the clock every frame). Without the set speed number in a zone now only with the cruise
   # off or disengaged: none of the three (test_speed_set_1220). KOVA: B 구간 안 = 설정 속도 숫자 늘 → 시계 화면 구간 줄도 장마다(겹쳐 시계 숨음).
-  assert len(drawn) == 20 and all(len(top) == 3 and plain(top[-1]) == box for top, (_, box) in zip(got, drawn, strict=True))
+  # KOVA kova_seclimit_1221 (janpoo 12/21 19:54:53 글 1584524556691963978 'B'): and the limit display's number and reason ('110 SECTION') given back
+  # before the block: 5 (3 before). KOVA: 구간 안 = 제한 칸 둘도 줌(옛 기대: 숫자·MAX·구간 줄 3).
+  assert len(drawn) == 20 and all(len(top) == 5 and plain(top[-1]) == box for top, (_, box) in zip(got, drawn, strict=True))
   assert not set(frames) & set(page.glyphs)  # the clock hidden while they are over it
   assert navigation.reads - reads == 20  # kovaNavigation still read every frame
 
@@ -226,11 +236,13 @@ def test_f_clock_page_block_with_the_set_speed_after_a_change_at_its_place(page,
   page.frame()  # its own frame: 0 s since the change, not shown
   # KOVA kova_speedset_1220 B (janpoo 12/20 17:53:41 '추천대로'): in a zone the set speed number all through it — shown in this frame too,
   # the block with it at the new number's place (nothing in this frame before). KOVA: B 구간 안 = 바꾼 그 장에도 설정 속도·구간 줄(새 숫자 자리).
-  assert len(drawn) == 1 and list(drawn[0][1]) == REF[f"ok/{set_kph:.0f}/wide"]["box"] and len(got[-1]) == 3
+  # KOVA kova_seclimit_1221 (janpoo 12/21 19:54:53 글 1584524556691963978 'B'): and the limit display's number and reason ('110 SECTION') given back
+  # before the block: 5 (3 before). KOVA: 구간 안 = 제한 칸 둘도 줌(옛 기대: 숫자·MAX·구간 줄 3).
+  assert len(drawn) == 1 and list(drawn[0][1]) == REF[f"ok/{set_kph:.0f}/wide"]["box"] and len(got[-1]) == 5
   page.frame()
   assert hud._set_speed_alpha >= 1e-2 and len(drawn) == 2 and drawn[-1][0] == SCREEN_MODE_CLOCK  # with the set speed number
   assert list(drawn[-1][1]) == REF[f"ok/{set_kph:.0f}/wide"]["box"]  # kova_sectionmerge_1217: at the place and size of 0cc2adcc7 (870939cf7 before)
-  assert len(got[-1]) == 3 and plain(got[-1][-1]) == drawn[-1][1]  # given back after the set speed number and MAX
+  assert len(got[-1]) == 5 and plain(got[-1][-1]) == drawn[-1][1]  # given back after the set speed number, MAX and the limit display
 
 
 @headless

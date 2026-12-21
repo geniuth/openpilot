@@ -105,7 +105,9 @@ def test_the_line_under_the_set_speed_its_text_only_with_the_set_on(app, page, m
   narrow = rl.Rectangle(SIDE_PANEL_WIDTH, 0, 220, H)
   new_calls, new_boxes = calls_of(app, monkeypatch, lambda: hud._kova_section.draw_mici(narrow, ui_state, hud._kova_limit))
   box = plain(new_boxes[0])
-  assert box[:2] == (narrow.x + 9, narrow.y + 150)  # the line under the set speed
+  # KOVA kova_seclimit_1221 (janpoo 12/21 19:54:53 글 1584524556691963978 'B'): the limit display ('110 SECTION') under the set speed here, the line
+  # under it (156 + 112). KOVA: 좁은 화면 = 제한 칸 밑(옛 기대: 설정 속도 밑 150).
+  assert box[:2] == (narrow.x + 9, narrow.y + 156 + 112)  # the line under the limit display
   texts = [call for call in new_calls if call[0] == "draw_text_ex"]
   assert texts and texts == new_calls  # its text only: no box, no shadow
 

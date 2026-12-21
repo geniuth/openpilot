@@ -87,7 +87,9 @@ def test_1_b_zone_without_limit_number_the_set_speed_and_the_section_line(page, 
   # B: in a zone the set speed number comes with the section line all through it (before: the section line alone)
   monkeypatch.setattr(ui_state, "screen_mode", mode)
   rows = drive(page, monkeypatch, limit=NO_LIMIT, zone=OK)
-  assert all(row.max and row.section and not row.limit for row in rows[1:])  # from the frame after the zone is read
+  # KOVA kova_seclimit_1221 (janpoo 12/21 19:54:53 글 1584524556691963978 'B'): in a zone the limit display always has a number — the zone's limit as
+  # SECTION without a limit number (none before). KOVA: 구간 안 = 제한 칸에 구간 제한 SECTION(옛 기대: 제한 칸 없음).
+  assert all(row.max and row.section and row.limit for row in rows[1:])  # from the frame after the zone is read
   assert rows[0].max or not rows[0].section
 
 
@@ -148,7 +150,9 @@ def test_5_limit_display_goes_and_comes_in_the_same_frame(page, monkeypatch, mod
       page.feed.limit = LIMIT
       rows += [("on", frame(spy, page, view)) for _ in range(10)]
     view.close()
-    assert all(row.limit == (kind == "on") for kind, row in rows)
+    # KOVA kova_seclimit_1221 (janpoo 12/21 19:54:53 글 1584524556691963978 'B'): in a zone the zone's limit (SECTION) through the gaps of the number.
+    # KOVA: 구간 안 = 목표가 끊긴 장에도 구간 제한 SECTION(옛 기대: 끊긴 장엔 제한 칸 없음).
+    assert all(row.limit == (kind == "on" or zone is not None) for kind, row in rows)
     if zone is not None:  # B: in a zone the set speed number and the section line stay through the gaps
       assert all(row.section and row.max for kind, row in rows)
     else:  # outside a zone the set goes with the limit number: the set speed number's own fade as before
