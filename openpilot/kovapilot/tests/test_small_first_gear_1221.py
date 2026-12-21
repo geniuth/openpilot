@@ -67,12 +67,14 @@ def test_a_the_rule_for_every_gear(gear):
     kw = {"lat_active": lat, "long_active": long, "v_ego": v, "car_standstill": still, "steering_pressed": steering}
     old = _b_rule(lat, long, v, still, steering)
     got = sf.handover_reason(**kw, gear_shifter=value)
+    # kova_revgear2_1221 (janpoo 12/21 '1. A'): nothing engaged in the last of a stop (<= 0.3 m/s or the flag, not yet standing) waits
+    rolling = not (lat or long) and not steering and (abs(v) <= 0.3 or still) and not (still and abs(v) < STRICT)
     if gear in BLOCKED and not steering and not (still and abs(v) < STRICT):
       assert got == (None, ["gear"]), (kw, gear)
       n_gear += 1
     else:
-      assert got == old, (kw, gear)  # the steering first; standing there (P too) and every other gear: the B rule as before
-    assert sf.handover_reason(**kw) == old  # the call without the gear (the old form): as before
+      assert got == ((None, ["rolling"]) if rolling else old), (kw, gear)  # the steering first; standing there (P too), the rest: B
+    assert sf.handover_reason(**kw) == ((None, ["rolling"]) if rolling else old)  # the call without the gear (the old form)
   assert n_gear == (2 * 2 * (len(SPEEDS) * 2 - 3) if gear in BLOCKED else 0)  # moving: all but the three strict standstills
 
 
@@ -125,7 +127,7 @@ PICK_TABLE = [  # (case, gear, sm, vEgo, hand over now (its reason) or the waits
   ("R full standstill, engaged", R, {"standstill": True, **ENGAGED}, "standstill"),
   ("N full standstill", N, {"standstill": True}, "not_engaged"),
   ("P standing", P, {"standstill": True}, "not_engaged"),
-  ("P at 0.02 m/s (12/21 05:54:57.5)", P, {"v": 0.02, "standstill": True}, "not_engaged"),
+  ("P at 0.02 m/s (12/21 05:54:57.5)", P, {"v": 0.02, "standstill": True}, ["rolling"]),  # kova_revgear2_1221: the last of a stop
   ("D driving, nothing engaged", D, {"v": 20.}, "not_engaged"),
   ("D the driver steers", D, {"v": 20., "steering": True, "lat": True}, ["steering"]),
   ("D engaged, driving", D, {"v": 20., **ENGAGED}, ["driving"]),
@@ -186,7 +188,12 @@ def test_b_backing_then_stopping_hands_over_at_the_first_standing_frame(end):
     assert first.pick(small, _sm(gear, v=v, standstill=still, steering=steering), tsm.DH, v) is small, i
   clock.t += 1.5
   last = _sm(R, standstill=True) if end == "stops" else _sm(P, v=0.02, standstill=True)
-  assert first.pick(small, last, tsm.DH, 0. if end == "stops" else 0.02) is big
+  got = first.pick(small, last, tsm.DH, 0. if end == "stops" else 0.02)
+  if end == "park":  # kova_revgear2_1221 (janpoo 12/21 '1. A'): P at 0.02 m/s with the flag is the last of a stop - it waits
+    assert got is small and first.state == sf.READY
+    assert [fields["waits"] for phase, fields in lines if phase == "deferred"] == [["gear"], ["steering"], ["gear"], ["rolling"]]
+    return
+  assert got is big
   assert first.state == sf.BIG and first.handover["reason"] == "not_engaged"
   assert first.handover["v"] == (0. if end == "stops" else 0.02) and first.handover["waited_s"] == round(len(frames) * 1.5, 2)
   waits = [fields["waits"] for phase, fields in lines if phase == "deferred"]

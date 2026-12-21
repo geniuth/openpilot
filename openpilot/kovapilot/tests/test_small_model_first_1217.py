@@ -419,14 +419,14 @@ def test_4_join_accel_off_and_join_seconds_0(monkeypatch):
   monkeypatch.setattr(sf, "JOIN_ACCEL", False)
   first, small, big, _, _ = _ready()
   _small_frame(first, accel=-0.6, stop=True)
-  _hand_over(first, small, big)
+  _hand_over(first, small, big, sm=_sm(lat=False, long=False, standstill=True))
   action = log.ModelDataV2.Action(desiredCurvature=0.001, desiredAcceleration=0.5, shouldStop=False)
   out = first.join(action, True, 0.)
   assert float(out.desiredAcceleration) == pytest.approx(0.5) and out.shouldStop is False  # the curvature only
   monkeypatch.setattr(sf, "JOIN_SECONDS", 0.)
   first, small, big, _, _ = _ready()
   _small_frame(first, curvature=0.001)
-  _hand_over(first, small, big)
+  _hand_over(first, small, big, sm=_sm(lat=False, long=False, standstill=True))
   action = log.ModelDataV2.Action(desiredCurvature=0.003)
   assert first.join(action, True, 25.) is action
 
