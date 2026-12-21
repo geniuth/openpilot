@@ -27,7 +27,7 @@ from openpilot.kovapilot.config.kova_params import (
 from openpilot.kovapilot.gateway import apply_states
 from openpilot.kovapilot.gateway.app_link import AppLink, AppLinkCodeInvalid, AppLinkExpired, AppLinkUnavailable
 from openpilot.kovapilot.gateway.auto_update import KEY as AUTO_UPDATE_SETTING_KEY, AutoUpdate
-from openpilot.kovapilot.gateway.camera import camera_offer
+from openpilot.kovapilot.gateway.camera import CameraBusy, camera_offer
 from openpilot.kovapilot.gateway.device_restart import DeviceRestart, RestartBlocked
 from openpilot.kovapilot.gateway.git_maintenance import GitApplyBlocked, GitFetchError, GitMutationDisabled, GitPlanChanged, GitRepository
 from openpilot.kovapilot.gateway.lab_access import LabAccess, LabAccessBlocked, LabAccessUnavailable
@@ -520,6 +520,8 @@ async def stream_offer(request):
     return _error(400, "invalid_offer", "expected SDP and one supported road camera")
   try:
     return web.json_response(await signal(offer))
+  except CameraBusy:
+    return _error(409, "camera_busy", "camera is in use")
   except (ClientError, TimeoutError, ValueError, asyncio.IncompleteReadError):
     return _error(503, "camera_unavailable", "camera signaling did not complete")
 

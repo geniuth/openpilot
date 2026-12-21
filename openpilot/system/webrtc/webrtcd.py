@@ -239,14 +239,21 @@ def _text_response(text: str, status: int = 200) -> tuple[int, bytes, str]:
   return (status, text.encode(), "text/plain; charset=utf-8")
 
 
-async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: str) -> tuple[int, bytes, str]:
+async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: str, *, preserve_viewer: bool = False) -> tuple[int, bytes, str]:
   if content_type != "application/json":
     return _json_response({"error": "unsupported media type"}, status=415)
 
   stream_dict = state.streams
   body = StreamRequestBody(**json.loads(raw_body))
 
+  # KOVA: do not queue behind another client's pending answer (which may outlive the gateway deadline).
+  if preserve_viewer and state.stream_lock.locked():
+    return _json_response({"error": "camera_busy"}, status=409)
+
   async with state.stream_lock:
+    # KOVA: admission is atomic with registration; protect prewarm and negotiating sessions too.
+    if preserve_viewer and stream_dict:
+      return _json_response({"error": "camera_busy"}, status=409)
     # don't remove existing connection on prewarm request
     enabled = any(s.run_task and not s.run_task.done() and s.video_enabled for s in stream_dict.values())
     if enabled and not body.enabled:
@@ -262,7 +269,13 @@ async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: s
       await s.stop()
       stream_dict.pop(sid, None)
 
-    session = StreamSession(body)
+    # KOVA: cover construction/answer failures that never acquire a run-task callback.
+    try:
+      session = StreamSession(body)
+    except Exception:
+      if preserve_viewer:
+        schedule_teardown(state)
+      raise
     stream_dict[session.identifier] = session
     try:
       answer = await asyncio.wait_for(session.get_answer(), timeout=30)
@@ -275,6 +288,9 @@ async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: s
     except TimeoutError:
       await session.stop()
       stream_dict.pop(session.identifier, None)
+      # KOVA: answer failed before the run-task cleanup callback was installed.
+      if preserve_viewer:
+        schedule_teardown(state)
       logging.getLogger("webrtcd").exception("Timed out creating stream answer")
       with cloudlog.ctx(session_id=session.identifier):
         cloudlog.warning("webrtcd.session.answer_timeout")
@@ -282,6 +298,9 @@ async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: s
     except Exception:
       await session.stop()
       stream_dict.pop(session.identifier, None)
+      # KOVA: answer failed before the run-task cleanup callback was installed.
+      if preserve_viewer:
+        schedule_teardown(state)
       logging.getLogger("webrtcd").exception("Failed to create stream answer")
       with cloudlog.ctx(session_id=session.identifier):
         cloudlog.exception("webrtcd.session.answer_exception")
@@ -335,6 +354,7 @@ class WebrtcdHandler(BaseHTTPRequestHandler):
   _routes = {
     "/schema": ("GET", "HEAD"),
     "/stream": ("POST",),
+    "/kovalink/stream": ("POST",),  # KOVA: never replace an existing viewer
     "/notify": ("POST",),
   }
 
@@ -367,6 +387,9 @@ class WebrtcdHandler(BaseHTTPRequestHandler):
       elif parsed.path == "/schema":
         services = parse_qs(parsed.query).get("services", [""])[0]
         result = self._run(handle_get_schema(self.server.state, services))
+      # KOVA: separate route fails closed against older daemons.
+      elif parsed.path == "/kovalink/stream":
+        result = self._run(handle_get_stream(self.server.state, self._read_body(), self.headers.get_content_type(), preserve_viewer=True))
       elif parsed.path == "/stream":
         result = self._run(handle_get_stream(self.server.state, self._read_body(), self.headers.get_content_type()))
       else:  # /notify

@@ -6,6 +6,9 @@ import json
 from aiohttp import ClientConnectorError, ClientError, ClientSession, ClientTimeout
 
 
+_KOVALINK_STREAM_URL = "http://127.0.0.1:5001/kovalink/stream"
+
+
 def camera_offer(payload):
   if not isinstance(payload, dict):
     raise ValueError("expected a JSON object")
@@ -18,6 +21,10 @@ def camera_offer(payload):
           "bridge_services_in": [], "bridge_services_out": []}
 
 
+class CameraBusy(ClientError):
+  pass
+
+
 class CameraSignaling:
   def __init__(self, params):
     self.params = params
@@ -25,7 +32,7 @@ class CameraSignaling:
 
   async def __call__(self, offer):
     if self.lock.locked():
-      raise ClientError("signaling busy")
+      raise CameraBusy("signaling busy")
     async with self.lock:
       start_stream = not self.params.get_bool("IsLiveStreaming")
       if start_stream:
@@ -35,7 +42,10 @@ class CameraSignaling:
         async with asyncio.timeout(10), ClientSession(timeout=ClientTimeout(total=9), trust_env=False) as session:
           for attempt in range(16):
             try:
-              async with session.post("http://127.0.0.1:5001/stream", json=offer, allow_redirects=False) as response:
+              async with session.post(_KOVALINK_STREAM_URL, json=offer, allow_redirects=False) as response:
+                if response.status == 409:
+                  handed_off = True  # An existing viewer owns the running service.
+                  raise CameraBusy("camera in use")
                 if response.status != 200:
                   raise ClientError("signaling rejected")
                 length = response.content_length
