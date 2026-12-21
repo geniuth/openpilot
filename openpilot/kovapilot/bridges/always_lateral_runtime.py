@@ -267,7 +267,9 @@ class AlwaysLateralRuntime:
     main_on = bool(CS.cruiseState.available)
     if any(be.type == ButtonType.mainCruise and be.pressed for be in CS.buttonEvents):
       self.driver_main_ns = self.now_ns
-    drive_wait = self.drive_wait.update(in_drive=CS.gearShifter == GearShifter.drive, now_ns=self.now_ns)
+    # KOVA kova_rebootsteer_1222: the restart while driving (pedal_resume.ALREADY_DRIVING_MS). KOVA: 달리는 중 다시 켜짐
+    drive_wait = self.drive_wait.update(in_drive=CS.gearShifter == GearShifter.drive, now_ns=self.now_ns,
+                                        v_ego=CS.vEgo, can_valid=CS.canValid)
     gas = bool(CS.gasPressed)
     gas_moment = gas != self.gas_prev
     self.gas_prev = gas
@@ -302,7 +304,8 @@ class AlwaysLateralRuntime:
     if self.departure is None:
       return False
     driving = cs.canValid and cs.gearShifter == GearShifter.drive
-    drive_wait = self.departure_wait.update(in_drive=driving, now_ns=now_ns)
+    # KOVA kova_rebootsteer_1222: the restart while driving (pedal_resume.ALREADY_DRIVING_MS). KOVA: 달리는 중 다시 켜짐
+    drive_wait = self.departure_wait.update(in_drive=driving, now_ns=now_ns, v_ego=cs.vEgo, can_valid=cs.canValid)
     reads = StepReads(self.cp, sm, events, now_ns)
     ready = bool(initialized and cs.canValid and reads.services_fresh() and
                  fresh_message(sm, now_ns, "deviceState") and sm["deviceState"].started and

@@ -362,7 +362,9 @@ class AutoEngageRuntime:
     self.preparing = False
     self.automatic_request = False
     # every step, before anything can return: the gear alone (carrot: CS.gearShifter != drive fills the timer)
-    self.drive_wait = self.drive_start_wait.update(in_drive=cs.gearShifter == car.CarState.GearShifter.drive, now_ns=now_ns)
+    # KOVA kova_rebootsteer_1222: the speed and canValid of this step too (the restart while driving, pedal_resume.ALREADY_DRIVING_MS)
+    self.drive_wait = self.drive_start_wait.update(in_drive=cs.gearShifter == car.CarState.GearShifter.drive, now_ns=now_ns,
+                                                   v_ego=cs.vEgo, can_valid=cs.canValid)
     device = sm["deviceState"]
     if (not sm.valid["deviceState"] or not sm.alive["deviceState"] or
         not 0 <= now_ns - sm.logMonoTime["deviceState"] <= 1_500_000_000 or

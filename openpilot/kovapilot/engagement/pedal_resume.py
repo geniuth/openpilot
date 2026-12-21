@@ -58,6 +58,15 @@ SOFT_HOLD_BRAKE_NS = 600_000_000      # carrot soft hold: stood in Drive with th
 # carrot autoCruiseControl_cancel_timer = 20 * 100 frames (selfdrive/car/cruise.py, 2c380c9be): no automatic start in the
 # first 20 s in Drive (janpoo 12/07 19:13 A, kova_drive20s_1207)
 DRIVE_AUTO_START_WAIT_NS = 20_000_000_000
+# KOVA kova_rebootsteer_1222 (janpoo 12/22 07:30:08 글 1584699521361780758 '주행 중 재부팅 후에 ... 조향은 항시 조향을 켜 놨기 때문에
+# 바로 됐어야'): comma (or the process) started again while the car drives - the first readable carState of this process (canValid) is
+# already in Drive at this speed or more. There was no shift into Drive in this process, so it is not the departure from a parking lot the
+# 20 s are for (kova_drive20s_1207): the wait counts as passed. The pedal moment and every other condition stay (the driver's accelerator or
+# brake release still starts it, panda still allows it only on that moment). Standing or slower than this at the first readable carState,
+# or any other gear after it, waits as before. 0000084e (12/22 07:27, IONIQ 9): the first readable carState in Drive at 50 km/h, steering
+# and cruise came only at the accelerator press 20.3 s later (25.33 s); the first pedal moment after "Getting Ready" was 12.59 s.
+# KOVA kova_rebootsteer_1222: 이 프로세스 첫 읽힌 carState 가 이미 D·시속 18 km 이상 = 달리는 중 다시 켜짐 → 20초 지난 것으로(페달 순간은 그대로)
+ALREADY_DRIVING_MS = 5.0  # 18 km/h
 
 
 @dataclass(frozen=True)
@@ -95,8 +104,18 @@ class DriveStartWait:
 
   def __init__(self):
     self.drive_since: int | None = None
+    self.first_read = True  # KOVA kova_rebootsteer_1222: no readable carState yet in this process. KOVA: 아직 읽힌 carState 없음
 
-  def update(self, *, in_drive: bool, now_ns: int) -> bool:
+  def update(self, *, in_drive: bool, now_ns: int, v_ego: float | None = None, can_valid: bool = True) -> bool:
+    """v_ego (with can_valid): the carState of this step, for the restart while driving (ALREADY_DRIVING_MS); None = as before.
+    KOVA kova_rebootsteer_1222: v_ego 를 주면 첫 읽힌 carState 로 '달리는 중 다시 켜짐'을 봄, 안 주면 옛 동작."""
+    # an unreadable step (canValid false: the first carState of card before the CAN) counts as before, the first readable one decides
+    # KOVA kova_rebootsteer_1222: 못 읽은 걸음(canValid 거짓)은 옛 동작 그대로, 처음 읽힌 걸음이 정함
+    if v_ego is not None and self.first_read and can_valid:
+      self.first_read = False
+      if in_drive and v_ego >= ALREADY_DRIVING_MS:
+        self.drive_since = now_ns - DRIVE_AUTO_START_WAIT_NS
+        return False
     if not in_drive:
       self.drive_since = None
       return True
