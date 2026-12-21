@@ -20,7 +20,8 @@ With the switch on (SMALL_MODEL_FIRST_KEY, under the labs switch, read once when
 2. ChestnutLoading stays set while the small model runs (the screen shows the big model loading). selfdrived (the same switch)
    counts a live small model modelV2 as not loading: bigModelLoading does not block the entry, and modeldLagging and the comm checks
    come back 5 s after the small model started, as they do after a stock load (kovapilot/addon/selfdrived.py).
-3. Each frame with the big model ready, handover_reason() says whether this is the moment: not while the driver steers; at once
+3. Each frame with the big model ready, handover_reason() says whether this is the moment: not while the driver steers; not while
+   the car moves in reverse or neutral ('gear', kova_revgear_1221 below - standing still there, or in park, the rules go on); at once
    with neither steering nor acceleration active ('not_engaged', also while moving) or at a full standstill ('standstill');
    otherwise ('driving') the small model goes on, no limit. Then only with fresh car inputs (CHECK_FRESH_INPUTS). The waits are
    logged when they change and once a minute; the wait in seconds goes into the hand-over line. kova_prerunrt_1218: with the big
@@ -70,6 +71,12 @@ of the big model (the child's PROBE, carrot's probe: model.run on zeros), judged
 (PRE_RUN_PROBE_TIMING, the round trip); after the five the memory is cleared once (the child's RESET, the warmup's clearing), outside
 the judgement, within the same PRE_RUN_BUDGET_S - a clearing that fails or does not fit keeps the big model out (the failure way as
 before). The pre-run line has each probe's round trip, the child's own run, the clearing's two times and the whole wait.
+kova_revgear_1221 (the car 12/21 05:54:47, e151517a9: the hand-over with nothing engaged while backing at 0.79 m/s - its pre-runs held
+the frame loop 0.26 s, the pose after them not valid as the stock rule says when moving, locationdTemporaryError, and the always-on
+steering resting in reverse was turned off: 'TAKE CONTROL / Always-on Steering Off' 2 s; janpoo 12/21 07:12:09 '2. A로해줘', the plan
+07:16:35 approved 08:53:07): while the car moves in reverse or neutral (MOVING_BLOCKED_GEARS) the hand-over waits ('gear', after the
+driver's steering, before the rest); at a full standstill there (standstill(), park included) it goes on as before, the pose after the
+pause valid there (pose_still_after_pause). Drive, the other gears and a gear not known (None: a fake input without it) as before.
 
 KOVA: 켜면(실험실 아래, 시동 때 한 번 읽음) 작은 모델 먼저 바로 → 큰 모델은 뒤에서(다 되면 가짜 입력 5번 시험) → 장푸님 09:17 'B':
 완전 정차 또는 맞물림 꺼짐(달리는 중 포함)일 때만, 핸들 누름·차 입력 낡음이면 기다림, 맞물려 달리는 동안은 작은 모델 계속(상한 없음).
@@ -98,12 +105,16 @@ kova_prerunone_1219(장푸님 12/19 12:08 'A', 차 12/19 11:26 자식 안 89~90 
  넘길 때 가짜 입력 5번은 큰 모델을 한 번 돌리기만(자식 PROBE, carrot 꼴) — 판정은 modeld 가 기다린 왕복(carrot 꼴), 문턱 50 ms·끝 3번·
  7번 코어·실시간 그대로. 통과하면 기억칸 지우기(자식 RESET) 한 번(판정 밖, 같은 0.35초 안) — 실패·시간 넘김이면 안 넘김.
  기록 줄에 번마다 왕복·자식 안 ms, 지우기 ms·왕복, 합(waited_ms). 끄면(PRE_RUN_PROBE False) 7987dcc9f 그대로(warmup).
+kova_revgear_1221(장푸님 12/21 07:12:09 '2. A로해줘', 계획 08:53:07 승인): R·N 움직임 = 기다림('gear', 핸들 누름 다음·나머지 앞) — 움직이는 후진
+ 넘김 0.26 s 멈춤 뒤 locationd 잠깐 오류로 쉬던 항시 조향이 꺼지며 TAKE CONTROL 2초(차 12/21 05:54:47). 완전히 서면(P 포함) 지금 규칙대로 넘김
+ (그 뒤 자세값도 살아남). D·그 밖 기어·기어 모름(None·칸 없는 가짜 입력)은 지금과 같음.
 """
 import math
 import threading
 import time
 from collections.abc import Callable
 
+from opendbc.car.structs import car
 from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.swaglog import cloudlog
@@ -118,6 +129,9 @@ SMALL_MODEL_FIRST_KEY = "labs.small_model_first"
 STRICT_STANDSTILL = True  # carrot (b): a standstill is carState.standstill with |vEgo| < STRICT_STANDSTILL_SPEED / False: vEgo < 0.3
 STRICT_STANDSTILL_SPEED = 0.01  # m/s
 STANDSTILL_SPEED = 0.3  # m/s: the standstill with STRICT_STANDSTILL off (modeld holds the curvature below it)
+# kova_revgear_1221 (janpoo 12/21 07:12:09 '2. A'): the gears the hand-over waits in while the car moves (standing still there, it may)
+# KOVA: 움직이는 동안 넘김을 기다리는 기어 = 후진·중립만(완전히 서면 넘김) — P·D·그 밖 기어·모름은 지금 그대로
+MOVING_BLOCKED_GEARS = (car.CarState.GearShifter.reverse, car.CarState.GearShifter.neutral)
 CHECK_FRESH_INPUTS = True  # carrot (a): FRESH_INPUTS valid and newer than FRESH_S at the hand-over / 차 입력 새것일 때만
 FRESH_INPUTS = ("carState", "selfdriveState", "carControl")
 FRESH_S = 0.25
@@ -211,13 +225,20 @@ def standstill(v_ego: float, car_standstill: bool) -> bool:
 
 
 def handover_reason(*, lat_active: bool, long_active: bool, v_ego: float, car_standstill: bool,
-                    steering_pressed: bool) -> tuple[str | None, list[str]]:
+                    steering_pressed: bool, gear_shifter=None) -> tuple[str | None, list[str]]:
   """janpoo 09:17 B: (why the hand-over is now, or None; what holds it back). Never while the driver steers ('steering'); at once
   with neither steering nor acceleration active ('not_engaged', also while moving) or at a standstill ('standstill',
   standstill()); else ('driving': engaged and moving, rolling included) it waits. KOVA: B — 핸들 누름 기다림, 맞물림 꺼짐·완전 정차
-  넘김, 맞물려 움직이는 동안(굴러가는 것도) 기다림."""
+  넘김, 맞물려 움직이는 동안(굴러가는 것도) 기다림.
+  kova_revgear_1221 (janpoo 12/21 07:12:09 '2. A로해줘'): after the steering one, never while the car moves in reverse or neutral
+  ('gear': gear_shifter in MOVING_BLOCKED_GEARS, not standstill()) - standing still there (park too) the rules above go on. Drive,
+  the other gears and a gear not known (None: a fake input without it) as before. KOVA: R·N 움직임 = 기다림(12/21 장푸님 2.A —
+  움직이는 후진 넘김 0.26 s 멈춤 뒤 locationd 잠깐 오류로 쉬던 항시 조향이 꺼지며 TAKE CONTROL 2초), 완전히 서면(P 포함) 넘김,
+  D·그 밖 기어·모름은 지금과 같음."""
   if steering_pressed:
     return None, ["steering"]
+  if gear_shifter in MOVING_BLOCKED_GEARS and not standstill(v_ego, car_standstill):
+    return None, ["gear"]
   if not (lat_active or long_active):
     return "not_engaged", []
   if standstill(v_ego, car_standstill):
@@ -595,7 +616,8 @@ class SmallFirst:
         return model
     cc, cs = sm['carControl'], sm['carState']
     reason, waits = handover_reason(lat_active=bool(cc.latActive), long_active=bool(cc.longActive), v_ego=v_ego,
-                                    car_standstill=bool(cs.standstill), steering_pressed=bool(cs.steeringPressed))
+                                    car_standstill=bool(cs.standstill), steering_pressed=bool(cs.steeringPressed),
+                                    gear_shifter=getattr(cs, "gearShifter", None))  # kova_revgear_1221: R·N 움직임 기다림
     if reason is not None and CHECK_FRESH_INPUTS and (stale := stale_inputs(sm, self.clock_ns())):
       reason, waits = None, [f"stale_{s}" for s in stale]
     now = self.clock()
