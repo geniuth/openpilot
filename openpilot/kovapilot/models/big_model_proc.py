@@ -42,6 +42,10 @@ KOVA: 켜면 큰 모델은 modeld 가 띄운 자식(새 파이썬)에서 만들�
 베끼고 신호 → 0.100초 안 답, 늦거나 죽으면 지금 '큰 모델 실패' 길로 작은 모델. 기억칸 여분도 자식 안. 자식은 부모가 죽으면 스스로 끝남.
 kova_prerunone_1219: 넘길 때 가짜 입력 = kova_probe(자식 PROBE 한 번 돌리기, 0 장을 한 장처럼 베끼고 답까지 받음 — carrot 의
 model.run 과 같은 범위) → kova_reset 한 번(자식 RESET = 순정 warmup 의 지우기만). 각 부름은 남은 상한까지만 기다림.
+kova_bigtiming_1221 (janpoo 12/21 20:36:39 'A 로 해보자'): the proxy's run marks its steps (big_timing.FrameTiming: the frames copied, the
+request sent, the answer read - and its wake against the child's answer time on the same clock -, read back) and the child its own
+(--timing, big_timing.ChildTiming): one line a second from modeld's loop end. Clock reads only; with big_timing.ON off nothing.
+KOVA: 장마다 단계 시간(베끼기·보내기·기다림·깨어남 늦음·풀기)을 재어 1초 줄로 — 재기만, 끄면 아무것도 안 함.
 """
 import importlib
 import json
@@ -59,7 +63,7 @@ from collections.abc import Callable
 import numpy as np
 
 from openpilot.common.swaglog import cloudlog
-from openpilot.kovapilot.models import log_lines
+from openpilot.kovapilot.models import big_timing, log_lines
 
 WORKER_MODULE = "openpilot.kovapilot.models.big_model_worker"
 FRAME_WAIT_S = 0.100  # janpoo D2 A: a frame's answer at most this late, else the big model failed (the stock fallback)
@@ -165,6 +169,8 @@ class BigProcess:
     self.stop_reason: str | None = None
     self.returncode: int | None = None
     self.seq = 0
+    self.t_sent: float | None = None  # kova_bigtiming_1221: the last request sent (time.monotonic)
+    self.t_got: float | None = None  # kova_bigtiming_1221: the last answer read (time.monotonic) - its wake
     self.t_start: float | None = None
     self.proxy: BigModelProxy | None = None
     self.lock = threading.Lock()  # one call on the socket at a time (the loader, the watcher, the frame loop never overlap; a guard)
@@ -190,7 +196,7 @@ class BigProcess:
       args = [self.python, "-m", WORKER_MODULE, "--fd-mem", str(fd), "--fd-sock", str(child_sock.fileno()), "--size", str(self.size),
               "--fsz", str(self.fsz), "--answer-at", str(self.answer_at), "--cam", f"{self.cam_w}x{self.cam_h}",
               "--factory", self.spec, "--parent", str(os.getpid()), "--load-cores", ",".join(str(c) for c in LOAD_CORES),
-              "--load-nice", str(LOAD_NICE)]
+              "--load-nice", str(LOAD_NICE), "--timing", "1" if big_timing.ON else "0"]  # kova_bigtiming_1221: the child's marks
       self.t_start = time.monotonic()
       try:
         self.proc = subprocess.Popen(args, pass_fds=(fd, child_sock.fileno()), close_fds=True, env=env, stdin=subprocess.DEVNULL)
@@ -251,6 +257,7 @@ class BigProcess:
   def send(self, op: str, args=None) -> int:
     self.seq += 1
     self.sock.send(pickle.dumps((op, self.seq, args), protocol=pickle.HIGHEST_PROTOCOL))
+    self.t_sent = time.monotonic()  # kova_bigtiming_1221
     return self.seq
 
   def wait(self, op: str, seq: int, timeout: float) -> tuple:
@@ -264,6 +271,7 @@ class BigProcess:
       if not r:
         continue
       data = self.sock.recv(1 << 16)
+      self.t_got = time.monotonic()  # kova_bigtiming_1221: the answer read (the wake against the child's answer time)
       if not data:
         raise RuntimeError(f"{_DEAD} (code {self.returncode})")
       answer = pickle.loads(data)
@@ -321,6 +329,8 @@ class BigModelProxy:
     self.last_reset_s: float | None = None  # kova_prerunone_1219: the child's own time of its last RESET
     self._probe_zeros: np.ndarray | None = None  # kova_prerunone_1219: the zero frame a probe copies in (made once)
     self.backup: RemoteBackup | None = None
+    # kova_bigtiming_1221: the 1 s timing line of this big model (None: big_timing.ON off) / 1초 단계 시간 줄
+    self.kova_timing = big_timing.FrameTiming() if big_timing.ON else None
 
   @property
   def kova_pid(self) -> int:
@@ -328,8 +338,10 @@ class BigModelProxy:
 
   def run(self, bufs, transforms, inputs, after_enqueue=None):
     bp = self.kova_child
+    c0 = time.monotonic()  # kova_bigtiming_1221: the steps' marks (clock reads only)
     for i, key in enumerate(self.vision_input_names):
       np.copyto(self.frames[i], np.frombuffer(bufs[key].data, dtype=np.uint8, count=self.frame_copy_size))
+    c1 = time.monotonic()
     gpu = self.kova_gpu
     smu = after_enqueue is not None and gpu is not None and bool(getattr(gpu, "big", False)) and \
       (getattr(gpu, "sends", 0) + 1) % SMU_EVERY == 1
@@ -345,6 +357,7 @@ class BigModelProxy:
       self.last_wait_s = time.perf_counter() - t0
       bp.log("late", pid=bp.proc.pid, frame=self.kova_frames, waited_ms=round(self.last_wait_s * 1e3, 1), limit_ms=wait * 1e3)
       raise RuntimeError(f"the big model process late: {e}") from None
+    c3 = time.monotonic()
     self.last_wait_s, self.last_child_s = time.perf_counter() - t0, child_s
     self.last_answer_s = extra["t"] - m0 if "t" in extra else None
     if extra.get("smu") is not None:
@@ -353,10 +366,16 @@ class BigModelProxy:
       self.backup.save_failed = extra["save_failed"]
     if self.backup is not None and extra.get("saves") is not None:
       self.backup.saves = extra["saves"]
+    gpu_s = None
     if after_enqueue is not None and extra.get("enq"):
+      g0 = time.monotonic()
       after_enqueue()  # the stock run calls it between the enqueue and the output read: here once the child got there
+      gpu_s = time.monotonic() - g0
     if status == "OK":
-      return bp.answer(nbytes)
+      out = bp.answer(nbytes)
+      if self.kova_timing is not None:  # kova_bigtiming_1221: never raises
+        self.kova_timing.run_done(c0, c1, bp.t_sent, bp.t_got, c3, extra, gpu_s, time.monotonic(), child_s, bp.seq)
+      return out
     if status == "NONFINITE":
       self.kova_nonfinite = bp.answer(nbytes)
       raise RuntimeError("model output not finite")

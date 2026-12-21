@@ -418,6 +418,7 @@ def main(demo=False):
       buf_extra = buf_main
       meta_extra = meta_main
 
+    kova_t_cam = time.perf_counter()  # KOVA kova_bigtiming_1221: the camera frames got (the big model's 1 s timing line) / 카메라 받은 때
     sm.update(0)
     desire = DH.desire
     is_rhd = sm["driverMonitoringState"].isRHD
@@ -534,6 +535,7 @@ def main(demo=False):
       pm.send('drivingModelData', drivingdata_send)
       pm.send('cameraOdometry', posenet_send)
     last_vipc_frame_id = meta_main.frame_id
+    small_first.timing(model, kova_t_cam, mt1, mt2, meta_main.frame_id)  # KOVA kova_bigtiming_1221: the loop's steps (big model child) / 루프 단계 시간
 
 if __name__ == "__main__":
   try:

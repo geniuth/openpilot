@@ -25,11 +25,18 @@ kernels not in its cache - here the backup's programs - and ends it only at the 
 (the car 12/19 18:59, d9d3d310a: 4 processes and the resource tracker, about 178 MiB PSS, CPU 0). PARALLEL 0 first (no pool again),
 the pool only looked at (never made), its close waited for at most POOL_CLOSE_S; past it or on an exception the pool is left as it is
 and the big model goes on. The backup line has the pool fields (pool_workers, pool_pids, pool_closed, pool_ms, pool_why, parallel_was).
+kova_bigtiming_1221 (janpoo 12/21 20:36:39 'A 로 해보자'): with --timing 1 (big_model_proc: big_timing.ON) each RUN marks its steps -
+the stock ModelState.run's calls (copy_inputs, run_warp, run_model, copy_outputs, slice_outputs) wrapped once after the build with a
+clock read before and after each (big_timing.ChildTiming), after_enqueue, the answer - into its answer ('tm'), and its work after the
+answer (the send, the memory save from / to, all of it) into the next answer ('tp'). Clock reads only: the run, its output, the
+answer room and the save as they are.
 KOVA: 큰 모델 자식 프로세스 몸 — modeld 가 띄움. 불러오기·데우기·장마다 실행·NaN 기억칸·SMU 읽기, 부모가 사라지면 곧바로 끝.
 kova_prerunone_1219: 넘길 때 가짜 입력용 PROBE(순정 run 한 번만, 답은 한 장처럼 답 칸에 — 기억칸 여분 저장·SMU·늦음 셈 0) ·
 RESET(순정 warmup 의 run 뒤 지우기만, 가짜 입력 뒤 한 번). 순정 warmup 은 손 0.
 kova_poolclose_1219: BACKUP 뒤(답 전 = 7번·실시간 전) tinygrad 컴파일 일꾼 풀을 닫음 — PARALLEL 0(다시 안 생김)·있는지만 봄(새로 안 만듦)·
 상한 POOL_CLOSE_S, 넘거나 예외면 풀은 그대로·큰 모델은 하던 대로. backup 줄에 찾은 수·닫은 수·ms·까닭.
+kova_bigtiming_1221: 장마다 단계 시간(베끼기·USB 올리기·걸기·끝 기다림+받기·풀기·답)은 그 답에, 답 뒤 일(보내기·저장 시작·끝·다음 기다림까지)은
+다음 답에 실어 보냄 — 재기만(출력·답 칸·저장 그대로).
 """
 import argparse
 import gc
@@ -196,11 +203,15 @@ class Worker:
     self.frames_run = self.late = 0
     self.exec_max = 0.
     self.late_t: float | None = None
+    # kova_bigtiming_1221: --timing (1 on, 0 off; none given: big_timing.ON) - the marks are made after the build (ChildTiming)
+    self.timing_on = getattr(args, "timing", -1)
+    self.timing = None
 
-  def reply(self, op, seq, status, child_s=0., nbytes=0, extra=None) -> None:
+  def reply(self, op, seq, status, child_s=0., nbytes=0, extra=None) -> float:
     extra = dict(extra or {})
     extra["t"] = time.monotonic()  # when the answer went (CLOCK_MONOTONIC: the same clock in modeld)
     self.sock.send(pickle.dumps((op, seq, status, float(child_s), int(nbytes), extra), protocol=pickle.HIGHEST_PROTOCOL))
+    return extra["t"]  # kova_bigtiming_1221: the answer's time (the work after it is counted from it)
 
   def put_answer(self, obj) -> int:
     data = pickle.dumps(obj, protocol=pickle.HIGHEST_PROTOCOL)
@@ -234,6 +245,12 @@ class Worker:
       return False
     info = {"vision_input_names": list(getattr(self.model, "vision_input_names", ("img", "big_img"))),
             "output_slices": getattr(self.model, "output_slices", None), "rss_mb": _rss_mb()}
+    try:  # kova_bigtiming_1221: the marks of each RUN (never raises: None, the frames untimed)
+      from openpilot.kovapilot.models import big_timing
+      on = big_timing.ON if self.timing_on is None or int(self.timing_on) < 0 else bool(int(self.timing_on))
+      self.timing = big_timing.ChildTiming.attach(self.model, on)
+    except Exception:
+      self.timing = None
     load_s = time.monotonic() - t0
     _log("loaded", load_s=round(load_s, 2), rss_mb=info["rss_mb"])
     self.reply("LOADED", 0, "OK", load_s, 0, info)
@@ -250,17 +267,24 @@ class Worker:
 
   def on_run(self, seq, a) -> None:
     m = self.model
+    tm = self.timing  # kova_bigtiming_1221: this frame's marks (None: off)
     bufs = {name: self.frames[i] for i, name in enumerate(m.vision_input_names)}
     state = {"enq": False, "smu": None}
 
     def after_enqueue():
+      if tm is not None:
+        tm.mark("e0")
       state["enq"] = True
       if a.get("smu"):
         try:
           state["smu"] = self.smu_read()
         except Exception as e:
           state["smu"] = {"metrics": {}, "valid": False, "error": type(e).__name__}
+      if tm is not None:
+        tm.mark("e1")
     status, payload, error = "OK", None, None
+    if tm is not None:
+      tm.begin()
     t0 = time.perf_counter()
     try:
       payload = m.run(bufs, a["tf"], a["in"], after_enqueue)
@@ -274,6 +298,8 @@ class Worker:
     except Exception as e:
       status, error = "ERROR", f"{type(e).__name__}: {e}"
     dt = time.perf_counter() - t0
+    if tm is not None:
+      tm.mark("r1")
     nbytes = 0
     if status != "ERROR":
       try:
@@ -284,15 +310,26 @@ class Worker:
     if error is not None:
       extra["error"] = error
       _log("failed", step="run", seq=seq, why=error)
-    self.reply("RUN", seq, status, dt, nbytes, extra)
+    if tm is not None:
+      tm.mark("a1")
+      tm.take(extra)  # 'tm' this frame's steps, 'tp' the frame before's work after its answer
+    sent = self.reply("RUN", seq, status, dt, nbytes, extra)
+    if tm is not None:
+      tm.sent(sent)
     self._count(dt)
     if status == "OK" and self.backup is not None and self.save_failed is None:
+      if tm is not None:
+        tm.mark("v0")
       try:
         self.backup.save()  # as OutputHold does after each good frame, here after the answer went
         self.saves += 1
       except Exception as e:
         self.save_failed = type(e).__name__
         _log("failed", step="save", why=f"{type(e).__name__}: {e}")
+      if tm is not None:
+        tm.mark("v1")
+    if tm is not None:
+      tm.end()
 
   def on_probe(self, seq, a) -> None:
     """kova_prerunone_1219: one run of the big model on the frames in the shared memory (modeld put zeros there) and the inputs it
@@ -411,6 +448,7 @@ def main(argv=None) -> int:
   ap.add_argument("--factory", required=True)
   ap.add_argument("--load-cores", default="")
   ap.add_argument("--load-nice", type=int, default=0)
+  ap.add_argument("--timing", type=int, default=-1)  # kova_bigtiming_1221: 1 on, 0 off, -1 big_timing.ON
   args = ap.parse_args(argv)
   # 1. the parent, then the loading scheduling (before any thread of this process: they all take it)
   if os.getppid() != args.parent:

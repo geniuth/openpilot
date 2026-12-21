@@ -650,6 +650,21 @@ class SmallFirst:
     self._hand_over(reason, now, v_ego, cc, chestnut_state)
     return self.big
 
+  def timing(self, model, t_cam, mt1, mt2, frame_id) -> None:
+    """kova_bigtiming_1221: modeld's loop end, each frame after its sends (t_cam: the camera frames got, mt1/mt2: around the model's
+    run, the frame's camera frame id) - with the big model in its child (its proxy's big_timing.FrameTiming) the loop's steps go to
+    the 1 s timing line; any other model, off or the timing off: nothing. Never raises.
+    KOVA: 루프 끝(보낸 뒤) — 큰 모델 자식 대리 객체면 루프 단계 시간을 1초 줄에, 아니면 아무것도 안 함(예외 안 던짐)."""
+    if not self.enabled:
+      return
+    tm = getattr(model, "kova_timing", None)
+    if tm is None:
+      return
+    try:
+      tm.loop_end(t_cam, mt1, mt2, frame_id)
+    except Exception:
+      pass
+
   def pre_run_paused(self) -> bool:
     """kova_prerunrt_1218 2부 (the parent's ⑦ A): modeld right after the model's run, each frame - True once (reading clears it)
     after the frame its pre-runs at the hand-over held the frame loop (passed, slow, the budget or an error alike): the camera
