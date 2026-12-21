@@ -7,6 +7,7 @@ from aiohttp import ClientConnectorError, ClientError, ClientSession, ClientTime
 
 
 _KOVALINK_STREAM_URL = "http://127.0.0.1:5001/kovalink/stream"
+_VPN_HOST_KEY = "kova_vpn_host"  # read by webrtcd's /kovalink/stream (kovapilot/addon/webrtcd.py)
 
 
 def camera_offer(payload):
@@ -25,12 +26,31 @@ class CameraBusy(ClientError):
   pass
 
 
+def _vpn_answer_only(sdp, host):
+  """vpncam 12/21 (A): a VPN answer names the comma tailnet IPv4 and nothing else, re-checked here after webrtcd rewrote it.
+
+  Any other candidate or connection address would let the media leave the VPN, so such an answer is not handed to the app."""
+  candidates = 0
+  for line in sdp.splitlines():
+    if line.startswith("a=candidate:"):
+      fields = line.split()
+      if len(fields) < 8 or fields[4] != host:
+        return False
+      candidates += 1
+    elif line.startswith("c=") and line not in (f"c=IN IP4 {host}", "c=IN IP4 0.0.0.0"):
+      return False
+  return candidates > 0
+
+
 class CameraSignaling:
   def __init__(self, params):
     self.params = params
     self.lock = asyncio.Lock()
 
-  async def __call__(self, offer):
+  async def __call__(self, offer, vpn_host=None):
+    # vpncam 12/21 (A): vpn_host = the comma tailnet IPv4 of an offer that came over the VPN (app.py stream_offer). The daemon then
+    # answers with that one candidate; other offers send exactly the body they always sent.
+    body = offer if vpn_host is None else {**offer, _VPN_HOST_KEY: vpn_host}
     if self.lock.locked():
       raise CameraBusy("signaling busy")
     async with self.lock:
@@ -42,7 +62,7 @@ class CameraSignaling:
         async with asyncio.timeout(10), ClientSession(timeout=ClientTimeout(total=9), trust_env=False) as session:
           for attempt in range(16):
             try:
-              async with session.post(_KOVALINK_STREAM_URL, json=offer, allow_redirects=False) as response:
+              async with session.post(_KOVALINK_STREAM_URL, json=body, allow_redirects=False) as response:
                 if response.status == 409:
                   handed_off = True  # An existing viewer owns the running service.
                   raise CameraBusy("camera in use")
@@ -54,6 +74,8 @@ class CameraSignaling:
                 answer = json.loads(await response.content.readexactly(length))
                 if not isinstance(answer, dict) or answer.get("type") != "answer" or not isinstance(answer.get("sdp"), str):
                   raise ClientError("invalid signaling answer")
+                if vpn_host is not None and not _vpn_answer_only(answer["sdp"], vpn_host):
+                  raise ClientError("VPN answer names another path")
                 handed_off = True
                 return {"sdp": answer["sdp"], "type": "answer"}
             except ClientConnectorError:

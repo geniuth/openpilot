@@ -518,8 +518,15 @@ async def stream_offer(request):
     offer = camera_offer(await request.json())
   except (ValueError, TypeError):
     return _error(400, "invalid_offer", "expected SDP and one supported road camera")
+  # vpncam 12/21 (A, 장푸님 15:35 승인): an offer over the comma VPN is answered with the comma tailnet IPv4 alone, so the media
+  # goes through tailscaled only (kovapilot/addon/webrtcd.py). Wi-Fi and loopback offers are signaled exactly as before.
+  vpn_host = None
+  if request.get(VIA_TAILNET, False):
+    if not _tailnet_authority_current(request):
+      return _error(403, "tailnet_client_required", "use the KovaLink app over the comma VPN")
+    vpn_host = request[TAILNET_AUTHORITY][2]
   try:
-    return web.json_response(await signal(offer))
+    return web.json_response(await (signal(offer) if vpn_host is None else signal(offer, vpn_host=vpn_host)))
   except CameraBusy:
     return _error(409, "camera_busy", "camera is in use")
   except (ClientError, TimeoutError, ValueError, asyncio.IncompleteReadError):
