@@ -388,6 +388,12 @@ class WebrtcdHandler(BaseHTTPRequestHandler):
 
   def _dispatch_request(self) -> None:
     assert isinstance(self.server, WebrtcdHTTPServer)
+    # KOVA: before any route, refuse a tailnet peer that reached this port directly (tailscaled connects to 127.0.0.1 for it), a
+    # tailnet address or a connection whose owner cannot be found: 403, no session, the connection closes (kovapilot/addon/webrtcd.py).
+    if (refused := kova_webrtcd.refused_request(self)) is not None:
+      self.close_connection = True
+      self._send(*refused)
+      return
     parsed = urlparse(self.path)
     allowed = self._routes.get(parsed.path)
 
