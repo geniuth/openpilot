@@ -25,6 +25,7 @@ from openpilot.kovapilot.vehicle.can_main_steer import apply_can_main_steer  # K
 from openpilot.kovapilot.lateral.lane_departure_haptic import apply_lane_departure_haptic, read_lane_departure_haptic
 from openpilot.kovapilot.vehicle.steer_stock_info import apply_steer_stock_info  # KOVA kova_stockinfo_1209
 from openpilot.kovapilot.vehicle.pedal_resume import apply_pedal_resume
+from openpilot.kovapilot.vehicle.meb_long_delay import apply_meb_long_delay  # KOVA geniu 2026-12-21
 # KOVA kova_paramstree2_1208: no stock MAIN/LFA sync or HDA road class setting to read (always on).
 # KOVA kova_paramstree2_1208: 맞추기·일반도로 HDA 설정 읽기 없음(늘 켬).
 from openpilot.kovapilot.vehicle.stock_hda_sync import apply_stock_hda_sync
@@ -89,6 +90,10 @@ class CarAddon:
     if self.decode_radar:
       self.radar_pm = messaging.PubMaster(['radarTracks'])
     cloudlog.event("card_radar", in_card=self.decode_radar, can_backend=can_native.BACKEND)
+
+    # KOVA geniu 2026-12-21: VW MEB longitudinal actuator delay 0.3 s like comma 1.0 (opendbc carrot 0.5), before CarParams is
+    # written for modeld and the planner. KOVA: MEB 종방향 지연 0.3초(콤마 1.0).
+    apply_meb_long_delay(self.CP)
 
     # always-on lateral (steering.always_on) is chosen once per session, before pandad sets panda safety
     apply_always_on_lateral(self.CP, read_always_on_steering(KovaParamsStore(ParamsKovaParamsBackend(self.params))))
