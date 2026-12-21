@@ -18,6 +18,10 @@ IMPERIAL_INCREMENT = round(CV.MPH_TO_KPH, 1)  # round here to avoid rounding err
 ButtonEvent = car.CarState.ButtonEvent
 ButtonType = car.CarState.ButtonEvent.Type
 CRUISE_LONG_PRESS = 50
+# KOVA kova_cruisestep_1221 (geniu 2026-12-21): metric set speed steps, a short press to the next multiple of 5 km/h, a held button
+# to the next multiple of 10 (again every CRUISE_LONG_PRESS frames) / 짧게 5, 길게 10 km/h. Imperial cars keep 1 and 5 mph.
+METRIC_SHORT_STEP = 5.
+METRIC_LONG_STEP = 10.
 CRUISE_NEAREST_FUNC = {
   ButtonType.accelCruise: math.ceil,
   ButtonType.decelCruise: math.floor,
@@ -82,8 +86,6 @@ class VCruiseHelper:
     long_press = False
     button_type = None
 
-    v_cruise_delta = 1. if is_metric else IMPERIAL_INCREMENT
-
     for b in CS.buttonEvents:
       if b.type.raw in self.button_timers and not b.pressed:
         if self.button_timers[b.type.raw] > CRUISE_LONG_PRESS:
@@ -109,8 +111,11 @@ class VCruiseHelper:
     if not self.button_change_states[button_type]["enabled"]:
       return
 
-    v_cruise_delta = v_cruise_delta * (5 if long_press else 1)
-    if long_press and self.v_cruise_kph % v_cruise_delta != 0:  # partial interval
+    if is_metric:
+      v_cruise_delta = METRIC_LONG_STEP if long_press else METRIC_SHORT_STEP
+    else:
+      v_cruise_delta = IMPERIAL_INCREMENT * (5 if long_press else 1)
+    if (is_metric or long_press) and self.v_cruise_kph % v_cruise_delta != 0:  # partial interval
       self.v_cruise_kph = CRUISE_NEAREST_FUNC[button_type](self.v_cruise_kph / v_cruise_delta) * v_cruise_delta
     else:
       self.v_cruise_kph += v_cruise_delta * CRUISE_INTERVAL_SIGN[button_type]

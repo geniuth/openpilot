@@ -158,10 +158,10 @@ def test_hyundai_a_lost_limit_and_res_keep_the_target_then_a_higher_limit_goes_b
 
 def test_hyundai_the_driver_number_is_the_new_d(monkeypatch):
   drive = synced(monkeypatch, 100.0, 80)
-  drive.press("decelCruise", speed_kph=80.0)  # 79: the driver (left alone while 80 lasts)
-  assert drive.set_kph == 79.0 and drive.run(10.0, speed_kph=79.0).vCruiseCluster == 79.0
-  drive.limit = 100  # a different limit held 3 s: D is 79 now - nothing over it
-  assert max(drive.step(79.0).vCruiseCluster for _ in range(500)) == 79.0
+  drive.press("decelCruise", speed_kph=80.0)  # 75: the driver (left alone while 80 lasts)
+  assert drive.set_kph == 75.0 and drive.run(10.0, speed_kph=75.0).vCruiseCluster == 75.0
+  drive.limit = 100  # a different limit held 3 s: D is 75 now - nothing over it
+  assert max(drive.step(75.0).vCruiseCluster for _ in range(500)) == 75.0
   # a pedal resume at another number is the new D
   drive = synced(monkeypatch, 100.0, 80)
   drive.run(1.0, speed_kph=60.0, enabled=False, brake=True)

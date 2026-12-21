@@ -239,7 +239,7 @@ def test_raise_and_lower_lowers_110_to_100_and_keeps_the_driver_choice(monkeypat
   drive.run(2.9, speed_kph=110.0)
   assert drive.set_kph == 110.0
   assert drive.run(0.2, speed_kph=110.0).vCruiseCluster == 100.0
-  for _ in range(10):  # the driver goes back to 110 with the buttons: kept while the limit is 100
+  for _ in range(2):  # the driver goes back to 110 with the buttons: kept while the limit is 100
     drive.press("accelCruise", speed_kph=100.0)
   assert drive.set_kph == 110.0
   assert drive.run(20.0, speed_kph=110.0).vCruiseCluster == 110.0
@@ -315,7 +315,7 @@ def test_a_brake_resume_keeps_the_choice_a_new_engagement_syncs_again(monkeypatc
   assert drive.set_kph == 84.0
   drive.press("decelCruise")
   drive.press("decelCruise")
-  assert drive.set_kph == 82.0
+  assert drive.set_kph == 75.0  # 80, 75 (kova_cruisestep_1221)
   # brake: standby, released while moving: engaged again at the current speed (resume_set_speed), not a new engagement
   drive.run(1.0, speed_kph=80.0, enabled=False, brake=True)
   drive.step(80.0, enabled=False)
@@ -383,23 +383,23 @@ def test_compares_the_cluster_number_not_the_ratio_set_speed(monkeypatch):
 
 
 def test_lowered_by_the_driver_stays_for_that_limit_and_syncs_on_a_new_one(monkeypatch):
-  # KOVA kova_limitlower_1208: on raises nothing - 84 stays, the driver's 83 stays, the new limit 110 raises nothing (was 110)
+  # KOVA kova_limitlower_1208: on raises nothing - 84 stays, the driver's 80 stays, the new limit 110 raises nothing (was 110)
   drive = synced(monkeypatch, 84.0, 100)
   assert drive.set_kph == 84.0
   drive.press("decelCruise")
-  assert drive.set_kph == 83.0
-  assert drive.run(20.0).vCruiseCluster == 83.0  # the same limit: kept
+  assert drive.set_kph == 80.0
+  assert drive.run(20.0).vCruiseCluster == 80.0  # the same limit: kept
   drive.limit = 110  # a different limit held 3 s (it reaches card with the next message, within 0.2 s): looked at again
   drive.run(2.9)
-  assert drive.set_kph == 83.0
+  assert drive.set_kph == 80.0
   drive.run(0.4)
-  assert drive.set_kph == 83.0
+  assert drive.set_kph == 80.0
   # lowered under a limit that then flickers to another value for less than 3 s: still kept
   drive.press("decelCruise")
   drive.limit = 90
   drive.run(2.0)
   drive.limit = 110
-  assert drive.run(10.0).vCruiseCluster == 82.0
+  assert drive.run(10.0).vCruiseCluster == 75.0
 
 
 def test_engaging_waits_3_s_too(monkeypatch):
