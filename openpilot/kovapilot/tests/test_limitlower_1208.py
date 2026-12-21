@@ -214,7 +214,7 @@ def test_on_never_raises_in_random_scenes():
 def test_driver_over_the_limit_is_kept_after_brake_res_and_set(monkeypatch):
   drive = synced(monkeypatch, 80.0, 50, mode=ON)
   assert drive.set_kph == 50.0 and follows(drive)
-  for _ in range(10):  # the driver, + over the limit 50
+  for _ in range(2):  # the driver, + over the limit 50 (5 km/h a press, kova_cruisestep_1221)
     drive.press("accelCruise", speed_kph=50.0)
   assert drive.set_kph == 60.0 and not follows(drive)
   assert run_max(drive, 20.0, speed_kph=60.0) == 60.0 and drive.set_kph == 60.0
@@ -228,7 +228,7 @@ def test_driver_over_the_limit_is_kept_after_brake_res_and_set(monkeypatch):
 
 def test_driver_choice_ends_with_a_different_limit_held_3_s(monkeypatch):
   drive = synced(monkeypatch, 80.0, 50, mode=ON)
-  for _ in range(20):
+  for _ in range(4):
     drive.press("accelCruise", speed_kph=50.0)
   assert drive.set_kph == 70.0
   drive.limit = 60  # 2 s, then 50 again: kept
@@ -246,11 +246,11 @@ def test_driver_choice_ends_with_a_different_limit_held_3_s(monkeypatch):
 
 
 def test_driver_under_the_limit_then_a_lower_limit(monkeypatch):
-  drive = synced(monkeypatch, 45.0, 50, mode=ON)
-  drive.press("decelCruise", speed_kph=45.0)  # 44 under 50: nothing to do, kept
-  assert drive.set_kph == 44.0 and drive.run(10.0, speed_kph=44.0).vCruiseCluster == 44.0
-  drive.limit = 40  # a different limit held 3 s: 44 over 40 -> 40
-  assert drive.run(3.5, speed_kph=44.0).vCruiseCluster == 40.0
+  drive = synced(monkeypatch, 48.0, 50, mode=ON)
+  drive.press("decelCruise", speed_kph=48.0)  # 45 under 50: nothing to do, kept
+  assert drive.set_kph == 45.0 and drive.run(10.0, speed_kph=45.0).vCruiseCluster == 45.0
+  drive.limit = 40  # a different limit held 3 s: 45 over 40 -> 40
+  assert drive.run(3.5, speed_kph=45.0).vCruiseCluster == 40.0
 
 
 def test_a_pedal_resume_over_the_limit_without_a_driver_change_is_lowered(monkeypatch):

@@ -79,6 +79,23 @@ class TestVCruiseHelper(OpenpilotTestCase):
         self.v_cruise_helper.update_v_cruise(CS, enabled=True, is_metric=False)
         assert pressed == (self.v_cruise_helper.v_cruise_kph == self.v_cruise_helper.v_cruise_kph_last)
 
+  def press(self, btn, frames):
+    for frame in range(frames + 1):
+      CS = car.CarState(cruiseState={"available": True})
+      CS.buttonEvents = [ButtonEvent(type=btn, pressed=frame == 0)] if frame in (0, frames) else []
+      self.v_cruise_helper.update_v_cruise(CS, enabled=True, is_metric=True)
+    return self.v_cruise_helper.v_cruise_kph
+
+  def test_metric_steps(self):
+    # KOVA kova_cruisestep_1221: a short press 5 km/h, a held button 10 km/h every 0.5 s, on multiples of 5 and 10
+    up, down = ButtonType.accelCruise, ButtonType.decelCruise
+    for start, btn, frames, expected in ((50, up, 20, 55), (55, up, 20, 60), (66, up, 20, 70), (66, down, 20, 65), (60, down, 20, 55),
+                                         (50, up, 70, 60), (55, up, 70, 60), (50, up, 120, 70), (66, down, 70, 60), (60, down, 120, 40),
+                                         (10, down, 20, V_CRUISE_MIN), (V_CRUISE_MIN, up, 20, 10), (140, up, 70, V_CRUISE_MAX)):
+      self.enable(V_CRUISE_INITIAL * CV.KPH_TO_MS)
+      self.v_cruise_helper.v_cruise_kph = start
+      assert self.press(btn, frames) == expected, (start, btn, frames)
+
   def test_rising_edge_enable(self):
     """
     Some car interfaces may enable on rising edge of a button,
