@@ -42,6 +42,7 @@ from openpilot.common.transformations.model import get_warp_matrix
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 from openpilot.kovapilot.lateral.auto_lane_change import AutoLaneChange
 from openpilot.kovapilot.lateral.lane_centering import LaneCentering
+from openpilot.kovapilot.lateral import yaw_trim  # KOVA kova_yawtrim_1221
 from openpilot.kovapilot.navigation.nav_blinker import NavBlinker
 from openpilot.kovapilot.addon import modeld as kova  # KOVA kova_up10_1215 5부: model choice record, lane change parts
 from openpilot.kovapilot.models import small_first as kova_small_first  # KOVA kova_smallfirst_1217: the small model first (switch)
@@ -425,7 +426,7 @@ def main(demo=False):
     v_ego = max(sm["carState"].vEgo, 0.)
     lat_delay = sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
     if sm.updated["extrinsicsCalibration"] and sm.seen['narrowRoadCameraState'] and sm.seen['deviceState']:
-      device_from_calib_euler = np.array(sm["extrinsicsCalibration"].rpyCalib, dtype=np.float32)
+      device_from_calib_euler = yaw_trim.trimmed(sm["extrinsicsCalibration"].rpyCalib)  # KOVA kova_yawtrim_1221: + YAW_TRIM_DEG
       dc = DEVICE_CAMERAS[(str(sm['deviceState'].deviceType), str(sm['narrowRoadCameraState'].sensor))]
       main_intrinsics = dc.wide_road.intrinsics if main_wide_camera else dc.narrow_road.intrinsics
       model_transform_main = get_warp_matrix(device_from_calib_euler, main_intrinsics, False).astype(np.float32)
@@ -519,6 +520,8 @@ def main(demo=False):
 
       fill_driving_model_data(drivingdata_send, modelv2_send)
       fill_pose_msg(posenet_send, model_output, meta_main.frame_id, vipc_dropped_frames, meta_main.timestamp_eof, extrinsics_calibration_seen)
+      # KOVA kova_yawtrim_1221: calibrationd must not learn the trim away
+      posenet_send.cameraOdometry.trans = yaw_trim.untrim_odometry(list(posenet_send.cameraOdometry.trans))
       kova_meta_send.valid = modelv2_send.valid  # KOVA
       pm.send('kovaModelMeta', kova_meta_send)  # KOVA
       pm.send('modelV2', modelv2_send)
