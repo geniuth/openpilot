@@ -112,7 +112,8 @@ def selected_big_model(bundled: Path, root: Path | None = None) -> tuple[Path, s
   # KOVA kova_up10_1215 4부 (janpoo 12/16 08:45:19 '모델도 새 모델을 썼으면해'): a stored model the shipped list marks runtime 'mismatch'
   # (built for another tinygrad: comma 1.0's tinygrad 9ae5c0bd cannot unpickle the ec91b74b models) is not loaded - the bundled model
   # (Springbock) runs, instead of a failed load, the onroad retry and the small model at every ignition.
-  # KOVA: 다른 tinygrad 로 만든 저장 모델(목록 'mismatch')은 안 올리고 판에 든 큰 모델(Springbock)로.
+  # kova_chestnut_1222: the bundled model is now Impala (tinygrad e63b7b7e); Springbock and Fairy Tale (9ae5c0bd) are marked so.
+  # KOVA: 다른 tinygrad 로 만든 저장 모델(목록 'mismatch')은 안 올리고 판에 든 큰 모델(지금 Impala)로.
   if runtime_mismatch(active["sha256"]):
     return Path(bundled), None
   root = default_root() if root is None else Path(root)
