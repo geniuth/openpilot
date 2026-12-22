@@ -23,7 +23,7 @@ from openpilot.kovapilot.longitudinal.free_accel import FreeRoadRaise, hold_reas
 from openpilot.kovapilot.longitudinal.follow_boost import FollowBoost
 # KOVA kova_gap70_1222 (janpoo 12/22 18:47:13·18:52:48·18:54:25·19:01:44): Tesla and Hyundai following time scale by gap level and the
 # hard brake restore. KOVA: 테슬라·현대 차간 배율(성향마다 하나)·급정지 되돌림
-from openpilot.kovapilot.longitudinal.gap_scale import GapScale, gap_scale_car
+from openpilot.kovapilot.longitudinal.gap_scale import GapScale, gap_scale_car, stop_distance  # KOVA kova_stopscale_1222: stop_distance
 # KOVA kova_leadgo_1207 (janpoo 12/07 21:03:20 D, 21:15:15 승인): the candidates apart for following the lead off (launch.constrain)
 # KOVA: 앞차 따라 출발에 모델 후보와 나머지 후보를 따로 넘김
 from openpilot.kovapilot.longitudinal.launch_profile import LeadGoInputs
@@ -68,12 +68,12 @@ APPROACH_HOLD_EXCESS = 3.0   # m beyond the following gap to keep going
 APPROACH_JERK = 1.0          # m/s^3
 
 
-def get_approach_decel(lead, v_ego, t_follow, active=False):
+def get_approach_decel(lead, v_ego, t_follow, active=False, stop_dist=STOP_DISTANCE):  # KOVA kova_stopscale_1222: stop_dist
   """Constant deceleration that brings v_ego to the lead speed exactly at the following gap, or None."""
   if not lead.present:
     return None
   closing = v_ego - lead.vLead
-  excess = lead.dRel - (t_follow * lead.vLead + STOP_DISTANCE)
+  excess = lead.dRel - (t_follow * lead.vLead + stop_dist)  # KOVA kova_stopscale_1222: the frame's stop distance (6 m other brands)
   min_closing, min_excess = (APPROACH_HOLD_CLOSING, APPROACH_HOLD_EXCESS) if active else (APPROACH_MIN_CLOSING, APPROACH_MIN_EXCESS)
   if closing < min_closing or excess < min_excess:
     return None
@@ -116,6 +116,7 @@ class PlannerAddon:
     # KOVA kova_gap70_1222: the frame's following time scale (1.0 on other brands), set before the MPC runs
     self.kova_gap = GapScale(dt, gap_scale_car(CP))
     self.kova_gap_scale = 1.0
+    self.kova_stop_distance = STOP_DISTANCE  # KOVA kova_stopscale_1222: the frame's stop distance (6 m other brands). KOVA: 그 장 멈춤 거리
     self.stopped_lead_brake = StoppedLeadBrake(dt)  # KOVA kova_stopaeb2_1206 E1
     self.stopped_lead_braking = False
     self.stopped_lead_release = BrakeRelease(dt)  # KOVA kova_e1side_1206: E1 released over 0.2 s
@@ -140,6 +141,10 @@ class PlannerAddon:
     # t_follow), the early approach, the follow boost and the lane change speed. KOVA: 그 장 차간 배율을 먼저 셈
     self.kova_gap_scale = self.kova_gap.update(personality, sm['radarState'].leadOne)
     self.mpc.kova_gap_scale = self.kova_gap_scale
+    # KOVA kova_stopscale_1222 (janpoo 12/22 20:52:15 'B'): the stop distance x the same scale for the MPC, its radar fallback range,
+    # the early approach and the follow boost (6 m on other brands and while the restore holds). KOVA: 멈춤 6 m 도 그 장 배율로
+    self.kova_stop_distance = stop_distance(self.kova_gap_scale, STOP_DISTANCE)
+    self.mpc.kova_stop_distance = self.kova_stop_distance
     lane_change_eligible = (lane_change_speed is not None and self.CP.openpilotLongitudinalControl and not self.CP.dashcamOnly)
     self.lane_change_plan = None
     if lane_change_eligible:
@@ -333,7 +338,8 @@ class PlannerAddon:
     a_e2e_now = candidates[2][0]
     a_e2e_follow = self.follow_boost.update(enabled=caps_enabled and not self.kova_stock_plan, lead=sm['radarState'].leadOne, v_ego=v_ego,
                                             a_e2e=a_e2e_now, should_stop_e2e=output_should_stop_e2e, held=capped,
-                                            personality=personality, t_follow_scale=self.kova_gap_scale)  # KOVA kova_gap70_1222
+                                            personality=personality, t_follow_scale=self.kova_gap_scale,  # KOVA kova_gap70_1222
+                                            stop_dist=self.kova_stop_distance)  # KOVA kova_stopscale_1222
     if a_e2e_follow != a_e2e_now:
       candidates[2] = (a_e2e_follow, LongitudinalPlanSource.e2e, output_should_stop_e2e)
 
@@ -408,7 +414,7 @@ class PlannerAddon:
     t_follow = get_T_FOLLOW(personality) * self.kova_gap_scale  # KOVA kova_gap70_1222: the frame's gap scale (1.0 other brands)
     a_req = None
     for lead in (radarstate.leadOne, radarstate.leadTwo):
-      a = get_approach_decel(lead, v_ego, t_follow, self.approach_active)
+      a = get_approach_decel(lead, v_ego, t_follow, self.approach_active, self.kova_stop_distance)  # KOVA kova_stopscale_1222
       if a is not None and (a_req is None or a > a_req):
         a_req = a
     if self.approach_active:

@@ -19,6 +19,7 @@ KOVA: 앞차가 멀어질 때(빨라질 때)만 모델 후보에 칸별로 조�
 from math import isfinite
 
 from openpilot.cereal import log
+from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import STOP_DISTANCE  # KOVA kova_stopscale_1222
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import (get_T_FOLLOW, get_safe_obstacle_distance,
                                                                               get_stopped_equivalence_factor)
 
@@ -45,11 +46,15 @@ def follow_boost_values(personality) -> tuple[float, float]:
   return next((v for level, v in FOLLOW_BOOST.items() if personality == level), FOLLOW_BOOST_DEFAULT)
 
 
-def following_distance(v_ego: float, v_lead: float, personality, t_follow_scale: float = 1.0) -> float:
+def following_distance(v_ego: float, v_lead: float, personality, t_follow_scale: float = 1.0,
+                       stop_dist: float = STOP_DISTANCE) -> float:  # KOVA kova_stopscale_1222: stop_dist
   """The lead MPC's distance at these speeds for the gap level (long_mpc: safe obstacle distance - the lead's stopping one).
   KOVA kova_gap70_1222: t_follow_scale = the planner's gap scale of the frame (gap_scale.py, 1.0 other brands)."""
   t_follow = get_T_FOLLOW(personality if personality is not None else Personality.standard) * t_follow_scale
-  return get_safe_obstacle_distance(v_ego, t_follow) - get_stopped_equivalence_factor(v_lead)
+  distance = get_safe_obstacle_distance(v_ego, t_follow) - get_stopped_equivalence_factor(v_lead)
+  if stop_dist != STOP_DISTANCE:  # KOVA kova_stopscale_1222: the frame's stop distance (6 m x the scale). KOVA: 그 장 멈춤 거리
+    distance -= STOP_DISTANCE - stop_dist
+  return distance
 
 
 class FollowBoost:
@@ -61,7 +66,7 @@ class FollowBoost:
     self.active = False
     self.boost = 0.0
 
-  def _gate(self, lead, v_ego: float, personality, t_follow_scale: float = 1.0) -> bool:
+  def _gate(self, lead, v_ego: float, personality, t_follow_scale: float = 1.0, stop_dist: float = STOP_DISTANCE) -> bool:
     if lead is None or not getattr(lead, 'present', False) or not getattr(lead, 'radar', False):
       return False
     values = (lead.dRel, lead.vLead, lead.aLeadK, lead.modelProb)
@@ -70,13 +75,13 @@ class FollowBoost:
     rel, acc = (START_REL_SPEED, START_LEAD_ACCEL) if not self.active else (HOLD_REL_SPEED, HOLD_LEAD_ACCEL)
     if lead.vLead - v_ego < rel or lead.aLeadK < acc:
       return False
-    return lead.dRel >= following_distance(v_ego, lead.vLead, personality, t_follow_scale)
+    return lead.dRel >= following_distance(v_ego, lead.vLead, personality, t_follow_scale, stop_dist)
 
   def update(self, *, enabled: bool, lead, v_ego: float, a_e2e: float, should_stop_e2e: bool, held: bool, personality,
-             t_follow_scale: float = 1.0) -> float:  # KOVA kova_gap70_1222: t_follow_scale
+             t_follow_scale: float = 1.0, stop_dist: float = STOP_DISTANCE) -> float:  # KOVA kova_gap70_1222·kova_stopscale_1222
     """The model candidate: a_e2e, or a_e2e + the boost while following a lead that pulls away."""
     ok = (enabled and not held and not should_stop_e2e and isfinite(v_ego) and v_ego >= MIN_SPEED and isfinite(a_e2e) and
-          a_e2e >= 0.0 and self._gate(lead, v_ego, personality, t_follow_scale))
+          a_e2e >= 0.0 and self._gate(lead, v_ego, personality, t_follow_scale, stop_dist))
     if not ok:
       self.reset()
       return a_e2e

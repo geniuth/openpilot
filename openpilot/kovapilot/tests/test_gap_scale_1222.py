@@ -3,6 +3,8 @@
 Tesla and Hyundai (Kia, Genesis) following time x 0.70 / 0.75 / 0.80 / 0.85 by gap level at every speed (6 m stop distance stays), the
 hard brake restore (1.0 at once when the lead brakes hard, back over 3 s after 2 s calm), every other brand the same bytes.
 KOVA kova_gap70_1222: 테슬라·현대 차간 배율(성향마다 하나)·급정지 되돌림·그 밖 브랜드 바이트 같음 시험.
+KOVA kova_stopscale_1222 (janpoo 12/22 20:52:15 'B'): the expected distances of test_following_distance_numbers have the stop distance
+x the scale too (13.3 -> 11.5 m ...). KOVA: 따라가는 거리 기대값만 멈춤 6 m x 배율로 바꿈.
 """
 from types import SimpleNamespace
 
@@ -67,15 +69,16 @@ def test_scale_cars():
 
 
 @pytest.mark.parametrize("level, kph, metres", [
-  (P.aggressive, 30, 13.3), (P.aggressive, 50, 18.2), (P.aggressive, 100, 30.3), (P.aggressive, 120, 35.2),
-  (P.standard, 50, 21.1), (P.standard, 100, 36.2), (P.relaxed, 100, 44.9), (P.moreRelaxed, 100, 53.2),
+  (P.aggressive, 30, 11.5), (P.aggressive, 50, 16.4), (P.aggressive, 100, 28.5), (P.aggressive, 120, 33.4),
+  (P.standard, 50, 19.6), (P.standard, 100, 34.7), (P.relaxed, 100, 43.7), (P.moreRelaxed, 100, 52.3),
 ])
 def test_following_distance_numbers(level, kph, metres):
-  # the lead MPC distance at equal speed: T x scale x v + 6 m (long_mpc: safe obstacle distance - the lead's stopping one)
+  # the lead MPC distance at equal speed: T x scale x v + 6 m x scale (kova_stopscale_1222; long_mpc: safe obstacle distance - the
+  # lead's stopping one)
   if level == P.relaxed and upstream_v10.GAP_RELAXED_145:
     pytest.skip("relaxed 1.45 s with GAP_RELAXED_145 on")
   v = kph * CV.KPH_TO_MS
-  assert round(get_T_FOLLOW(level) * gs.table_scale(level) * v + STOP_DISTANCE, 1) == metres
+  assert round(get_T_FOLLOW(level) * gs.table_scale(level) * v + gs.stop_distance(gs.table_scale(level), STOP_DISTANCE), 1) == metres
   assert round(get_T_FOLLOW(level) * gs.table_scale(level), 4) == {P.aggressive: 0.875, P.standard: 1.0875, P.relaxed: 1.4,
                                                                    P.moreRelaxed: 1.7}[level]
 

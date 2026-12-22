@@ -19,6 +19,11 @@ KOVA kova_gap70_1222: 테슬라·현대(기아·제네시스) 콤마 종방향 �
 KOVA kova_gap70_1222: 급정지 되돌림 — 앞차가 -2.0 m/s² 넘게 서거나(aLeadK) 다가가며(vRel < -0.5 m/s) 부딪힐 때까지 2.5 초 밑이면 그 장부터
 배율 1.0(원래 간격). 앞차가 잠잠(가속 > -0.5 이고 4 초 넘게 남거나 안 다가감)하거나 없음이 2 초 이어지면 3 초에 걸쳐 배율로 돌아감.
 감속 한계·저크·FCW·AEB·충돌 셈은 그대로 — 목표 간격만 바뀌어 더 일찍 감속을 시작할 뿐, 한계보다 세게는 못 함.
+KOVA kova_stopscale_1222 (janpoo 12/22 20:52:15 'B'): the 6 m stop distance scales the same way (stop_distance: 4.2 / 4.5 /
+4.8 / 5.1 m, 6 m while the restore holds and back along the ramp) in the MPC (long_mpc KOVA block), the radar fallback range,
+the early approach and the follow boost; the lane change speed keeps its own 6 m. The '6 m stop distance stays' above is replaced.
+KOVA kova_stopscale_1222: 멈춤 6 m 도 같은 배율(가까움 4.2·보통 4.5·멂 4.8·더 멂 5.1 m, 되돌림 동안 6 m, 풀린 뒤 3 초 오르막도
+배율 따라) — 위 '멈춤 6 m 그대로' 는 이것으로 갈음, 차로 변경 자리 셈은 6 m 그대로, 그 밖 브랜드 6 m 바이트 같음.
 """
 from math import isfinite
 
@@ -65,6 +70,12 @@ def table_scale(personality, table=None) -> float:
   if level is None:
     return 1.0
   return float((GAP_SCALE if table is None else table)[level])
+
+
+def stop_distance(scale: float, base: float) -> float:
+  """KOVA kova_stopscale_1222: the stop distance of the frame - base (long_mpc STOP_DISTANCE, 6 m) x the frame's scale, base
+  itself at 1.0 (every other brand, the restore: the same bytes). KOVA: 그 장 멈춤 거리 = 6 m x 그 장 배율."""
+  return float(base) if scale == 1.0 else float(base) * float(scale)
 
 
 def _time_to_collision(lead) -> float | None:
