@@ -23,6 +23,7 @@ from openpilot.kovapilot.bridges.auto_cruise_press import AutoCruisePressReader,
 from openpilot.kovapilot.bridges.auto_engage_runtime import (QUIET_BRAKE_ALERT_TYPES, QUIET_ENGAGE_ALERT_TYPES, AutoEngageRuntime,
                                                              without_brake_sounds, without_engage_sound)
 from openpilot.kovapilot.bridges.driver_monitoring import monitoring_is_disabled
+from openpilot.kovapilot.bridges.steer_stop_warning import SteerStopWarning, end_stop_alerts  # KOVA kova_steerfix_1223, 1223c
 from openpilot.kovapilot.lateral.auto_lane_change import lane_change_blocked_alert
 from openpilot.kovapilot.longitudinal.launch_profile import LeadGoState, lead_go_event  # KOVA kova_leadgo_1207: 앞차 떠남 알림
 from openpilot.kovapilot.models.small_first import small_model_first_running  # KOVA kova_smallfirst_1217
@@ -49,6 +50,7 @@ LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
 EventName = log.OnroadEvent.EventName
 ButtonType = car.CarState.ButtonEvent.Type
+OpenpilotState = log.SelfdriveState.OpenpilotState  # KOVA kova_steerfix_1223
 
 # KOVA kova_lcfix_1203 (cruise fault B, janpoo 12/03 09:27): with openpilot longitudinal engaged, a fresh pandaStates (sent
 # after the carState of the engagement) without controlsAllowed for this many steps ends cruise at once (cruiseDisabled,
@@ -117,6 +119,11 @@ class SelfdriveDAddon:
   # KOVA kova_offalert_1222 (janpoo 12/22 19:47:46 '4.A'): the wait of a big model failure in Park for the ignition off (update_events,
   # made in _kova_init; a SelfdriveD made without __init__ has none = the stock alert as it is). KOVA: P 에서 큰 모델 실패는 시동 꺼짐을 기다림
   big_model_park_hold: BigModelParkHold | None = None
+  # KOVA kova_steerfix_1223 (janpoo 12/23 07:47:24 '2. A'): the one rule for a comma steering stop (made in _kova_init; a SelfdriveD made
+  # without __init__ has none = no rule) and the cruise state before this step's state machine (_kova_before_state)
+  # KOVA: 콤마 조향 멈춤 한 규칙(_kova_init 에서 만듦) · 이번 걸음 상태 기계 전 크루즈 상태
+  steer_stop: SteerStopWarning | None = None
+  kova_state_before = None
 
   def _kova_init(self) -> None:
     """Right after the stock StateMachine (as these were in SelfdriveD.__init__)."""
@@ -145,6 +152,8 @@ class SelfdriveDAddon:
     self.auto_cruise_press = AutoCruisePressReader() if self.auto_engage is not None and self.auto_engage.stock else None
     # KOVA kova_offalert_1222: a big model failure in Park waits for the ignition off (models/big_model_park_hold.py)
     self.big_model_park_hold = BigModelParkHold()
+    # KOVA kova_steerfix_1223: the comma steering stop rule (bridges/steer_stop_warning.py); a dashcam (passive) does not steer
+    self.steer_stop = None if self.CP.passive else SteerStopWarning()
 
   def _kova_small_first_loading(self, loading: bool) -> bool:
     """KOVA kova_smallfirst_1217 (janpoo 12/17 08:08:24 D1, D4): ChestnutLoading as update_events takes it. With the small model first
@@ -400,6 +409,9 @@ class SelfdriveDAddon:
     # KOVA: comma is getting ready after ignition until it can engage (janpoo 11/30 08:45)
     if self.auto_engage is not None and self.auto_engage.preparing:
       self.events.add(EventName.commaPreparing)
+    # KOVA kova_steerfix_1223: the cruise state before the state machine (the end of a soft disable, _kova_steer_stop)
+    state_machine = getattr(self, "state_machine", None)
+    self.kova_state_before = state_machine.state if state_machine is not None else None
     was_enabled = self.enabled
     return driver_enable, was_enabled
 
@@ -411,6 +423,19 @@ class SelfdriveDAddon:
         ET.NO_ENTRY not in self.state_machine.current_alert_types):
       self.state_machine.current_alert_types.append(ET.NO_ENTRY)
 
+  def _kova_steer_stop(self, CS) -> bool:
+    """KOVA kova_steerfix_1223 (janpoo 12/23 07:47:24 '2. A', 05:45:34 글 1585035597142171771): right after always-on lateral, before the quiet
+    sounds and the alerts - at the step comma steering stops (the carControl.latActive controlsd makes from this step) the cause is looked
+    at once: a defined pause, the driver turning it off, a take control alert already there or a steering motor fault that began with the
+    wheel held warn nothing; every other stop warns now, 'TAKE CONTROL / Steering Off' (bridges/steer_stop_warning.py). True = warned now.
+    KOVA: 콤마 조향이 멈추는 걸음에 한 곳에서 까닭을 가림 — 쉴·운전자 끔·이미 뜬 경고·핸들 잡은 채 시작된 모터 오류는 0, 그 밖은 그 순간 경고."""
+    if self.steer_stop is None or self.CP.passive or not self.initialized:
+      return False
+    soft_disable_ended = (self.kova_state_before == OpenpilotState.softDisabling and
+                          self.state_machine.state == OpenpilotState.disabled)
+    return self.steer_stop.update(self.CP, CS, self.events, self.state_machine.current_alert_types, active=self.active,
+                                  runtime=self.always_lateral, soft_disable_ended=soft_disable_ended)
+
   def _kova_after_state(self, CS, driver_enable: bool, was_enabled: bool) -> tuple[bool, bool]:
     """After the state machine, before the alerts: the engagement time, always-on lateral and the quiet sounds (step)."""
     if self.enabled and not was_enabled:
@@ -420,8 +445,17 @@ class SelfdriveDAddon:
       self.always_lateral.update(CS, self.sm, self.events, self.enabled, self.initialized,
                                  self.auto_engage is not None and not self.auto_engage.requested, time.monotonic_ns())
       self._kova_settings_refused_press()  # KOVA kova_kovaweb_1216_fix3b (D9 A)
+      # KOVA kova_steerfix_1223c (janpoo 12/23 10:30:22 '12. C'): on again by itself in this step - our 'TAKE CONTROL' alerts of that stop
+      # still on the screen end here, before this step's alerts are picked (its engage sound plays out; the stock alerts stay)
+      # KOVA kova_steerfix_1223c: 저절로 다시 켜는 걸음에 화면에 남은 우리 경고 둘 끝(알림 고르기 전, 순정 알림 그대로)
+      alert_manager = getattr(self, "AM", None)
+      if getattr(self.always_lateral, "rearmed", False) is True and alert_manager is not None:
+        end_stop_alerts(alert_manager)
+    # KOVA kova_steerfix_1223: the comma steering stop rule, before the quiet brake: a warned stop keeps every sound (the brake removes
+    # sounds only when the steering goes on). KOVA kova_steerfix_1223: 멈춤 경고 먼저 — 경고한 멈춤엔 브레이크 소리 지우기 0
+    stop_warned = self._kova_steer_stop(CS)
     # KOVA: with the automatic engagement on, the brake ending cruise plays no sound (the Tesla stock automatic cruise too, kova_engagesound_1220)
-    quiet_brake = self.auto_engage is not None and self.auto_engage.quiet_brake_disengage(
+    quiet_brake = not stop_warned and self.auto_engage is not None and self.auto_engage.quiet_brake_disengage(
       CS, self.events, was_enabled=was_enabled, enabled=self.enabled)
     # KOVA: comma engaging by itself (brake release, accelerator, the automatic start) plays no engage sound (janpoo 12/02 15:36), the first
     # engagement of this ignition does (kova_engagesound_1220, janpoo 12/20 13:47:22 A)

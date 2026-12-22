@@ -107,6 +107,32 @@ def kova_events() -> dict:
         Priority.MID, VisualAlert.steerRequired, AudibleAlert.warningSoft, 2.),
     },
 
+    # KOVA kova_steerfix_1223 (janpoo 12/23 07:47:24 '2. A', 05:45:34 글 1585035597142171771 '오류로 인해 조향이 꺼질때 경고가 나야'): comma
+    # steering stopped by a fault, or by a cruise end after a fault released the steering that outlives cruise, whatever turned the
+    # steering on (the one rule in selfdrived, bridges/steer_stop_warning.py). The size, sound and time of alwaysLateralUnavailable above,
+    # one priority up (HIGH): the brake ending cruise in the same step adds its empty disengage alert (MID), which would otherwise hide it
+    # for its 0.2 s. KOVA: 오류로 콤마 조향이 멈춘 순간 'TAKE CONTROL / Steering Off'(mid·warningSoft·2초, 순위 HIGH — 같은 걸음 브레이크의
+    # 빈 해제 알림(MID 0.2초)에 안 가려짐)
+    EventName.kovaSteeringFaultOff: {
+      ET.PERMANENT: Alert(
+        "TAKE CONTROL",
+        "Steering Off",
+        AlertStatus.userPrompt, AlertSize.mid,
+        Priority.HIGH, VisualAlert.steerRequired, AudibleAlert.warningSoft, 2.),
+    },
+    # KOVA kova_steerfix_1223b (janpoo 12/23 10:00:03 글 1585099638078177386 '9. B'): turned on again by itself after a fault release with
+    # cruise off, comma steering again - one short engage sound like the stock engagement, no text and no size (decision 4 unanswered:
+    # nothing shown). HIGH like kovaSteeringFaultOff, so a 'TAKE CONTROL' of ours still on the screen does not hide it (same priority:
+    # the later one shows); 1 s = engage.wav, so the sound plays out. KOVA: 크루즈 꺼진 채 저절로 다시 켜 조향 = 짧은 켜짐 소리 하나(글 0) ·
+    # 순위 HIGH(화면에 남은 우리 TAKE CONTROL 에 안 묻힘, 같은 순위면 늦게 온 것) · 1초(engage.wav 길이)
+    EventName.kovaSteeringResumed: {
+      ET.PERMANENT: Alert(
+        "",
+        "",
+        AlertStatus.normal, AlertSize.none,
+        Priority.HIGH, VisualAlert.none, AudibleAlert.engage, 1.),
+    },
+
     # KOVA: comma is getting ready after ignition until it can engage (janpoo 11/30 07:52, 08:45: not only the automatic
     # cruise), whatever the automatic cruise preference, the gear or the longitudinal mode. Small, no sound, lowest
     # priority (the startup alert stays first); gone as soon as the start-up is over or openpilot engages. The UI shows it

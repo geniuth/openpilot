@@ -13,12 +13,30 @@ This runtime owns the openpilot side, which must stay within that permission:
   turns it on again, like any steering that is off (vault 10-Rules/FEATURE_DEFINITIONS.md: "크루즈가 켜질 때 조향이 꺼져
   있으면 같이 켠다"). Before, with cruise engaged the press only disarmed always-on lateral and cruise kept steering.
 - disarm (needs a new request): LFA button again, a system or steering fault (as
-  openpilot would soft or immediately disable), terminal driver monitoring alert or lockout,
+  openpilot would immediately disable, or soft disable lasting more than SOFT_FAULT_HOLD_NS), terminal driver monitoring alert or lockout,
   or panda safety blocking our steering frames in two pandaStates intervals in a row (copies of stock frames that panda
   drops by design, counted in carState.copyTxRejected, are not our steering: in the 11/29 drive they alone turned it off
   8 times; in 000007b0 the uncounted camera MDPS mirror copies 0xEA twice, opendbc now counts them).
 - alert: turned off by the driver (LFA button) it shows the small "Always-on Steering Off" with the short disengage
   sound; any other cause, also a real fault at the same moment as a gear change, warns with "TAKE CONTROL" (janpoo 11/28).
+- KOVA kova_steerfix_1223 (janpoo 12/23 07:47:24 '1. A 2. A 3.B 6.A 7.A 8.A', 글 1585066257131241623): a SOFT_DISABLE fault is a fault only
+  after SOFT_FAULT_HOLD_NS (0.5 s) in a row - shorter, steering goes on and nothing is released (the 0.06 s locationd errors of the 12/21
+  and 12/22 drives released it silently and the next brake press stopped the steering without a warning); a SOFT_DISABLE event that
+  is not there every step while its cause lasts (only with cruise engaged, once, or latched - SOFT_AT_ONCE_EVENTS, the big model
+  failure) is a fault at once as before; released while cruise is engaged it stays silent as before (cruise steers on, the stock
+  alert shows); released by a held SOFT_DISABLE fault it turns on again by itself after FAULT_REARM_NS (1 s) of normal (not after
+  IMMEDIATE_DISABLE, SOFT_AT_ONCE_EVENTS, panda blocking or the terminal driver monitoring, a driver off, P or R; with cruise off and
+  steering again at once one short engage sound, kovaSteeringResumed, janpoo 12/23 10:00:03 '9. B'). The warning when
+  the steering itself stops is one rule in selfdrived (bridges/steer_stop_warning.py).
+  KOVA kova_steerfix_1223: SOFT 오류는 0.5초 넘게 이어질 때만 오류(그 안은 조향 계속·풀림 0) · 크루즈 켜짐 때만·한 번만·붙잡아 두는 SOFT(큰 모델 실패 등)는
+  지금처럼 곧바로·다시 안 켬 · 크루즈 켜진 채 풀리면 지금처럼 조용(조향은 크루즈가 이어 감) · 0.5초 넘는 SOFT 오류로 풀린 뒤 1초 넘게 정상이면
+  저절로 다시 켬(큰 오류·운전자 끔·P·R 뒤엔 안 켬) · 조향이 실제로 멈출 때 경고는 selfdrived 한 곳.
+  KOVA kova_steerfix_1223c (janpoo 12/23 10:30:22 '12. C 13. B', 글 1585107266560856126): the 0.5 s are counted over the last
+  SOFT_FAULT_WINDOW_NS (1 s) - a fault that flickers (a clean step now and then) is a fault once its steps of that second pass 0.5 s,
+  at a step with the fault (13 B); at the step it turns on again by itself, our 'TAKE CONTROL' alerts of that stop still on the screen
+  end (12 C, selfdrived: rearmed).
+  KOVA kova_steerfix_1223c: 0.5초는 최근 1초 안 오류 걸음 합(깜빡이는 오류도 잡음, 그 걸음에 오류가 있을 때만) · 저절로 다시 켜는 걸음에
+  화면에 남은 우리 'TAKE CONTROL' 경고 끝(selfdrived).
 - a gear change to N, P or R alone pauses it silently and it resumes back in Drive, whatever the automatic cruise
   setting (janpoo 11/29, vault 10-Rules/FEATURE_DEFINITIONS.md; before only with the automatic engagement on). sunnypilot
   MADS pauses in wrongGear/reverseGear and resumes (mads.py:128-133, state.py paused); carrot steers whenever the gear is
@@ -83,6 +101,8 @@ This runtime owns the openpilot side, which must stay within that permission:
   끝(TACC 다시 켤 때까지): 핸들 세게·두 페달 몸짓·메뉴 오토스티어 켬 = 작은 'Always-on Steering Off', 달리며 문·벨트·시속 9 km 넘어 N·P =
   곧바로 'TAKE CONTROL'(bfayers 3초 경고 길 없음). 쉼 그대로(N·P·R·정차 중 문·벨트), 브레이크 홀드·주차 브레이크 칸 없음.
 """
+from collections import deque
+
 from openpilot.cereal import log
 from opendbc.car.structs import car
 from openpilot.kovapilot.bridges.driver_monitoring import monitoring_is_disabled
@@ -125,6 +145,43 @@ PAUSE_EVENTS = GEAR_CHANGE_EVENTS | DRIVER_CONDITION_EVENTS
 # longer it is a fault as before (a lost gear signal, "TAKE CONTROL"). 0 = the old behavior (an unknown gear is a fault at once).
 # KOVA kova_sorrev_1219: 레버 칸 사이 짧은 기어 모름 0.5초(50걸음) 안 = 기어 바꾸는 중(쉬기), 넘으면 지금처럼 끔·경고, 0 = 옛 동작
 GEAR_UNKNOWN_PAUSE_NS = 500_000_000
+# KOVA kova_steerfix_1223 (janpoo 12/23 07:47:24 '1. A', 글 1585066257131241623): a SOFT_DISABLE fault (the same events as before: cruise only
+# events and the driver's belt and door left out) is a fault only once it has lasted more than this long, counted in runtime steps
+# (STEP_NS) like the unknown gear above, over SOFT_FAULT_WINDOW_NS below (kova_steerfix_1223c). Up to this long it is no fault at all
+# (system_fault, the pause judgement and the departure fault alike): steering goes on with cruise engaged, alone and at the brake. The 7
+# faults measured in the 12/21 and 12/22 drives (all locationd) lasted 0.059 to 0.12 s (kova_steeroff_1223 RESULT 3절); cruise itself keeps
+# its stock 3 s. IMMEDIATE_DISABLE, panda blocking our frames and the terminal driver monitoring stay at once. 0 = the old behavior (one
+# step is a fault).
+# KOVA kova_steerfix_1223: SOFT_DISABLE 종류 오류는 0.5초(50걸음) 넘을 때만 오류 — 그 안은 조향 계속·풀림 0(잰 오류 7번 0.059~0.12초).
+# IMMEDIATE·판다 막음·운전자 감시 끝은 그대로 곧바로, 0 = 옛 동작.
+SOFT_FAULT_HOLD_NS = 500_000_000
+# KOVA kova_steerfix_1223c (janpoo 12/23 10:30:22 '13. B', 글 1585107266560856126; parent check chk_flicker 10:26:54): the hold above counts
+# the fault steps of the last this long (this step included), and only at a step with the fault: a fault in a row is a fault at the same
+# step as before (0.51 s), a short one alone (0.06 to 0.12 s) is held as before, and one that flickers (one clean 10 ms step now and
+# then: 0.45 s fault / 0.01 s clean is 98 % fault) is a fault once its steps of that second pass the hold - before, every clean step
+# started over and such a fault never ended the steering. A step without the fault is never one, whatever the window holds (with the
+# hold 0: one step is a fault, a clean step is none = the old behavior). Never shorter than the hold plus one step.
+# KOVA kova_steerfix_1223c: SOFT 오류는 그 걸음에 오류가 있고 최근 1초(100걸음) 안 오류 걸음 합이 0.5초를 넘을 때 오류 — 이어진 오류는
+# 지금과 같은 걸음, 따로 난 짧은 오류는 그대로 버팀, 깜빡이는 오류(98 %)도 잡음. 오류 없는 걸음은 오류 아님(HOLD 0 = 옛 동작)
+SOFT_FAULT_WINDOW_NS = 1_000_000_000
+# KOVA kova_steerfix_1223b: SOFT_DISABLE events that selfdrived does not add every step while their cause lasts, so holding them back says
+# nothing about a short fault: they stay a fault at once (like IMMEDIATE_DISABLE) and never turn it on again by themselves. Every
+# SOFT_DISABLE event of selfdrive/selfdrived/events.py was looked at (kovapilot/addon/events.py has none): bigModelFailed comes once at a
+# new failure (selfdrived.py update_events) and every step only while big_model_active, which ends when openpilot is not engaged
+# unless modelV2 is gone - with cruise off one step, with cruise engaged until the stock soft disable ends cruise, and in Park it is
+# held up to 0.5 s and added once (models/big_model_park_hold.py); excessiveActuation is latched until the car restarts once found;
+# steerTimeLimit is added nowhere (selfdrive/car/car_events.py, commented out), so its form is not known. The other SOFT_DISABLE
+# events come every step while their cause lasts (cameras, locationd, paramsd, posenet, communication, the steering motor fault, ...).
+# KOVA kova_steerfix_1223b: 크루즈 켜짐 때만·한 번만·붙잡아 두는(또는 내는 곳 없는) SOFT 사건 = 지금처럼 곧바로 오류·다시 안 켬(큰 모델 실패 등)
+SOFT_AT_ONCE_EVENTS = frozenset((EventName.bigModelFailed, EventName.excessiveActuation, EventName.steerTimeLimit))
+# KOVA kova_steerfix_1223 (janpoo 12/23 07:47:24 '3.B'): released by such a SOFT_DISABLE fault alone, always-on lateral turns on again by
+# itself once everything has been normal more than this long in a row (no SOFT_DISABLE or IMMEDIATE_DISABLE event as above, no panda
+# blocking, no entry block, no terminal driver monitoring), with cruise engaged (cruise steers then) or not (it steers again). Not after
+# IMMEDIATE_DISABLE, panda blocking or the terminal driver monitoring (the driver turns it on again, as before), nor once the driver
+# turned it off (LFA, the MAIN, CANCEL, the Tesla driver off) or chose P or R meanwhile, nor when it is on again some other way.
+# 0 = the old behavior (it never turns on again by itself).
+# KOVA kova_steerfix_1223: 0.5초 넘는 SOFT 오류로만 풀렸으면 1초 넘게 정상일 때 저절로 다시 켬 — 큰 오류·운전자 끔·P·R 뒤엔 안 켬, 0 = 다시 켬 끔(옛 동작).
+FAULT_REARM_NS = 1_000_000_000
 # Panda safety blocking this many frames between two pandaStates while we steer means it
 # does not allow our lateral control (a single frame can race a brake press). Rejected stock-frame
 # copies (carState.copyTxRejected) are left out, like sunnypilot MADS looks at panda's lateral
@@ -163,6 +220,31 @@ def steering_requested(ss, kss=None) -> bool:
 
 def has_event_type(events, event_type: str, ignored=frozenset()) -> bool:
   return any(event_type in EVENTS.get(name, {}) for name in events.names if name not in NOT_LATERAL_EVENTS and name not in ignored)
+
+
+def soft_fault_held(steps: int) -> bool:
+  """KOVA kova_steerfix_1223: a SOFT_DISABLE fault seen this many steps (of the window, kova_steerfix_1223c) has lasted more than
+  SOFT_FAULT_HOLD_NS. KOVA: 오류 걸음 수로 0.5초를 넘었나."""
+  return steps * STEP_NS > SOFT_FAULT_HOLD_NS
+
+
+class SoftFaultWindow:
+  """KOVA kova_steerfix_1223c (janpoo 12/23 10:30:22 '13. B'): the SOFT_DISABLE fault steps of the last SOFT_FAULT_WINDOW_NS, this step
+  included (one update per runtime step). KOVA kova_steerfix_1223c: 최근 1초 안 오류 걸음."""
+
+  def __init__(self) -> None:
+    self.step = 0
+    self.fault_steps: deque[int] = deque()  # the step numbers with the fault, oldest first
+
+  def update(self, fault: bool) -> bool:
+    """True = a fault now: the fault in this step and more than SOFT_FAULT_HOLD_NS of fault steps in the window."""
+    self.step += 1
+    if fault:
+      self.fault_steps.append(self.step)
+    window_steps = max(SOFT_FAULT_WINDOW_NS, SOFT_FAULT_HOLD_NS + STEP_NS) // STEP_NS
+    while self.fault_steps and self.fault_steps[0] <= self.step - window_steps:
+      self.fault_steps.popleft()
+    return fault and soft_fault_held(len(self.fault_steps))
 
 
 class PedalGesture:
@@ -235,6 +317,20 @@ class AlwaysLateralRuntime:
     self.pedal_gesture = PedalGesture()
     # KOVA kova_kovaweb_1216_fix3b (D9 A): an LFA press refused in this step for SETTINGS_NOT_APPLIED (selfdrived shows the entry block)
     self.refused_press = False
+    # KOVA kova_steerfix_1223: steps with a SOFT_DISABLE fault (as system_fault and as the pause judgement leave events out; over the last
+    # SOFT_FAULT_WINDOW_NS since kova_steerfix_1223c), steps in a row with everything normal (FAULT_REARM_NS), released by such a SOFT
+    # fault and waiting to turn on again, released by any cause but the driver and not on again since (selfdrived warns when the steering
+    # then stops at a cruise end), the driver turned it off in this step.
+    # KOVA kova_steerfix_1223: SOFT 오류 걸음(최근 1초) · 정상 이어진 걸음 · 다시 켤 차례 · 운전자 아닌 까닭으로 풀림 · 이번 걸음 운전자 끔
+    self.soft_faults = SoftFaultWindow()
+    self.soft_pause_faults = SoftFaultWindow()
+    self.normal_steps = 0
+    self.rearm_pending = False
+    self.fault_released = False
+    self.driver_ended = False
+    # KOVA kova_steerfix_1223c (janpoo 12/23 10:30:22 '12. C'): turned on again by itself in this step (FAULT_REARM_NS) and by nothing else -
+    # selfdrived ends our 'TAKE CONTROL' alerts still on the screen. KOVA kova_steerfix_1223c: 이번 걸음 저절로만 다시 켬
+    self.rearmed = False
 
   @property
   def engaged(self) -> bool:
@@ -330,6 +426,8 @@ class AlwaysLateralRuntime:
   def update(self, CS, sm, events, enabled: bool, initialized=False, auto_cruise_off=False, now_ns=0) -> None:
     """Call once per selfdrived step after the state machine; adds the alert events."""
     self.refused_press = False  # KOVA kova_kovaweb_1216_fix3b
+    self.driver_ended = False  # KOVA kova_steerfix_1223
+    self.rearmed = False  # KOVA kova_steerfix_1223c
     if not self.available:
       return
 
@@ -356,12 +454,30 @@ class AlwaysLateralRuntime:
     dm_terminal = not monitoring_is_disabled(sm) and (dm.lockout or dm.alertLevel == AlertLevel.three)
     park_or_reverse = CS.gearShifter in (GearShifter.park, GearShifter.reverse)
     rejected = self._safety_rejected(sm, CS, self.active and not enabled)
-    system_fault = (has_event_type(events, ET.IMMEDIATE_DISABLE, DRIVER_CONDITION_EVENTS) or
-                    has_event_type(events, ET.SOFT_DISABLE, DRIVER_CONDITION_EVENTS))
+    # KOVA kova_steerfix_1223 (janpoo 12/23 07:47:24 '1. A'): a SOFT_DISABLE fault counts only past SOFT_FAULT_HOLD_NS (counted every
+    # step, also while paused); IMMEDIATE_DISABLE at once as before. KOVA kova_steerfix_1223: SOFT 는 0.5초를 넘을 때만, IMMEDIATE 는 곧바로
+    # KOVA kova_steerfix_1223b: SOFT_AT_ONCE_EVENTS (the big model failure) count as IMMEDIATE_DISABLE - at once, no turning on again.
+    # KOVA kova_steerfix_1223b: 큰 모델 실패 등은 IMMEDIATE 처럼(곧바로·다시 안 켬)
+    # KOVA kova_steerfix_1223c (janpoo 12/23 10:30:22 '13. B'): the fault steps of the last SOFT_FAULT_WINDOW_NS at a step with the fault
+    # (the pause judgement too). KOVA kova_steerfix_1223c: 그 걸음에 오류가 있고 최근 1초 안 오류 걸음이 0.5초 넘으면(쉼 판단도)
+    soft_at_once = any(name in SOFT_AT_ONCE_EVENTS for name in events.names)
+    immediate = has_event_type(events, ET.IMMEDIATE_DISABLE, DRIVER_CONDITION_EVENTS) or soft_at_once
+    soft = has_event_type(events, ET.SOFT_DISABLE, DRIVER_CONDITION_EVENTS | SOFT_AT_ONCE_EVENTS)
+    soft_fault = self.soft_faults.update(soft)
+    soft_pause_fault = self.soft_pause_faults.update(has_event_type(events, ET.SOFT_DISABLE, PAUSE_EVENTS | SOFT_AT_ONCE_EVENTS))
+    system_fault = immediate or soft_fault
     # one pause for the gear change out of Drive (janpoo 11/28) and the driver's belt or door while stopped (janpoo 11/30),
     # with nothing else wrong at that moment
-    other_fault = (dm_terminal or rejected or has_event_type(events, ET.IMMEDIATE_DISABLE, PAUSE_EVENTS) or
-                   has_event_type(events, ET.SOFT_DISABLE, PAUSE_EVENTS))
+    other_fault = (dm_terminal or rejected or has_event_type(events, ET.IMMEDIATE_DISABLE, PAUSE_EVENTS) or soft_at_once or
+                   soft_pause_fault)
+    # KOVA kova_steerfix_1223 (janpoo 12/23 07:47:24 '3.B'): the normal steps for turning on again after a SOFT fault release, and what
+    # ends that wait (a big fault, the driver's LFA, MAIN or CANCEL, the Tesla driver off or end, P or R)
+    # KOVA kova_steerfix_1223: 다시 켜기 — 정상 걸음 셈, 큰 오류·운전자 LFA·MAIN·CANCEL·테슬라 끔·P·R 이면 기다림 끝
+    normal = not (soft or immediate or rejected or dm_terminal or has_event_type(events, ET.NO_ENTRY))
+    self.normal_steps = self.normal_steps + 1 if normal else 0
+    if (immediate or rejected or dm_terminal or park_or_reverse or lfa_pressed or cancel or main_off or tesla_off or tesla_end or
+        self.driver_off):
+      self.rearm_pending = False
     driver_condition = any(name in DRIVER_CONDITION_EVENTS for name in events.names)
     # KOVA kova_sorrev_1219: a short unknown gear (the lever between two positions) is the gear change too, counted in runtime steps
     # like the CAN MAIN clock (one per carState); a known gear starts it over. KOVA kova_sorrev_1219: 짧은 기어 모름도 기어 바꾸는 중(걸음으로 셈)
@@ -398,6 +514,12 @@ class AlwaysLateralRuntime:
       (system_fault and self.departure is not None and self.departure.ready_since is not None),
     )
     request = request or departure_request
+    # KOVA kova_steerfix_1223 (janpoo 12/23 07:47:24 '3.B'): on again by itself after a SOFT fault release and FAULT_REARM_NS of normal
+    # KOVA kova_steerfix_1223: SOFT 오류로 풀린 뒤 1초 넘게 정상이면 다시 켬
+    rearm = (self.rearm_pending and not self.engaged and not settings_refused and
+             self.normal_steps * STEP_NS > FAULT_REARM_NS)
+    other_request = request
+    request = request or rearm
     self.refused_press = settings_refused and lfa_pressed and not steering
 
     was_engaged = self.engaged
@@ -419,11 +541,36 @@ class AlwaysLateralRuntime:
       self.driver_off = False
     if self.engaged or lfa_pressed:
       self.main_pending = None  # KOVA kova_canmain_1209: the MAIN asks once per MAIN on. KOVA: MAIN 켜짐마다 한 번
+    # KOVA kova_steerfix_1223: released by a held SOFT fault alone (waits to turn on again, FAULT_REARM_NS 0 = never), by anything but the
+    # driver (selfdrived warns when the steering then really stops, e.g. at a later cruise end); on again or a new cruise engagement ends
+    # both. KOVA kova_steerfix_1223: SOFT 로만 풀림(다시 켤 차례, 0 = 안 켬) · 운전자 아닌 풀림(실제로 멈출 때 selfdrived 가 경고)
+    driver_end = toggle_off or main_off or tesla_off
+    self.driver_ended = driver_end
+    # KOVA kova_steerfix_1223c (12 C): on again by itself alone in this step (not with the LFA, the MAIN, a cruise engagement or the
+    # departure in the same step). KOVA kova_steerfix_1223c: 이번 걸음 저절로만 다시 켬(다른 길과 같이면 아님)
+    self.rearmed = rearm and not other_request and self.engaged
+    if self.engaged or cruise_engaged or driver_end:
+      self.rearm_pending = False
+      self.fault_released = False
+    if was_engaged and not self.engaged and not driver_end:
+      self.fault_released = True
+      self.rearm_pending = FAULT_REARM_NS > 0 and soft_fault and not (
+        immediate or rejected or dm_terminal or park_or_reverse or tesla_end or departure_stop)
 
     # alerts only matter while openpilot is not engaged, otherwise its own alerts apply
+    # KOVA kova_steerfix_1223b: released while cruise is engaged it stays silent as before (cruise keeps steering and the stock alert of
+    # the fault shows; the steering stops only later, and that moment warns in selfdrived, bridges/steer_stop_warning.py).
+    # KOVA kova_steerfix_1223b: 크루즈 켜진 채 풀리면 지금처럼 조용(조향은 크루즈가 이어 감) — 실제로 멈출 때 selfdrived 가 경고
     owner = self.engaged and not enabled
     if owner and not self.owner_prev:
       events.add(EventName.alwaysLateralEngaged)
+      # KOVA kova_steerfix_1223b (janpoo 12/23 10:00:03 '9. B'): turned on again by itself with cruise off and comma steering again at once - one
+      # short engage sound (kovaSteeringResumed, no text); none while it does not steer yet (a gear pause, standing or below the steering
+      # speed of controlsd), and the start after that stays quiet as always. KOVA kova_steerfix_1223b: 크루즈 꺼진 채 저절로 다시 켜 곧바로
+      # 조향하면 짧은 켜짐 소리 하나(글 0) — 기어 쉼·정차·조향 속도 밑이면 0, 그 뒤 출발도 조용
+      if (rearm and self.active and not gear_change and not stopped(CS) and
+          abs(CS.vEgo) > max(self.cp.minSteerSpeed, 0.3)):
+        events.add(EventName.kovaSteeringResumed)
     elif was_engaged and not self.engaged and not enabled and not (wheel_off and was_enabled):
       # KOVA kova_canmain_1209: the CAN MAIN off is the driver turning it off (decision 2 A: the small 'Always-on Steering Off')
       # KOVA kova_teslaaolimpl_1210: the Tesla driver off (hard steering, the pedal gesture, the Autosteer setting) too
@@ -432,6 +579,7 @@ class AlwaysLateralRuntime:
       events.add(EventName.alwaysLateralDisengaged if (toggle_off or main_off or tesla_off) else EventName.alwaysLateralUnavailable)
     elif enabled and toggle_off:
       events.add(EventName.alwaysLateralDisengaged)  # cruise keeps driving without steering
-    elif enabled and lfa_pressed and self.engaged and not was_engaged:
-      events.add(EventName.alwaysLateralEngaged)  # steering on again with cruise engaged
+    elif enabled and (lfa_pressed or rearm) and self.engaged and not was_engaged:
+      # steering on again with cruise engaged (KOVA kova_steerfix_1223: also by itself after a SOFT fault release, the same event)
+      events.add(EventName.alwaysLateralEngaged)
     self.owner_prev = owner

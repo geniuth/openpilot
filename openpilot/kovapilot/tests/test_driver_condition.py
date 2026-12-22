@@ -19,7 +19,7 @@ import pytest
 
 from opendbc.car.structs import car
 from openpilot.cereal import custom, log
-from openpilot.kovapilot.bridges.always_lateral_runtime import AlwaysLateralRuntime, steering_requested
+from openpilot.kovapilot.bridges.always_lateral_runtime import SOFT_FAULT_HOLD_NS, STEP_NS, AlwaysLateralRuntime, steering_requested
 from openpilot.kovapilot.tests.test_always_lateral_runtime import SM, Drive, _cp
 from openpilot.selfdrive.selfdrived.events import EVENTS, ET, Events
 from openpilot.selfdrive.selfdrived.state import StateMachine
@@ -225,6 +225,10 @@ def test_a_real_fault_at_the_same_time_still_warns(gear, standstill, condition, 
   if standstill:
     _stop(d, gear, standstill)
   setattr(d.cs, condition, True)
+  # KOVA kova_steerfix_1223 (janpoo 12/23 07:47:24 '1. A', 07:55:18 'A'): a SOFT_DISABLE fault counts after 0.5 s in a row - it lasts
+  # that long first, the asserted step is the one past 0.5 s. KOVA: SOFT 오류는 0.5초 넘게 이어 줌(그다음 걸음이 끄는 걸음)
+  if ET.SOFT_DISABLE in EVENTS[fault]:
+    d.step(*_car_events(d.cs, d.rt.engaged, fault), n=SOFT_FAULT_HOLD_NS // STEP_NS)
   assert d.step(*_car_events(d.cs, d.rt.engaged, fault)) == [EN.alwaysLateralUnavailable]
   assert not d.rt.engaged
 
