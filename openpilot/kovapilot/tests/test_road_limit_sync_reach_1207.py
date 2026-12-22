@@ -104,8 +104,8 @@ def test_the_driver_still_raises_over_the_reach(monkeypatch):
   drive = engaged_at(monkeypatch, 28.0, 120)
   for _ in range(5):
     drive.press("accelCruise", speed_kph=26.0)
-  assert drive.set_kph == 33.0
-  assert drive.run(10.0, speed_kph=26.0).vCruiseCluster == 33.0
+  assert drive.set_kph == 50.0  # 30, 35, 40, 45, 50 (kova_cruisestep_1221)
+  assert drive.run(10.0, speed_kph=26.0).vCruiseCluster == 50.0
 
 
 def test_policy_waits_with_the_hold_kept():

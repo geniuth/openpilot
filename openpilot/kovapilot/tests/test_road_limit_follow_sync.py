@@ -67,19 +67,19 @@ def test_raise_and_lower_follows_a_new_limit_at_once_and_the_driver_ends_it(monk
   assert drive.set_kph == 76.0 and follows(drive)  # before the number follows (3 s): the profile may start slowing
   drive.run(3.0, speed_kph=70.0)
   assert drive.set_kph == 50.0 and follows(drive)
-  drive.press("accelCruise", speed_kph=50.0)  # the driver: + under the limit 50
-  assert drive.set_kph == 51.0 and not follows(drive)
-  drive.run(20.0, speed_kph=51.0)
-  assert drive.set_kph == 51.0 and not follows(drive)
+  drive.press("accelCruise", speed_kph=50.0)  # the driver: + under the limit 50 (55: short press to the next 5 km/h, kova_cruisestep_1221)
+  assert drive.set_kph == 55.0 and not follows(drive)
+  drive.run(20.0, speed_kph=55.0)
+  assert drive.set_kph == 55.0 and not follows(drive)
   drive.limit = None  # lost, then the same 50 again (another source with the same number is the same input)
-  drive.run(2.0, speed_kph=51.0)
+  drive.run(2.0, speed_kph=55.0)
   drive.limit = 50
-  drive.run(5.0, speed_kph=51.0)
-  assert drive.set_kph == 51.0 and not follows(drive)
+  drive.run(5.0, speed_kph=55.0)
+  assert drive.set_kph == 55.0 and not follows(drive)
   drive.limit = 40  # a new limit: followed at once, the number 3 s later
-  drive.run(0.3, speed_kph=51.0)
-  assert follows(drive) and drive.set_kph == 51.0
-  drive.run(3.2, speed_kph=51.0)
+  drive.run(0.3, speed_kph=55.0)
+  assert follows(drive) and drive.set_kph == 55.0
+  drive.run(3.2, speed_kph=55.0)
   assert drive.set_kph == 40.0 and follows(drive)
 
 
@@ -99,11 +99,11 @@ def test_a_short_other_limit_back_to_the_changed_one_does_not_follow(monkeypatch
   drive = synced(monkeypatch, 76.0, 50, mode=ON)
   drive.press("accelCruise", speed_kph=50.0)
   drive.limit = 60  # under 3 s, then back to 50: card keeps the driver's number (test_road_limit_sync)
-  drive.run(2.0, speed_kph=51.0)
+  drive.run(2.0, speed_kph=55.0)
   assert follows(drive)  # 60 would be followed once it lasts 3 s
   drive.limit = 50
-  drive.run(5.0, speed_kph=51.0)
-  assert drive.set_kph == 51.0 and not follows(drive)
+  drive.run(5.0, speed_kph=55.0)
+  assert drive.set_kph == 55.0 and not follows(drive)
 
 
 def test_a_brake_resume_keeps_it_a_new_engagement_follows_again(monkeypatch):
@@ -128,13 +128,13 @@ def test_the_same_limit_from_another_source_keeps_the_driver_number(monkeypatch)
   # a source change only (the app on or off, navcamd road_limit_choice) with the same 50 is no new limit (janpoo 12/04 09:04)
   drive = synced(monkeypatch, 76.0, 50, mode=ON)
   drive.press("accelCruise", speed_kph=50.0)
-  assert drive.set_kph == 51.0 and not follows(drive)
+  assert drive.set_kph == 55.0 and not follows(drive)
   drive.limit = None  # kovaNavigation is sent here
   for source in ("kovaNaviV2", "none", "kovaNaviLegacy", "kovaNaviV2"):
     for _ in range(25):  # 5 s, every 0.2 s as navcamd
       drive.car.road_limit_sync.receive(navigation(50, source), drive.now)
-      drive.run(0.2, speed_kph=51.0)
-    assert drive.set_kph == 51.0 and not follows(drive), source
+      drive.run(0.2, speed_kph=55.0)
+    assert drive.set_kph == 55.0 and not follows(drive), source
 
 
 def test_card_sends_the_state_every_step(monkeypatch):
