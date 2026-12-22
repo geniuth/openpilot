@@ -125,7 +125,9 @@ def main() -> None:
   if not PC and lan is not None and lan[0].token_digest is None:
     from openpilot.cereal.messaging import SubMaster
     from openpilot.kovapilot.gateway.pairing_stop import SERVICES, PairingStop
-    pairing_stop = PairingStop(is_offroad, SubMaster(list(SERVICES)))
+    from openpilot.kovapilot.gateway.quiet_sub import quiet
+    # KOVA kova_gwlight2_1222: the registration watch's subscription made in the parked thread as well (gateway/quiet_sub.py)
+    pairing_stop = PairingStop(is_offroad, quiet(SubMaster)(list(SERVICES)))
     # Invalidate a leftover device alert after an unclean Gateway restart.
     show_pairing_code(device_state_params, None)
     owner_pairing = OwnerPairing(lan[0], pairing_stop, partial(show_pairing_code, device_state_params, local_deadline=True))

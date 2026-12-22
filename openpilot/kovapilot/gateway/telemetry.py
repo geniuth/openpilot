@@ -256,8 +256,12 @@ def _fresh(sm, now_ns, service, window_ns) -> bool:
 
 class CerealTelemetry:
   def __init__(self, driving_model=None):
-    from openpilot.cereal.messaging import SubMaster
+    from openpilot.cereal.messaging import SubMaster as cereal_sub_master
+    from openpilot.kovapilot.gateway.quiet_sub import quiet
 
+    # KOVA kova_gwlight2_1222: made in the gateway's parked thread (gateway/quiet_sub.py) - the same subscription, read the same
+    # way (update(0)), without waking the event loop for every message. KOVA: 구독은 쉬는 실에서 만듦 — 읽는 값은 그대로.
+    SubMaster = quiet(cereal_sub_master)
     # KOVA kova_limitshow_1215: longitudinalPlan for KovaLink LIMIT (the comma screen limit number)
     self.sm = SubMaster(["carState", "carControl", "selfdriveState", "modelV2", "managerState", "kovaNavigation",
                          "longitudinalPlan", "radarTracks", "radarState",
