@@ -26,6 +26,7 @@ from openpilot.kovapilot.bridges.driver_monitoring import monitoring_is_disabled
 from openpilot.kovapilot.lateral.auto_lane_change import lane_change_blocked_alert
 from openpilot.kovapilot.longitudinal.launch_profile import LeadGoState, lead_go_event  # KOVA kova_leadgo_1207: 앞차 떠남 알림
 from openpilot.kovapilot.models.small_first import small_model_first_running  # KOVA kova_smallfirst_1217
+from openpilot.kovapilot.models.big_model_park_hold import BigModelParkHold, drop_event, panda_ignition_off, parked_still  # KOVA kova_offalert_1222
 from openpilot.kovapilot.bridges.steer_yield import steer_yield_alert, steer_yield_frames  # KOVA kova_teslasoftovimpl_1211
 from openpilot.kovapilot.config.longitudinal_personality import (CruiseGapLevels, clamp_personality, get_longitudinal_personality,
                                                               normalize_longitudinal_personality)
@@ -113,6 +114,9 @@ class SelfdriveDAddon:
   # automatic cruise press times (the stock automatic cruise path only, made in _kova_init). KOVA: 이 걸음 차 사건의 켜기 · card 누름 시각
   car_enables: frozenset = frozenset()
   auto_cruise_press: AutoCruisePressReader | None = None
+  # KOVA kova_offalert_1222 (janpoo 12/22 19:47:46 '4.A'): the wait of a big model failure in Park for the ignition off (update_events,
+  # made in _kova_init; a SelfdriveD made without __init__ has none = the stock alert as it is). KOVA: P 에서 큰 모델 실패는 시동 꺼짐을 기다림
+  big_model_park_hold: BigModelParkHold | None = None
 
   def _kova_init(self) -> None:
     """Right after the stock StateMachine (as these were in SelfdriveD.__init__)."""
@@ -139,6 +143,8 @@ class SelfdriveDAddon:
     # KOVA kova_engagesound_1220: card's press times, read without waiting on the stock automatic cruise path only
     self.car_enables = frozenset()
     self.auto_cruise_press = AutoCruisePressReader() if self.auto_engage is not None and self.auto_engage.stock else None
+    # KOVA kova_offalert_1222: a big model failure in Park waits for the ignition off (models/big_model_park_hold.py)
+    self.big_model_park_hold = BigModelParkHold()
 
   def _kova_small_first_loading(self, loading: bool) -> bool:
     """KOVA kova_smallfirst_1217 (janpoo 12/17 08:08:24 D1, D4): ChestnutLoading as update_events takes it. With the small model first
@@ -154,6 +160,32 @@ class SelfdriveDAddon:
       self.small_first_running = True
       cloudlog.event("kova_smallfirst", phase="selfdrived_small_running", error=True)
     return loading and not self.small_first_running
+
+  def _kova_big_model_park_hold(self, CS) -> None:
+    """KOVA kova_offalert_1222 (janpoo 12/22 11:22:37 '3. A', 19:47:46 '4.A'): right after the stock bigModelFailed of a new failure
+    (update_events, before the HW checks count their events). In Park, standing still and not engaged the failure waits up to
+    PARK_OFF_WAIT_S for the panda ignition: while it is off the event is taken out (the car is being turned off); still on after the
+    wait, or on again, it comes then, once, as the stock one; out of Park, moving or engaged it stays as it is
+    (models/big_model_park_hold.py). KOVA: P·서 있음·안 켜짐에서 큰 모델 실패면 판다 시동을 0.5 s 봄 — 꺼져 있으면 경고를 빼고,
+    0.5 s 지나도(또는 다시) 켜져 있으면 그때 한 번 냄. P 아님·움직임·켜짐은 그대로."""
+    hold = self.big_model_park_hold
+    if hold is None:
+      return
+    failed_now = EventName.bigModelFailed in self.events.names
+    if not (failed_now or hold.holding):
+      return
+    drop, add = hold.step(failed_now, parked_still(CS) and not self.enabled, panda_ignition_off(self.sm), time.monotonic())
+    if drop:
+      drop_event(self.events, EventName.bigModelFailed)
+    if add:
+      self.events.add(EventName.bigModelFailed)
+
+  def _kova_big_model_park_hold_hw(self) -> None:
+    """KOVA kova_offalert_1222: the stock soft disable bigModelFailed of the HW checks is taken out too while the wait above holds the
+    failure (with modelV2 gone while the big model was on it comes every step). KOVA: 기다리는 동안은 HW 칸의 큰 모델 실패도 뺌."""
+    hold = self.big_model_park_hold
+    if hold is not None and hold.holding:
+      drop_event(self.events, EventName.bigModelFailed)
 
   def _kova_dm_disabled(self) -> bool:
     dm_disabled = monitoring_is_disabled(self.sm)

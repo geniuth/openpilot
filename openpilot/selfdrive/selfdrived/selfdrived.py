@@ -180,6 +180,7 @@ class SelfdriveD(SelfdriveDAddon):  # KOVA: kovapilot/addon/selfdrived.py
       self.events.add(EventName.bigModelFailed)
       self.big_model_ready_t = time.monotonic()
     self.big_model_failed = big_failed
+    self._kova_big_model_park_hold(CS)  # KOVA kova_offalert_1222: in Park a big model failure waits up to 0.5 s for the ignition off
 
     # soft disable if the big model fails
     if big_active:
@@ -340,6 +341,7 @@ class SelfdriveD(SelfdriveDAddon):  # KOVA: kovapilot/addon/selfdrived.py
 
     if self.big_model_active and big_failed:
       self.events.add(EventName.bigModelFailed)
+    self._kova_big_model_park_hold_hw()  # KOVA kova_offalert_1222: this one too while that wait holds the failure back
 
     not_running = self.not_running()  # KOVA kova_cpufix_1203: once per managerState message
     if self.sm.recv_frame['managerState'] and len(not_running):
