@@ -11,6 +11,7 @@ Endpoints (same shapes the app already parses):
   app     GET  /api/json, /api/state, /api/trips, /api/trips/<id>, /api/live-captures,
                /api/live-capture?id=, /api/snapshots, /api/snapshot, /api/impacts
           POST /api/live/session, /api/push/register; WS /api/live/stream                (view or live token)
+          GET/POST /api/command, POST /api/command/stop    (live token in the header, "allow_commands" on)
 
 Live view: the app's WebSocket is bridged to the local live server (raw TCP, live_stream.py).
 Push: door lock changes and "parked and unlocked for N minutes" go straight to FCM HTTP v1 when a
@@ -37,6 +38,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.kovapilot.gateway import DEVICE_PACKAGES
 from openpilot.kovapilot.myid4 import CONFIG_PATH as CLOUD_CONFIG
 from openpilot.kovapilot.myid4 import run_guarded
+from openpilot.kovapilot.myid4.commands import CommandError, CommandRunner
 
 if DEVICE_PACKAGES.is_dir():  # AGNOS has no aiohttp: use the KovaLink Gateway's copy
   sys.path.insert(0, str(DEVICE_PACKAGES))
@@ -312,6 +314,15 @@ class LocalCloud:
       [self.config.get("view_token"), self.config.get("live_token"), self.device_token()]
     return any(t and hmac.compare_digest(token, t) for t in allowed)
 
+  def commands_allowed(self) -> bool:
+    return _read_json(self.root / "config.json", {}).get("allow_commands") is True  # re-read: an off switch
+
+  def command_authorized(self, request: web.Request) -> bool:
+    """Commands are root access: only the live token, only in the header (a query string ends up in logs)."""
+    header = request.headers.get("Authorization", "")
+    live = self.config.get("live_token") or ""
+    return bool(live) and hmac.compare_digest(header.encode(), f"Bearer {live}".encode())
+
   # ----- device uploads -----
 
   def put_telemetry(self, payload: dict, now: float | None = None) -> dict | None:
@@ -455,7 +466,9 @@ def _ws_base(request: web.Request) -> str:
   return f"{'wss' if secure else 'ws'}://{request.host}"
 
 
-def create_app(cloud: LocalCloud) -> web.Application:
+def create_app(cloud: LocalCloud, runner: CommandRunner | None = None) -> web.Application:
+  runner = runner or CommandRunner()
+
   @web.middleware
   async def cors_and_auth(request: web.Request, handler):
     if request.method == "OPTIONS":
@@ -626,6 +639,38 @@ def create_app(cloud: LocalCloud) -> web.Application:
     _write_json(cloud.root / "push_tokens.json", tokens)
     return web.json_response({"ok": True, "push": cloud.push.configured})
 
+  def command_gate(request) -> web.Response | None:
+    if not cloud.command_authorized(request):
+      return web.json_response({"error": "unauthorized"}, status=401)
+    if not cloud.commands_allowed():
+      return web.json_response({"error": "disabled"}, status=403)
+    return None
+
+  async def command_state(request):
+    return command_gate(request) or web.json_response(runner.snapshot())
+
+  async def command_run(request):
+    if refused := command_gate(request):
+      return refused
+    try:
+      body = await request.json()
+      preset, command = body.get("preset"), body.get("command")
+      if not all(v is None or isinstance(v, str) for v in (preset, command)):
+        raise ValueError
+    except (ValueError, AttributeError):
+      return web.json_response({"error": "bad_command"}, status=400)
+    try:
+      await runner.start(preset, command)
+    except CommandError as e:
+      return web.json_response({"error": e.code}, status=e.status)
+    return web.json_response(runner.snapshot())
+
+  async def command_stop(request):
+    if refused := command_gate(request):
+      return refused
+    runner.stop()
+    return web.json_response(runner.snapshot())
+
   async def parking_monitor(app):
     async def loop():
       while True:
@@ -651,6 +696,9 @@ def create_app(cloud: LocalCloud) -> web.Application:
   app.router.add_post("/api/live/session", live_session)
   app.router.add_get("/api/live/stream", live_stream)
   app.router.add_post("/api/push/register", push_register)
+  app.router.add_get("/api/command", command_state)
+  app.router.add_post("/api/command", command_run)
+  app.router.add_post("/api/command/stop", command_stop)
   app.router.add_get("/api/snapshot", not_found)
   # Snapshots and impacts were produced by upstream Wayon modules this device does not run.
   for path, key in (("/api/snapshots", "snapshots"), ("/api/impacts", "impacts")):

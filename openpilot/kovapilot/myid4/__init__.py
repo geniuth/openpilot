@@ -4,7 +4,8 @@ KOVA: ported from the carrot ID4 branch (openpilot/system/wayon_*.py), same auth
 comma; the app reaches it over the owner's own Tailscale (`tailscale serve` -> 127.0.0.1:8770). It runs only
 when /data/wayon_cloud/config.json exists and its "endpoint" is this device, so no upload leaves the car.
 With /data/wayon_local/fcm-service-account.json present, lock/parking pushes go to the phone through FCM.
-Read-only for the car: no CAN is sent and no control value changes. The data paths and protocol names keep
+Read-only for the car: no CAN is sent and no control value changes. With "allow_commands" in
+/data/wayon_local/config.json the app may also run shell commands while the car is off (commands.py). The data paths and protocol names keep
 "wayon" so the app and the history recorded under carrot keep working.
 Left out: the Cloudflare tunnel (not used) and the remote preheat experiment (it sent CAN).
 """
