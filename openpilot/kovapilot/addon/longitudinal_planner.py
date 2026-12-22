@@ -140,7 +140,7 @@ class PlannerAddon:
     # KOVA kova_gap70_1222: the first KOVA block of update - the frame's following time scale (gap_scale.py) for the MPC (its
     # t_follow), the early approach, the follow boost and the lane change speed. KOVA: 그 장 차간 배율을 먼저 셈
     # KOVA kova_gapc2_1222 (janpoo 12/22 22:02:53 'C2'): by the frame's speed too (carState.vEgo = the v_ego of the planner update).
-    # KOVA: 그 장 내 속도도 넘김 - 시속 60 km 밑 성향 배율, 100 km 위 1.0, 사이 곧게
+    # KOVA: 그 장 내 속도도 넘김 - 시속 60 km 밑 성향 배율, 100 km 1.0, 사이 곧게(kova_gaph13_1223 H1.3: 130 km 위 1.3)
     self.kova_gap_scale = self.kova_gap.update(personality, sm['radarState'].leadOne, sm['carState'].vEgo)
     self.mpc.kova_gap_scale = self.kova_gap_scale
     # KOVA kova_stopscale_1222 (janpoo 12/22 20:52:15 'B'): the stop distance x the same scale for the MPC, its radar fallback range,

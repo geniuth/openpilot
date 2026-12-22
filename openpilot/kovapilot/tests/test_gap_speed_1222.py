@@ -5,6 +5,10 @@
 stock longitudinal the same bytes.
 KOVA kova_gapc2_1222: 테슬라·현대 차간 배율 시속 따라(60 km 밑 성향 배율·100 km 위 1.0·사이 곧게)·멈춤 6 m x 배율·되돌림 1.0·그 밖
 브랜드 같은 바이트 시험.
+KOVA kova_gaph13_1223 (janpoo 12/23 05:42:10 'B 하자' = H1.3): 1.0 -> 1.3 straight from 100 to 130 km/h and 1.3 above, the restore
+max(1.0, the speed scale): want_scale and the expected values over 100 km/h (130 km/h 1.3 and 7.8 m, the restore at 120 km/h 1.2
+and 7.2 m, the 120 km/h hard stops from the H1.3 gap) are the H1.3 ones; test_restore_is_one_at_any_speed is
+test_restore_is_never_under_the_speed_scale. KOVA: 시속 100 km 넘는 기대값만 H1.3 으로 바꿈(되돌림 시험 이름도).
 """
 from types import SimpleNamespace
 
@@ -53,9 +57,15 @@ def lead(present=True, d=30.0, v_rel=0.0, a=0.0, v_lead=15.0):
 
 
 def want_scale(level, kph):
-  # C2: the level's scale at 60 km/h and down, 1.0 at 100 km/h and up, straight between
+  # C2: the level's scale at 60 km/h and down, 1.0 at 100 km/h, straight between; kova_gaph13_1223 (H1.3): 1.0 -> 1.3 straight
+  # from 100 to 130 km/h, 1.3 above (was: 1.0 at 100 km/h and up)
   low = LOW[level]
-  return low + (1.0 - low) * min(max((kph - 60.0) / 40.0, 0.0), 1.0)
+  return low + (1.0 - low) * min(max((kph - 60.0) / 40.0, 0.0), 1.0) + 0.3 * min(max((kph - 100.0) / 30.0, 0.0), 1.0)
+
+
+def restore_scale(m, rec):
+  # KOVA kova_gaph13_1223: the restore scale of each frame = max(1.0, the speed scale at that frame's carState.vEgo = m.v_ego[i])
+  return np.array([max(1.0, want_scale(P.aggressive, float(v) * 3.6)) for v in m.v_ego[:len(rec["scale"])]])
 
 
 class LateManeuver(Maneuver):
@@ -109,7 +119,8 @@ def plan_run(CP, personality, v0, d0, breakpoints, v_lead_values, duration, crui
 @pytest.mark.parametrize("brand", ["tesla", "hyundai", "toyota"])
 @pytest.mark.parametrize("level", LEVELS)
 def test_scale_and_stop_distance_by_speed(brand, level):
-  # 0 / 30 / 59 / 60 km/h the level's scale, 70 / 80 / 90 straight, 100 / 130 exactly 1.0 and 6 m (Toyota 1.0 and 6 m everywhere)
+  # 0 / 30 / 59 / 60 km/h the level's scale, 70 / 80 / 90 straight, 100 exactly 1.0 and 6 m, 130 exactly 1.3 and 7.8 m
+  # (kova_gaph13_1223; was 1.0 and 6 m) (Toyota 1.0 and 6 m everywhere)
   on = brand != "toyota"
   g = gs.GapScale(DT_MDL, gs.gap_scale_car(car_params(brand)))
   assert g.enabled == on
@@ -120,21 +131,28 @@ def test_scale_and_stop_distance_by_speed(brand, level):
     assert gs.stop_distance(k, STOP_DISTANCE) == pytest.approx(STOP_DISTANCE * want, abs=1e-12)
     if on and kph <= 60.0:
       assert k == LOW[level]
-    if kph >= 100.0 or not on:
+    if kph == 100.0 or not on:
       assert k == 1.0 and gs.stop_distance(k, STOP_DISTANCE) == STOP_DISTANCE
+    if on and kph >= 130.0:  # KOVA kova_gaph13_1223: 1.3 and 7.8 m (was 1.0 and 6 m)
+      assert k == 1.3 and gs.stop_distance(k, STOP_DISTANCE) == pytest.approx(7.8, abs=1e-12)
   assert gs.speed_scale(level, float("nan")) == 1.0 and gs.speed_scale(99, 10.0) == 1.0
 
 
 @pytest.mark.parametrize("brand", ["tesla", "hyundai"])
 @pytest.mark.parametrize("kph", [30.0, 80.0, 120.0])
-def test_restore_is_one_at_any_speed(brand, kph):
+def test_restore_is_never_under_the_speed_scale(brand, kph):
+  # KOVA kova_gaph13_1223: the restore is max(1.0, the speed scale) - 1.0 and 6 m at 30 / 80 km/h, 1.2 and 7.2 m at 120 km/h
+  # (was test_restore_is_one_at_any_speed: 1.0 and 6 m at any speed)
   g = gs.GapScale(DT_MDL, gs.gap_scale_car(car_params(brand)))
   v = kph * CV.KPH_TO_MS
   for _ in range(10):
     assert g.update(P.aggressive, lead(), v) == pytest.approx(want_scale(P.aggressive, kph), abs=1e-12)
+  want = max(1.0, want_scale(P.aggressive, kph))
   for _ in range(20):
-    assert g.update(P.aggressive, lead(a=-4.0), v) == 1.0 and g.restoring
-    assert gs.stop_distance(g.scale, STOP_DISTANCE) == STOP_DISTANCE
+    assert g.update(P.aggressive, lead(a=-4.0), v) == pytest.approx(want, abs=1e-12) and g.restoring
+    assert gs.stop_distance(g.scale, STOP_DISTANCE) == pytest.approx(STOP_DISTANCE * want, abs=1e-12)
+    if kph <= 100.0:
+      assert g.scale == 1.0 and gs.stop_distance(g.scale, STOP_DISTANCE) == STOP_DISTANCE
   assert g.restore_count == 1
 
 
@@ -186,7 +204,9 @@ def test_follow_gap_by_speed(brand, kph, want):
                        45.0, v + 3.0)
   last = m.t >= 45.0 - 5.0
   assert abs(d[last].mean() - want) <= 0.9, (brand, kph, d[last].mean())
-  assert rec["scale"][-1] == pytest.approx(want_scale(P.aggressive, kph), abs=1e-9)
+  # KOVA kova_gaph13_1223: the scale at the last frame's speed (a hair over 100 km/h is over 1.0 with H1.3; was want_scale(kph),
+  # 1e-9) - within 1e-6 as the planner reads carState.vEgo as a float32
+  assert rec["scale"][-1] == pytest.approx(want_scale(P.aggressive, float(m.v_ego[-2]) * 3.6), abs=1e-6)
   assert d.min() > 0.4
 
 
@@ -202,14 +222,18 @@ def stop_run(brand, kph, decel, late=False):
 
 @pytest.mark.parametrize("brand", ["tesla", "hyundai"])
 def test_lead_hard_stop_minus6_from_120(brand):
-  # not late: at least 4.0 m, no crash, no FCW, 6 m while restoring
-  _, rec, d = stop_run(brand, 120.0, 6.0)
+  # not late: at least 4.0 m, no crash, no FCW, 6 m x max(1.0, the frame's speed scale) while restoring (kova_gaph13_1223: from
+  # the H1.3 gap; was 6 m)
+  m, rec, d = stop_run(brand, 120.0, 6.0)
   assert d.min() >= 4.0 and rec["fcw"] == 0, (brand, d.min(), rec["fcw"])
-  assert rec["restoring"].any() and np.all(rec["S"][rec["restoring"]] == STOP_DISTANCE)
+  r = rec["restoring"]
+  assert r.any() and np.allclose(rec["S"][r], STOP_DISTANCE * restore_scale(m, rec)[r], atol=1e-9)
 
 
 def test_late_hyundai_hard_stop_minus6_from_120():
   # the late Hyundai plant (0.5 s, 87 %): no crash (the stock maneuver line 0.4 m) - the old gap gave 0.46 m, the B gap a crash
-  _, rec, d = stop_run("hyundai", 120.0, 6.0, late=True)
+  # (kova_gaph13_1223: from the H1.3 gap, the restore max(1.0, the frame's speed scale); was 1.0)
+  m, rec, d = stop_run("hyundai", 120.0, 6.0, late=True)
   assert d.min() >= 0.4, d.min()
-  assert rec["restoring"].any() and np.all(rec["scale"][rec["restoring"]] == 1.0)
+  r = rec["restoring"]
+  assert r.any() and np.allclose(rec["scale"][r], restore_scale(m, rec)[r], atol=1e-9)

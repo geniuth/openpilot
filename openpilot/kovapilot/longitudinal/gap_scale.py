@@ -32,6 +32,15 @@ above is replaced.
 KOVA kova_gapc2_1222: 차간 배율이 시속도 따라감 — 시속 60 km 밑은 위 성향 배율(0.70·0.75·0.80·0.85), 100 km 위는 1.0(원래
 간격), 사이는 곧게(speed_scale, 그 장 carState.vEgo). 멈춤 거리도 6 m x 그 장 배율, 되돌림은 속도 상관없이 1.0, 풀린 뒤 3 초
 오르막은 그 장 속도 배율로. 위 '속도와 상관없이 성향마다 하나' 는 이것으로 갈음.
+KOVA kova_gaph13_1223 (janpoo 12/23 05:42:10 'B 하자' = H1.3; 12/22 22:03:15 '고속에서는 거리를 좀 더 두자', 23:42:51 '앞차가
+정지차일때도 안전을 위한거야'): over 100 km/h the scale goes on up - 1.0 at SCALE_HIGH_SPEED (100 km/h), SCALE_TOP (1.3) at
+SCALE_TOP_SPEED (130 km/h) and up, straight between (speed_scale); the stop distance follows (6 m x the frame's scale, 7.8 m at
+130 km/h and up). The hard brake restore is max(1.0, the frame's speed scale) and its 3 s ramp never goes under the frame's speed
+scale, so a hard brake at a highway speed keeps the longer gap; at 100 km/h and down it is 1.0 and the ramp from 1.0 as before (the
+same bytes). The '1.0 (the original gap) at 100 km/h and up' and 'the restore is 1.0 at any speed' above are replaced.
+KOVA kova_gaph13_1223: 시속 100 km 위는 배율을 더 올림 - 100 km 1.0, 130 km 위 1.3(SCALE_TOP), 사이 곧게. 멈춤 거리도 6 m x 그 장
+배율(130 km 위 7.8 m). 급정지 되돌림은 max(1.0, 그 장 속도 배율), 풀린 뒤 3 초 오르막은 그 장 속도 배율 밑으로 안 감 - 시속 100 km
+밑은 1.0·1.0 에서 오르막 그대로(같은 바이트). 위 '100 km 위는 1.0(원래 간격)'·'되돌림은 속도 상관없이 1.0' 은 이것으로 갈음.
 """
 from math import isfinite
 
@@ -45,9 +54,10 @@ GAP_LEVELS = (Personality.aggressive, Personality.standard, Personality.relaxed,
 
 # opendbc CarParams.brand of the cars that get the scale (hyundai = Hyundai, Kia, Genesis). KOVA: 테슬라·현대(기아·제네시스)
 GAP_SCALE_BRANDS = ("tesla", "hyundai")
-# by gap level at SCALE_LOW_SPEED (60 km/h) and down (kova_gapc2_1222: 1.0 at SCALE_HIGH_SPEED and up, straight between):
+# by gap level at SCALE_LOW_SPEED (60 km/h) and down (kova_gapc2_1222: 1.0 at SCALE_HIGH_SPEED, straight between;
+# kova_gaph13_1223: on up to SCALE_TOP at SCALE_TOP_SPEED and up, straight between):
 # aggressive (Tesla steps 1-2, four level cars level 1), standard (Tesla 3-4), relaxed (Tesla 5-7), moreRelaxed (four level cars only).
-# KOVA: 가까움(aggressive)·보통(standard)·멂(relaxed)·더 멂(moreRelaxed) — 시속 60 km 밑 배율(C2: 100 km 위 1.0, 사이 곧게)
+# KOVA: 가까움(aggressive)·보통(standard)·멂(relaxed)·더 멂(moreRelaxed) — 시속 60 km 밑 배율(C2·H1.3: 100 km 1.0·130 km 위 1.3, 사이 곧게)
 GAP_SCALE = {
   Personality.aggressive: 0.70,
   Personality.standard: 0.75,
@@ -55,9 +65,14 @@ GAP_SCALE = {
   Personality.moreRelaxed: 0.85,
 }
 # KOVA kova_gapc2_1222 (janpoo 12/22 22:02:53 'C2'): the speeds of speed_scale - the gap level's scale at SCALE_LOW_SPEED and down,
-# 1.0 (the original gap) at SCALE_HIGH_SPEED and up, straight between. KOVA: 시속 60 km 밑 성향 배율 · 100 km 위 1.0 · 사이 곧게
+# 1.0 (the original gap) at SCALE_HIGH_SPEED, straight between (kova_gaph13_1223: then on up to SCALE_TOP at SCALE_TOP_SPEED).
+# KOVA: 시속 60 km 밑 성향 배율 · 100 km 1.0 · 사이 곧게(H1.3: 그 위 130 km 까지 1.3 으로 곧게)
 SCALE_LOW_SPEED = 60.0 * CV.KPH_TO_MS    # m/s, 60 km/h. KOVA: 이 속도 밑은 성향 배율 그대로
-SCALE_HIGH_SPEED = 100.0 * CV.KPH_TO_MS  # m/s, 100 km/h. KOVA: 이 속도 위는 1.0(원래 간격)
+SCALE_HIGH_SPEED = 100.0 * CV.KPH_TO_MS  # m/s, 100 km/h. KOVA: 이 속도에서 1.0(원래 간격), 그 위는 130 km 까지 곧게 올라감(H1.3)
+# KOVA kova_gaph13_1223 (janpoo 12/23 05:42:10 'B 하자' = H1.3): over SCALE_HIGH_SPEED the scale goes on up straight to SCALE_TOP
+# at SCALE_TOP_SPEED and stays there above it (more room at a highway hard brake). KOVA: 100 km 1.0 -> 130 km 1.3 곧게, 그 위 1.3
+SCALE_TOP_SPEED = 130.0 * CV.KPH_TO_MS   # m/s, 130 km/h. KOVA: 이 속도 위는 SCALE_TOP
+SCALE_TOP = 1.3                          # the scale at SCALE_TOP_SPEED and up (1.3 x the original gap). KOVA: 130 km 위 배율
 
 # the hard brake restore (see the module text). KOVA: 급정지 되돌림 문턱
 RESTORE_LEAD_ACCEL = -2.0   # m/s^2, the lead brakes at this or harder: restore. KOVA: 앞차 가속 이하면 되돌림
@@ -90,12 +105,13 @@ def table_scale(personality, table=None) -> float:
 
 def speed_scale(personality, v_ego: float, table=None) -> float:
   """KOVA kova_gapc2_1222: the scale of the gap level at the speed v_ego (m/s, carState.vEgo) - table_scale at SCALE_LOW_SPEED
-  and down, 1.0 at SCALE_HIGH_SPEED and up, straight between (1.0 for an unknown gap level or a speed that is not a number).
-  KOVA: 그 속도의 배율 - 시속 60 km 밑 성향 배율, 100 km 위 1.0, 사이 곧게."""
+  and down, 1.0 at SCALE_HIGH_SPEED, straight between (1.0 for an unknown gap level or a speed that is not a number).
+  KOVA kova_gaph13_1223: on up from 1.0 at SCALE_HIGH_SPEED to SCALE_TOP at SCALE_TOP_SPEED, SCALE_TOP above it (H1.3).
+  KOVA: 그 속도의 배율 - 시속 60 km 밑 성향 배율, 100 km 1.0, 130 km 위 1.3, 사이 곧게(모르는 단·수 아닌 속도 1.0)."""
+  if gap_level(personality) is None or not isfinite(v_ego):
+    return 1.0  # KOVA kova_gaph13_1223: an unknown gap level stays 1.0 over 100 km/h too. KOVA: 모르는 단은 고속도 1.0
   low = table_scale(personality, table)
-  if not isfinite(v_ego):
-    return 1.0
-  return float(np.interp(v_ego, [SCALE_LOW_SPEED, SCALE_HIGH_SPEED], [low, 1.0]))
+  return float(np.interp(v_ego, [SCALE_LOW_SPEED, SCALE_HIGH_SPEED, SCALE_TOP_SPEED], [low, 1.0, SCALE_TOP]))
 
 
 def stop_distance(scale: float, base: float) -> float:
@@ -136,7 +152,8 @@ def calm(lead) -> bool:
 
 
 class GapScale:
-  """The scale of the frame: speed_scale (C2), 1.0 while the hard brake restore holds, straight back to it after the release. The
+  """The scale of the frame: speed_scale (C2, H1.3), max(1.0, speed_scale) while the hard brake restore holds (kova_gaph13_1223;
+  1.0 at 100 km/h and down), straight back to the speed scale after the release and never under it. The
   replay and the tests count the restores from restore_count and restoring (no log field). KOVA: 그 장 배율·되돌림 셈."""
   def __init__(self, dt: float, enabled: bool, table=None, restore: bool = True):
     self.dt = dt
@@ -154,7 +171,9 @@ class GapScale:
 
   def update(self, personality, lead, v_ego: float = 0.0) -> float:
     """KOVA kova_gapc2_1222: v_ego = the frame's speed (m/s, carState.vEgo) for speed_scale; the default 0.0 gives the gap
-    level's scale (the restore tests). KOVA: 그 장 내 속도(m/s) - 배율이 속도 따라감, 되돌림은 1.0, 오르막은 그 장 속도 배율로."""
+    level's scale (the restore tests). KOVA: 그 장 내 속도(m/s) - 배율이 속도 따라감, 되돌림은 1.0, 오르막은 그 장 속도 배율로.
+    KOVA kova_gaph13_1223: the restore is max(1.0, the frame's speed scale) and the ramp back never under the frame's speed scale
+    (1.3 at 130 km/h stays at a hard brake). KOVA: 되돌림 = max(1.0, 그 장 속도 배율), 오르막은 그 장 속도 배율 밑으로 안 감."""
     if not self.enabled:
       self.scale = 1.0
       return self.scale
@@ -171,10 +190,10 @@ class GapScale:
         self.restoring = False
         self.ramp = 0.0
     if self.restoring:
-      self.scale = 1.0
+      self.scale = max(1.0, target)  # KOVA kova_gaph13_1223: never under the speed scale (1.0 at 100 km/h and down as before)
     elif self.ramp is not None:
       self.ramp = min(1.0, self.ramp + self.dt / RELEASE_RAMP_TIME)
-      self.scale = 1.0 + (target - 1.0) * self.ramp
+      self.scale = max(1.0 + (target - 1.0) * self.ramp, target)  # KOVA kova_gaph13_1223: the ramp never under the speed scale
       if self.ramp >= 1.0 - 1e-9:
         self.ramp = None
         self.scale = target
