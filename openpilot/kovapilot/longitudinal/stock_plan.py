@@ -30,6 +30,18 @@ def official_plan(CP) -> bool:
   return MEB_OFFICIAL_PLAN and CP.brand == "volkswagen" and bool(CP.flags & VolkswagenFlags.MEB)
 
 
+# KOVA kova_id4leadgo_1222 (geniu 2026-12-22 'ID.4에 앞차 따라 출발만 다시 켜서'): of the launch state an official_plan car runs only
+# following the lead off (launch_profile.py LeadGoState): the lead ahead left, the model still says stop, its path 10 s ahead goes.
+# No launch or turn limits, no turn weights (launch_runtime.LaunchRuntime lead_go_only). False: comma 1.0's departure as it is.
+# KOVA: MEB 는 출발 기능 중 '앞차 따라 출발'만(모델이 서라고 붙잡을 때). 출발·회전 가속 한도는 여전히 0. False = 공식 1.0 그대로.
+MEB_LEAD_GO = True
+
+
+def lead_go_only(CP) -> bool:
+  """the launch state runs only to follow the lead off (an official_plan car)."""
+  return bool(MEB_LEAD_GO and decel_targets(CP) and official_plan(CP))
+
+
 def longitudinal_addons(CP) -> bool:
   """our longitudinal additions run: openpilot longitudinal, not dashcam only, and not stock_plan_only or official_plan."""
   return bool(CP.openpilotLongitudinalControl and not CP.dashcamOnly and not stock_plan_only(CP) and not official_plan(CP))
