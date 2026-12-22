@@ -22,7 +22,7 @@ from openpilot.kovapilot.longitudinal.free_accel import FreeRoadRaise, hold_reas
 # KOVA kova_drive10_1216 (janpoo 12/16 20:03:52): a little more acceleration at every gap level while a lead pulls away. KOVA: 앞차 멀어질 때 추종 가속
 from openpilot.kovapilot.longitudinal.follow_boost import FollowBoost
 # KOVA kova_gap70_1222 (janpoo 12/22 18:47:13·18:52:48·18:54:25·19:01:44): Tesla and Hyundai following time scale by gap level and the
-# hard brake restore. KOVA: 테슬라·현대 차간 배율(성향마다 하나)·급정지 되돌림
+# hard brake restore (kova_gapc2_1222: by the speed too). KOVA: 테슬라·현대 차간 배율(성향마다, C2 부터 시속 따라)·급정지 되돌림
 from openpilot.kovapilot.longitudinal.gap_scale import GapScale, gap_scale_car, stop_distance  # KOVA kova_stopscale_1222: stop_distance
 # KOVA kova_leadgo_1207 (janpoo 12/07 21:03:20 D, 21:15:15 승인): the candidates apart for following the lead off (launch.constrain)
 # KOVA: 앞차 따라 출발에 모델 후보와 나머지 후보를 따로 넘김
@@ -139,7 +139,9 @@ class PlannerAddon:
     # KOVA: fit the speed to the gap in the target lane while the turn signal waits (kovapilot/longitudinal/lane_change_speed.py)
     # KOVA kova_gap70_1222: the first KOVA block of update - the frame's following time scale (gap_scale.py) for the MPC (its
     # t_follow), the early approach, the follow boost and the lane change speed. KOVA: 그 장 차간 배율을 먼저 셈
-    self.kova_gap_scale = self.kova_gap.update(personality, sm['radarState'].leadOne)
+    # KOVA kova_gapc2_1222 (janpoo 12/22 22:02:53 'C2'): by the frame's speed too (carState.vEgo = the v_ego of the planner update).
+    # KOVA: 그 장 내 속도도 넘김 - 시속 60 km 밑 성향 배율, 100 km 위 1.0, 사이 곧게
+    self.kova_gap_scale = self.kova_gap.update(personality, sm['radarState'].leadOne, sm['carState'].vEgo)
     self.mpc.kova_gap_scale = self.kova_gap_scale
     # KOVA kova_stopscale_1222 (janpoo 12/22 20:52:15 'B'): the stop distance x the same scale for the MPC, its radar fallback range,
     # the early approach and the follow boost (6 m on other brands and while the restore holds). KOVA: 멈춤 6 m 도 그 장 배율로

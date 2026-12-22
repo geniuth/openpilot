@@ -5,6 +5,9 @@ hard brake restore (1.0 at once when the lead brakes hard, back over 3 s after 2
 KOVA kova_gap70_1222: 테슬라·현대 차간 배율(성향마다 하나)·급정지 되돌림·그 밖 브랜드 바이트 같음 시험.
 KOVA kova_stopscale_1222 (janpoo 12/22 20:52:15 'B'): the expected distances of test_following_distance_numbers have the stop distance
 x the scale too (13.3 -> 11.5 m ...). KOVA: 따라가는 거리 기대값만 멈춤 6 m x 배율로 바꿈.
+KOVA kova_gapc2_1222 (janpoo 12/22 22:02:53 'C2'): the scale goes by the speed (60 km/h and down the level's scale, 100 km/h and
+up 1.0, straight between): test_scale_same_at_every_speed is test_scale_by_speed and the expected distances over 60 km/h of
+test_following_distance_numbers are the C2 ones (28.5 -> 40.7 m ...). KOVA: 시속 60 km 넘는 기대값만 C2 로 바꿈.
 """
 from types import SimpleNamespace
 
@@ -51,12 +54,15 @@ def lead(present=True, d=30.0, v_rel=0.0, a=0.0, v_lead=15.0):
 
 @pytest.mark.parametrize("brand", ["tesla", "hyundai", "toyota"])
 @pytest.mark.parametrize("level", LEVELS)
-def test_scale_same_at_every_speed(brand, level):
+def test_scale_by_speed(brand, level):
+  # KOVA kova_gapc2_1222: the level's scale at 60 km/h and down, 1.0 at 100 km/h and up, straight between (was: the same at every
+  # speed). KOVA: 시속 따라(옛: 속도 상관없이 같음)
   scale = gs.GapScale(DT_MDL, gs.gap_scale_car(car_params(brand)))
   for kph in SPEEDS_KPH:
-    got = scale.update(level, lead(v_lead=kph * CV.KPH_TO_MS))
-    want = SCALE_B[level] if brand in ("tesla", "hyundai") else 1.0
-    assert got == want, (brand, level, kph)
+    got = scale.update(level, lead(v_lead=kph * CV.KPH_TO_MS), kph * CV.KPH_TO_MS)
+    low = SCALE_B[level]
+    want = low + (1.0 - low) * min(max((kph - 60.0) / 40.0, 0.0), 1.0) if brand in ("tesla", "hyundai") else 1.0
+    assert got == pytest.approx(want, abs=1e-12), (brand, level, kph)
   assert gs.table_scale(level) == SCALE_B[level]
 
 
@@ -69,8 +75,8 @@ def test_scale_cars():
 
 
 @pytest.mark.parametrize("level, kph, metres", [
-  (P.aggressive, 30, 11.5), (P.aggressive, 50, 16.4), (P.aggressive, 100, 28.5), (P.aggressive, 120, 33.4),
-  (P.standard, 50, 19.6), (P.standard, 100, 34.7), (P.relaxed, 100, 43.7), (P.moreRelaxed, 100, 52.3),
+  (P.aggressive, 30, 11.5), (P.aggressive, 50, 16.4), (P.aggressive, 100, 40.7), (P.aggressive, 120, 47.7),
+  (P.standard, 50, 19.6), (P.standard, 100, 46.3), (P.relaxed, 100, 54.6), (P.moreRelaxed, 100, 61.6),
 ])
 def test_following_distance_numbers(level, kph, metres):
   # the lead MPC distance at equal speed: T x scale x v + 6 m x scale (kova_stopscale_1222; long_mpc: safe obstacle distance - the
@@ -78,7 +84,8 @@ def test_following_distance_numbers(level, kph, metres):
   if level == P.relaxed and upstream_v10.GAP_RELAXED_145:
     pytest.skip("relaxed 1.45 s with GAP_RELAXED_145 on")
   v = kph * CV.KPH_TO_MS
-  assert round(get_T_FOLLOW(level) * gs.table_scale(level) * v + gs.stop_distance(gs.table_scale(level), STOP_DISTANCE), 1) == metres
+  k = gs.speed_scale(level, v)  # KOVA kova_gapc2_1222: the scale at that speed (1.0 at 100 km/h and up)
+  assert round(get_T_FOLLOW(level) * k * v + gs.stop_distance(k, STOP_DISTANCE), 1) == metres
   assert round(get_T_FOLLOW(level) * gs.table_scale(level), 4) == {P.aggressive: 0.875, P.standard: 1.0875, P.relaxed: 1.4,
                                                                    P.moreRelaxed: 1.7}[level]
 
