@@ -426,8 +426,10 @@ def test_10_reset_memory_is_the_stock_warmups_clearing():
   cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "ModelState")
   body = [ast.unparse(s) for s in next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "warmup").body]
   i = next(i for i, s in enumerate(body) if s.startswith("self.run("))
-  assert body[i + 1:] == ["self.packed_input[:] = 0", "for key in self.state_pairs:\n    self.input_queues[key].assign(0).realize()",
-                          "self.prev_desire[:] = 0"]
+  # kova_chestnut_1222: comma #39715 (b6a49426a) clears each state input by copying zeros into its buffer
+  clear = "\n".join(("for key in self.state_pairs:", "    buf = self.input_queues[key]._buffer()",
+                     "    buf.copy_from(Tensor(np.zeros(buf.nbytes, dtype=np.uint8), device='NPY')._buffer())"))
+  assert body[i + 1:] == ["self.packed_input[:] = 0", clear, "self.prev_desire[:] = 0"]
 
 
 @pytest.mark.parametrize("env, stop, reason", [({"KOVA_FAKEBIG_NAN_AT": "2"}, "error", "pre_run_failed"),
