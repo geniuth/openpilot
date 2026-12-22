@@ -935,6 +935,12 @@ class KovaParamsStore:
     """A copy of the whole definition this store checks against (also the settings with a storage of their own)."""
     return deepcopy(self._catalog)
 
+  def stamp(self) -> str:
+    """KOVA kova_gwlight_1222: the saved state as it is stored (one read, nothing checked) - document() gives the same document
+    while this stays the same, so the gateway sends the one it made again. KOVA: 저장된 그대로 — 같으면 같은 문서."""
+    with self._lock:
+      return json.dumps(self._backend.get(KOVA_PARAMS_KEY), sort_keys=True, default=repr)
+
   def document(self) -> dict[str, Any]:
     with self._lock:
       state = self._load_state()

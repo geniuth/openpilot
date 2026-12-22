@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
+import math
 import re
+import time
 from collections.abc import Callable
 from contextlib import suppress
 from subprocess import SubprocessError
@@ -97,6 +101,11 @@ VEHICLE_INFO_KEY = web.AppKey("vehicle_info", Callable[[], dict])
 AUTO_UPDATE_KEY = web.AppKey("auto_update", AutoUpdate)
 # KovaLink's lab access key (gateway/lab_access.py, kova_labkey_1204)
 LAB_ACCESS_KEY = web.AppKey("lab_access", LabAccess)
+# KOVA kova_gwlight_1222 (janpoo 12/22 18:48:10 '게이트웨이는 최대한 가벼워야해', 19:06:15 '2. B' 앱도, 19:06:46 진행):
+# one telemetry frame for every connection, and the settings document made again only when something it is made of changed
+# (SharedFrames, DocumentCache below). KOVA: 주행 화면 한 장 공유 · 설정 문서는 바뀐 게 있을 때만 다시 만듦.
+SHARED_FRAMES_KEY = web.AppKey("shared_frames", object)
+KOVA_PARAMS_CACHE_KEY = web.AppKey("kova_params_cache", object)
 # KOVA kova_kovaweb_1216_fix2 [인증 고침 A1]: the read-only token of a KovaLink (gateway/app_link.py)
 APP_LINK_KEY = web.AppKey("app_link", AppLink)
 
@@ -152,14 +161,47 @@ def _curve_application(request: web.Request, conditions: dict[str, str],
   return None if longitudinal == "unknown" and applied == "unsupported" else applied
 
 
-def _with_device_state(request: web.Request, document: dict[str, Any], device_state: dict[str, bool] | None = None) -> dict[str, Any]:
-  document["device"] = _device_state(request) if device_state is None else device_state
-  allowed = _allowed_write_risks(request)
+class DocumentInputs:
+  """KOVA kova_gwlight_1222: everything _with_device_state reads besides the stored document - each provider called once, in
+  the order it read them - and their fingerprint (the same inputs and stored state make the same document).
+  KOVA: 설정 문서가 읽는 것을 먼저 한 번씩 읽음(지문 = 같은 입력이면 같은 문서)."""
+
+  def __init__(self, request: web.Request, device_state: dict[str, bool] | None = None):
+    app = request.app
+    self.device = _device_state(request) if device_state is None else device_state
+    self.allowed = _allowed_write_risks(request)
+    offroad = bool(self.device["offroad"])
+    self.session = _session(request, offroad)
+    self.conditions = _dependency_conditions(request)
+    applied_cruise = app.get(APPLIED_CRUISE_PROVIDER_KEY)
+    self.cruise = applied_cruise() if applied_cruise is not None else None
+    self.curves = {key: _curve_application(request, self.conditions, provider_key)
+                   for key, provider_key in CURVE_PROVIDER_KEYS.items()}
+    native = app.get(NATIVE_LONGITUDINAL)
+    self.native = native.setting() if native is not None else None
+    auto_update = app.get(AUTO_UPDATE_KEY)
+    self.auto_update = auto_update.setting(False) if auto_update is not None else None
+    self.fingerprint = json.dumps({
+      "device": self.device, "allowed": sorted(self.allowed) if self.allowed is not None else None,
+      "session": repr(self.session), "sessionCache": app.get(SESSION_CAR_PARAMS_KEY) is not None,
+      "conditions": self.conditions, "judging": app.get(DEPENDENCY_CONDITIONS_KEY) is not None,
+      "cruise": [applied_cruise is not None, self.cruise], "curves": self.curves,
+      "curveProviders": [provider_key in app for provider_key in CURVE_PROVIDER_KEYS.values()],
+      "native": self.native, "autoUpdate": self.auto_update,
+    }, sort_keys=True, default=repr)
+
+
+def _with_device_state(request: web.Request, document: dict[str, Any], device_state: dict[str, bool] | None = None,
+                       inputs: DocumentInputs | None = None) -> dict[str, Any]:
+  if inputs is None:
+    inputs = DocumentInputs(request, device_state)
+  document["device"] = inputs.device
+  allowed = inputs.allowed
   applied_cruise = request.app.get(APPLIED_CRUISE_PROVIDER_KEY)
   offroad = bool(document["device"]["offroad"])
   session_cache = request.app.get(SESSION_CAR_PARAMS_KEY)
-  session = _session(request, offroad)
-  conditions = _dependency_conditions(request)
+  session = inputs.session
+  conditions = inputs.conditions
   # kova_settingsfix_1204: the one judgement of every setting (config/setting_conditions.py) also says which settings this
   # car cannot take (apply_states below), the same answer as the settings' visibility and /v1/vehicle-info
   judged = setting_conditions.evaluate(document["settings"], {s["key"]: s["value"] for s in document["settings"]},
@@ -176,7 +218,7 @@ def _with_device_state(request: web.Request, document: dict[str, Any], device_st
         setting["applyState"] = "awaitingStart"
     elif setting["key"] in CURVE_PROVIDER_KEYS:
       provider_key = CURVE_PROVIDER_KEYS[setting["key"]]
-      applied = _curve_application(request, conditions, provider_key)
+      applied = inputs.curves[setting["key"]]  # KOVA kova_gwlight_1222: _curve_application, read once in DocumentInputs
       if applied == "unsupported":
         setting["applyStatus"] = "unsupported"
         setting["access"] = "readOnly"
@@ -199,7 +241,7 @@ def _with_device_state(request: web.Request, document: dict[str, Any], device_st
       apply_states.apply_session_setting(setting, session, offroad, conditions,
                                          judged[setting["key"]]["visibility"] if judging else None)
     if provider is not None:
-      applied = provider()
+      applied = inputs.cruise  # KOVA kova_gwlight_1222: provider(), read once in DocumentInputs
       if applied is None:
         setting["applyState"] = "awaitingStart"
       else:
@@ -214,14 +256,12 @@ def _with_device_state(request: web.Request, document: dict[str, Any], device_st
     if "applyState" not in setting and setting["applyPolicy"] == "immediate" and setting.get("applyStatus", "available") == "available":
       # read again while running: the saved value is the applied one (no reads for the display, janpoo 2026-12-03 22:27)
       apply_states.apply_immediate_setting(setting)
-  native = request.app.get(NATIVE_LONGITUDINAL)
-  if native is not None:
-    document["settings"].append(native.setting())
-  auto_update = request.app.get(AUTO_UPDATE_KEY)
-  if auto_update is not None:
+  if inputs.native is not None:  # KOVA kova_gwlight_1222: native.setting(), read once in DocumentInputs
+    document["settings"].append(inputs.native)
+  if inputs.auto_update is not None:
     # Automatic updates (stock DisableUpdates, janpoo6427 2026-12-01): changed
     # by the same clients as a branch or commit. KOVA kova_kovaweb_1216: on kovaweb.
-    document["settings"].append(auto_update.setting(False))
+    document["settings"].append(inputs.auto_update)  # KOVA kova_gwlight_1222: auto_update.setting(False), read once
   evaluate_dependencies(document["settings"], conditions)
   # kova_settingsfix_1204: shown, hidden with a guide, or not supported on this car - judged here, KovaLink only draws it
   # (new fields only: every field above stays as it was for KovaLink 1.0.37)
@@ -258,13 +298,54 @@ async def health(request: web.Request) -> web.Response:
   return web.json_response(body, headers={"Cache-Control": "no-store"})
 
 
+class DocumentCache:
+  """KOVA kova_gwlight_1222: the last GET /v1/kova-params answer (JSON text and its ETag) with what it was made of - the
+  stored state as saved (KovaParamsStore.stamp) and DocumentInputs.fingerprint."""
+
+  def __init__(self):
+    self.key: str | None = None
+    self.text: str | None = None
+    self.etag: str | None = None
+
+
+def _etag_matches(request: web.Request, etag: str) -> bool:
+  """If-None-Match names this answer (KovaLink from kova_gwlight_1222 sends the ETag it holds; an older one sends none)."""
+  for header in request.headers.getall("If-None-Match", []):
+    for item in header.split(","):
+      item = item.strip()
+      if item == "*" or item.removeprefix("W/") == etag:
+        return True
+  return False
+
+
 async def get_kova_params(request: web.Request) -> web.Response:
   store = request.app[KOVA_PARAMS_STORE_KEY]
-  try:
-    document = await asyncio.to_thread(store.document)
-  except KovaParamsValidationError:
-    return _error(503, "kova_params_unavailable", "stored settings failed validation")
-  return web.json_response(_with_device_state(request, document))
+  cache = request.app.get(KOVA_PARAMS_CACHE_KEY)
+  stamp = getattr(store, "stamp", None)
+  if cache is None or stamp is None:
+    try:
+      document = await asyncio.to_thread(store.document)
+    except KovaParamsValidationError:
+      return _error(503, "kova_params_unavailable", "stored settings failed validation")
+    return web.json_response(_with_device_state(request, document))
+  # KOVA kova_gwlight_1222: the same stored state and the same inputs make the same document - the one made before is sent
+  # again (the same bytes); KovaLink that sends the ETag it holds gets 304 (nothing) when it is that one. An older KovaLink
+  # sends no If-None-Match and gets the whole document every time, as before. KOVA: 바뀐 게 없으면 만들어 둔 것 · 같은 판이면 304.
+  saved = await asyncio.to_thread(stamp)
+  inputs = DocumentInputs(request)
+  key = saved + "\n" + inputs.fingerprint
+  if key != cache.key:
+    try:
+      document = await asyncio.to_thread(store.document)
+    except KovaParamsValidationError:
+      cache.key = cache.text = cache.etag = None
+      return _error(503, "kova_params_unavailable", "stored settings failed validation")
+    text = json.dumps(_with_device_state(request, document, inputs=inputs))
+    cache.key, cache.text = key, text
+    cache.etag = '"' + hashlib.sha256(text.encode()).hexdigest()[:32] + '"'
+  if _etag_matches(request, cache.etag):
+    return web.Response(status=304, headers={"ETag": cache.etag})
+  return web.Response(text=cache.text, content_type="application/json", headers={"ETag": cache.etag})
 
 
 async def get_vehicle_info(request: web.Request) -> web.Response:
@@ -457,6 +538,68 @@ async def local_client(request, handler):
   return await handler(request)
 
 
+# KOVA kova_gwlight_1222: a connection asking /v1/telemetry?hz=10 (KovaLink from this change) gets a frame every 0.1 s, every
+# other one every 0.05 s as before (an older gateway ignores the parameter: KovaLink then gets 20 a second, as before).
+TELEMETRY_INTERVAL = 0.05
+TELEMETRY_SLOW_INTERVAL = 0.1
+TELEMETRY_SLOW_HZ = "10"
+# one frame serves every connection asking within this long (each asks every 0.05 s or 0.1 s, at its own moment)
+SHARED_FRAME_SECONDS = 0.049
+# a frame not followed by any new message is not given to a connection that opens this long after it was made
+SHARED_FRAME_FRESH = 0.5
+
+
+class SharedFrames:
+  """KOVA kova_gwlight_1222: the telemetry frame of every connection, made once (json.dumps as send_json did) and sent as
+  the same text to each; with a source that can tell (CerealTelemetry.frame_if_new) a new one is made only after a new
+  message - nothing new, nothing made and nothing sent. A plain callable source (tests) is called again each time a
+  connection asks SHARED_FRAME_SECONDS after the last frame, as before for one connection.
+  KOVA: 한 장을 모든 접속이 나눠 씀 · 새 자료가 없으면 안 만들고 안 보냄."""
+
+  def __init__(self, source=None, clock=time.monotonic):
+    self.clock = clock
+    self.seq = 0
+    self.reset(source)
+
+  def reset(self, source) -> None:
+    self.source = source
+    self.marker = None
+    self.text: str | None = None
+    self.made = -math.inf
+
+  def latest(self) -> tuple[int, str | None]:
+    """(number, JSON text or None): a number a connection has not sent yet is a frame to send."""
+    now = self.clock()
+    if now - self.made < SHARED_FRAME_SECONDS:
+      return self.seq, self.text
+    tell = getattr(self.source, "frame_if_new", None)
+    if tell is None:
+      frame = self.source()
+    else:
+      marker, frame = tell(self.marker)
+      if frame is None and marker == self.marker:
+        if self.text is not None and now - self.made > SHARED_FRAME_FRESH:
+          self.text = None  # nothing new for a while: a connection opening now waits for a new message
+        return self.seq, self.text
+      self.marker = marker
+    self.made = now
+    if frame is None:
+      self.text = None
+      return self.seq, None
+    self.seq += 1
+    self.text = json.dumps(frame)
+    return self.seq, self.text
+
+
+def _shared_frames(app, source) -> SharedFrames:
+  shared = app.get(SHARED_FRAMES_KEY)
+  if shared is None:
+    return SharedFrames(source)  # an application made without create_app: this connection's own
+  if shared.source is not source:
+    shared.reset(source)
+  return shared
+
+
 async def telemetry_stream(request):
   source = request.app.get(TELEMETRY_KEY)
   if source is None:
@@ -471,18 +614,22 @@ async def telemetry_stream(request):
     lan_sockets.add(ws)
 
   owner_auth = request.headers.getall("Authorization", []) if request.secure else []
+  interval = TELEMETRY_SLOW_INTERVAL if request.query.get("hz") == TELEMETRY_SLOW_HZ else TELEMETRY_INTERVAL
+  frames = _shared_frames(request.app, source)
 
   async def publish():
+    sent = 0
     try:
       while not ws.closed:
         if request.get(VIA_TAILNET, False) and not _tailnet_authority_current(request):
           break  # VPN off, address changed, or daemon exited/replaced: the accepted connection no longer grants reads.
         if owner_auth and not request.app[LAN_ACCESS_KEY].can_read(owner_auth):
           break  # Do not deliver more telemetry to a revoked owner session (KOVA fix2 A1: or a revoked read token).
-        frame = source()
-        if frame is not None:
-          await asyncio.wait_for(ws.send_json(frame), 2)
-        await asyncio.sleep(0.05)
+        number, text = frames.latest()  # KOVA kova_gwlight_1222: the shared frame, once a frame
+        if text is not None and number != sent:
+          await asyncio.wait_for(ws.send_str(text), 2)
+          sent = number
+        await asyncio.sleep(interval)
     except (TimeoutError, ConnectionError):
       pass
     finally:
@@ -556,21 +703,40 @@ def _observe_pairing(request, pairing):
 
 
 async def watch_pairing(app, *, pairing, state):
+  # KOVA kova_gwlight_1222 (janpoo 12/22 18:48:10 '게이트웨이는 최대한 가벼워야해'): the watch runs while a code is shown (from
+  # OwnerPairing.start until the code is gone), every 0.1 s as before; with no code it waits and reads nothing (a request
+  # that starts or checks a code reads the stop first - _observe_pairing, kovaweb owner_part). KOVA: 등록 감시는 코드 띄울 때만.
+  loop = asyncio.get_running_loop()
+  shown = asyncio.Event()
+
+  def code_shown():
+    try:
+      loop.call_soon_threadsafe(shown.set)
+    except RuntimeError:
+      pass  # the loop is closing
+
+  pairing.on_code = code_shown
+  if getattr(pairing, "code", None) is not None:
+    shown.set()
+
   async def monitor():
-    previous = None
     while True:
-      now = asyncio.get_running_loop().time()
-      try:
-        # A missed observation window cannot establish continuous standstill.
-        if previous is not None and now - previous > 0.5:
+      await shown.wait()
+      shown.clear()
+      previous = None
+      while getattr(pairing, "code", None) is not None:
+        now = loop.time()
+        try:
+          # A missed observation window cannot establish continuous standstill.
+          if previous is not None and now - previous > 0.5:
+            pairing.cancel()
+          previous = now
+          state.refresh()
+          pairing.expire()
+        except Exception:
+          state.until = -1
           pairing.cancel()
-        previous = now
-        state.refresh()
-        pairing.expire()
-      except Exception:
-        state.until = -1
-        pairing.cancel()
-      await asyncio.sleep(0.1)
+        await asyncio.sleep(0.1)
   task = asyncio.create_task(monitor())
   try:
     yield
@@ -810,6 +976,8 @@ def create_app(store: KovaParamsStore, offroad_provider: OffroadProvider, *, par
     app[SESSION_CAR_PARAMS_KEY] = apply_states.SessionCarParams(car_params)
   app[SOCKETS_KEY] = set()
   app[LAN_SOCKETS_KEY] = set()
+  app[SHARED_FRAMES_KEY] = SharedFrames()  # KOVA kova_gwlight_1222
+  app[KOVA_PARAMS_CACHE_KEY] = DocumentCache()  # KOVA kova_gwlight_1222
   if lan_access is not None:
     app[LAN_ACCESS_KEY] = lan_access
   app[GIT_LOCK_KEY] = asyncio.Lock()
