@@ -45,9 +45,10 @@ def follow_boost_values(personality) -> tuple[float, float]:
   return next((v for level, v in FOLLOW_BOOST.items() if personality == level), FOLLOW_BOOST_DEFAULT)
 
 
-def following_distance(v_ego: float, v_lead: float, personality) -> float:
-  """The lead MPC's distance at these speeds for the gap level (long_mpc: safe obstacle distance - the lead's stopping one)."""
-  t_follow = get_T_FOLLOW(personality if personality is not None else Personality.standard)
+def following_distance(v_ego: float, v_lead: float, personality, t_follow_scale: float = 1.0) -> float:
+  """The lead MPC's distance at these speeds for the gap level (long_mpc: safe obstacle distance - the lead's stopping one).
+  KOVA kova_gap70_1222: t_follow_scale = the planner's gap scale of the frame (gap_scale.py, 1.0 other brands)."""
+  t_follow = get_T_FOLLOW(personality if personality is not None else Personality.standard) * t_follow_scale
   return get_safe_obstacle_distance(v_ego, t_follow) - get_stopped_equivalence_factor(v_lead)
 
 
@@ -60,7 +61,7 @@ class FollowBoost:
     self.active = False
     self.boost = 0.0
 
-  def _gate(self, lead, v_ego: float, personality) -> bool:
+  def _gate(self, lead, v_ego: float, personality, t_follow_scale: float = 1.0) -> bool:
     if lead is None or not getattr(lead, 'present', False) or not getattr(lead, 'radar', False):
       return False
     values = (lead.dRel, lead.vLead, lead.aLeadK, lead.modelProb)
@@ -69,12 +70,13 @@ class FollowBoost:
     rel, acc = (START_REL_SPEED, START_LEAD_ACCEL) if not self.active else (HOLD_REL_SPEED, HOLD_LEAD_ACCEL)
     if lead.vLead - v_ego < rel or lead.aLeadK < acc:
       return False
-    return lead.dRel >= following_distance(v_ego, lead.vLead, personality)
+    return lead.dRel >= following_distance(v_ego, lead.vLead, personality, t_follow_scale)
 
-  def update(self, *, enabled: bool, lead, v_ego: float, a_e2e: float, should_stop_e2e: bool, held: bool, personality) -> float:
+  def update(self, *, enabled: bool, lead, v_ego: float, a_e2e: float, should_stop_e2e: bool, held: bool, personality,
+             t_follow_scale: float = 1.0) -> float:  # KOVA kova_gap70_1222: t_follow_scale
     """The model candidate: a_e2e, or a_e2e + the boost while following a lead that pulls away."""
     ok = (enabled and not held and not should_stop_e2e and isfinite(v_ego) and v_ego >= MIN_SPEED and isfinite(a_e2e) and
-          a_e2e >= 0.0 and self._gate(lead, v_ego, personality))
+          a_e2e >= 0.0 and self._gate(lead, v_ego, personality, t_follow_scale))
     if not ok:
       self.reset()
       return a_e2e

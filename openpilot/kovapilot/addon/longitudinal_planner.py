@@ -21,6 +21,9 @@ from openpilot.kovapilot.longitudinal import lane_change_speed as lcs
 from openpilot.kovapilot.longitudinal.free_accel import FreeRoadRaise, hold_reasons
 # KOVA kova_drive10_1216 (janpoo 12/16 20:03:52): a little more acceleration at every gap level while a lead pulls away. KOVA: 앞차 멀어질 때 추종 가속
 from openpilot.kovapilot.longitudinal.follow_boost import FollowBoost
+# KOVA kova_gap70_1222 (janpoo 12/22 18:47:13·18:52:48·18:54:25·19:01:44): Tesla and Hyundai following time scale by gap level and the
+# hard brake restore. KOVA: 테슬라·현대 차간 배율(성향마다 하나)·급정지 되돌림
+from openpilot.kovapilot.longitudinal.gap_scale import GapScale, gap_scale_car
 # KOVA kova_leadgo_1207 (janpoo 12/07 21:03:20 D, 21:15:15 승인): the candidates apart for following the lead off (launch.constrain)
 # KOVA: 앞차 따라 출발에 모델 후보와 나머지 후보를 따로 넘김
 from openpilot.kovapilot.longitudinal.launch_profile import LeadGoInputs
@@ -110,6 +113,9 @@ class PlannerAddon:
     self.lane_change_plan = None
     self.free_raise = FreeRoadRaise(dt)
     self.follow_boost = FollowBoost(dt)  # KOVA kova_drive10_1216
+    # KOVA kova_gap70_1222: the frame's following time scale (1.0 on other brands), set before the MPC runs
+    self.kova_gap = GapScale(dt, gap_scale_car(CP))
+    self.kova_gap_scale = 1.0
     self.stopped_lead_brake = StoppedLeadBrake(dt)  # KOVA kova_stopaeb2_1206 E1
     self.stopped_lead_braking = False
     self.stopped_lead_release = BrakeRelease(dt)  # KOVA kova_e1side_1206: E1 released over 0.2 s
@@ -130,10 +136,14 @@ class PlannerAddon:
 
   def _kova_lane_change_plan(self, sm, lane_change_speed, now_ns, v_cruise, personality, reset_state):
     # KOVA: fit the speed to the gap in the target lane while the turn signal waits (kovapilot/longitudinal/lane_change_speed.py)
+    # KOVA kova_gap70_1222: the first KOVA block of update - the frame's following time scale (gap_scale.py) for the MPC (its
+    # t_follow), the early approach, the follow boost and the lane change speed. KOVA: 그 장 차간 배율을 먼저 셈
+    self.kova_gap_scale = self.kova_gap.update(personality, sm['radarState'].leadOne)
+    self.mpc.kova_gap_scale = self.kova_gap_scale
     lane_change_eligible = (lane_change_speed is not None and self.CP.openpilotLongitudinalControl and not self.CP.dashcamOnly)
     self.lane_change_plan = None
     if lane_change_eligible:
-      plan = lane_change_speed.update(sm, now_ns, v_cruise=v_cruise, t_follow=get_T_FOLLOW(personality),
+      plan = lane_change_speed.update(sm, now_ns, v_cruise=v_cruise, t_follow=get_T_FOLLOW(personality) * self.kova_gap_scale,  # KOVA kova_gap70_1222
                                       reset_state=reset_state or sm['controlsState'].forceDecel)
       self.lane_change_plan = plan if plan.active else None
     return lane_change_eligible
@@ -323,7 +333,7 @@ class PlannerAddon:
     a_e2e_now = candidates[2][0]
     a_e2e_follow = self.follow_boost.update(enabled=caps_enabled and not self.kova_stock_plan, lead=sm['radarState'].leadOne, v_ego=v_ego,
                                             a_e2e=a_e2e_now, should_stop_e2e=output_should_stop_e2e, held=capped,
-                                            personality=personality)
+                                            personality=personality, t_follow_scale=self.kova_gap_scale)  # KOVA kova_gap70_1222
     if a_e2e_follow != a_e2e_now:
       candidates[2] = (a_e2e_follow, LongitudinalPlanSource.e2e, output_should_stop_e2e)
 
@@ -395,7 +405,7 @@ class PlannerAddon:
       self.approach_active = False
       self.a_approach = None
       return None
-    t_follow = get_T_FOLLOW(personality)
+    t_follow = get_T_FOLLOW(personality) * self.kova_gap_scale  # KOVA kova_gap70_1222: the frame's gap scale (1.0 other brands)
     a_req = None
     for lead in (radarstate.leadOne, radarstate.leadTwo):
       a = get_approach_decel(lead, v_ego, t_follow, self.approach_active)

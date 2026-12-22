@@ -226,6 +226,8 @@ def gen_long_ocp():
 class LongitudinalMpc:
   def __init__(self, dt=DT_MDL):
     self.dt = dt
+    # KOVA kova_gap70_1222: following time scale the planner sets each frame (kovapilot/longitudinal/gap_scale.py), 1.0 = stock
+    self.kova_gap_scale = 1.0
     self.solver = AcadosOcpSolverCython(MODEL_NAME, ACADOS_SOLVER_TYPE, N)
     self.reset()
     self.source = LongitudinalPlanSource.cruise
@@ -341,6 +343,7 @@ class LongitudinalMpc:
 
   def update(self, modelV2, radarstate, personality=log.LongitudinalPersonality.standard):
     t_follow = get_T_FOLLOW(personality)
+    t_follow *= self.kova_gap_scale  # KOVA kova_gap70_1222: 테슬라·현대 차간 배율·급정지 되돌림(gap_scale.py), 그 밖 1.0
 
     lead_xv_0 = self.process_lead(modelV2.leadsV3[0] if modelV2 is not None else None, radarstate.leadOne)
     lead_xv_1 = self.process_lead(modelV2.leadsV3[1] if modelV2 is not None else None, radarstate.leadTwo)
