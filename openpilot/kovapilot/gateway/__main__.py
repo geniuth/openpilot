@@ -22,7 +22,11 @@ LOOPBACK_HOST = "127.0.0.1"
 DEFAULT_PORT = 8082
 # KOVA kova_cpufix_1203 (배치 C, janpoo 12/03 08:13): core 7 at normal priority, under modeld (FIFO 54) there;
 # its threads and the processes it starts follow
-GATEWAY_CORE = 7
+# KOVA kova_gwlight_1222 (janpoo 12/22 19:47:46 '2.B'): the small cores 0-3 instead, still at normal priority - offroad power
+# saving takes the big cores 4-7 away (12/22 17:52:28 'no longer affine to cpu7') and the gateway stayed on 0-3 after that
+# anyway; on 0-3 it runs under the realtime ones there (pandad and encoderd FIFO on 3, sensord on 2, locationd & co. FIFO 5
+# on 0-3). KOVA: 게이트웨이는 작은 코어 0~3, 우선순위는 그대로(보통).
+GATEWAY_CORE = [0, 1, 2, 3]
 
 
 @cache
@@ -34,7 +38,7 @@ def vpn_device_info() -> dict:
 
 
 def main() -> None:
-  set_core_affinity([GATEWAY_CORE])
+  set_core_affinity(GATEWAY_CORE)
   parser = argparse.ArgumentParser(description="KovaLink gateway")
   parser.add_argument("--port", type=int, default=DEFAULT_PORT)
   args = parser.parse_args()
