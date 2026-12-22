@@ -44,6 +44,7 @@ DASHCAM_FACTS = {
   "adrvBlinkerHold": "unsupported",
   "torqueSteering": "unsupported",  # KOVA kova_latdelay_1219: + the condition torqueSteering (dashcam). KOVA: 새 조건 칸
   "steerTorqueLimitRaisable": "unsupported",  # KOVA kova_latdelay_1219: + steerTorqueLimitRaisable. KOVA: 새 조건 칸
+  "angleSteering": "unsupported",  # KOVA kova_lowspeedsteer_1222: + the condition angleSteering (dashcam). KOVA: 새 조건 칸
 }
 
 

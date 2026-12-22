@@ -65,6 +65,7 @@ KEY_TEXT = {
   "steering.torque_limit": {"openpilot/kovapilot/vehicle/steer_torque_limit.py"},  # KOVA kova_latdelay_1219: the new key (its constant)
   "steering.low_speed_gain": {"openpilot/kovapilot/lateral/low_speed_gain.py"},  # KOVA kova_lowsteer_1219: the new key (its constant)
   "engagement.auto_cruise_no_lead_speed": {"openpilot/kovapilot/config/auto_engage_settings.py"},  # KOVA kova_lowspeedlead_1220: the new key (its constant)
+  "steering.low_speed_curvature": {"openpilot/kovapilot/lateral/low_speed_curvature.py"},  # KOVA kova_lowspeedsteer_1222: the new key (its constant)
 }
 
 
@@ -112,7 +113,8 @@ def test_t1_keys_are_unique_and_written_only_where_they_were():
   # KOVA kova_latdelay_1219: + steering.lateral_delay (28), + steering.torque_limit (29)
   # KOVA kova_lowsteer_1219: + steering.low_speed_gain (30)
   # KOVA kova_lowspeedlead_1220: + engagement.auto_cruise_no_lead_speed (31)
-  assert len(KEYS) == len(set(KEYS)) == 31
+  # KOVA kova_lowspeedsteer_1222: + steering.low_speed_curvature (32)
+  assert len(KEYS) == len(set(KEYS)) == 32
   assert not set(KEYS) & RETIRED_KEYS and not set(KEYS) & set(RENAMED_KEYS)
   found = defaultdict(set)
   for path, text in _sources():
@@ -171,6 +173,7 @@ def _readers():
   from openpilot.kovapilot.vehicle.steer_torque_limit import read_steer_torque_limit  # KOVA kova_latdelay_1219
   from openpilot.kovapilot.lateral.low_speed_gain import read_low_speed_gain  # KOVA kova_lowsteer_1219
   from openpilot.kovapilot.config.auto_engage_settings import read_auto_cruise_no_lead_speed  # KOVA kova_lowspeedlead_1220
+  from openpilot.kovapilot.lateral.low_speed_curvature import read_low_speed_curvature  # KOVA kova_lowspeedsteer_1222
 
   def store(params):
     from openpilot.kovapilot.config.kova_params import ParamsKovaParamsBackend
@@ -208,6 +211,7 @@ def _readers():
     "steering.torque_limit": stored(read_steer_torque_limit),  # KOVA kova_latdelay_1219: the new key
     "steering.low_speed_gain": stored(read_low_speed_gain),  # KOVA kova_lowsteer_1219: the new key
     "engagement.auto_cruise_no_lead_speed": read_auto_cruise_no_lead_speed,  # KOVA kova_lowspeedlead_1220: the new key
+    "steering.low_speed_curvature": read_low_speed_curvature,  # KOVA kova_lowspeedsteer_1222: the new key
     "navigation.road_speed_limit_lower": stored(read_road_limit_sync),  # KOVA kova_limitlower_1208: the new key
     "display.onroad_screen_mode": load_screen_mode,
     "display.onroad_brightness_mode": lambda p: load_display_brightness(p).mode,

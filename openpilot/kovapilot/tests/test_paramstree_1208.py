@@ -75,7 +75,8 @@ TREE = {
   "software": [("software.auto_update", 100, None, None)],
   "labs": [("labs.enabled", 100, None, None), ("cruise.accelerator_sync_stock_shadow", 101, None, "labs.enabled"),
            ("steering.lane_change_one_touch_tap_off", 102, None, "labs.enabled"),  # kova_adrvhold2_1209: new setting
-           ("labs.small_model_first", 103, None, "labs.enabled")],  # KOVA kova_smallfirst_1217: new setting
+           ("labs.small_model_first", 103, None, "labs.enabled"),  # KOVA kova_smallfirst_1217: new setting
+           ("steering.low_speed_curvature", 104, None, "labs.enabled")],  # KOVA kova_lowspeedsteer_1222: new setting
 }
 # f562984aa kova_params.json, sha256 of json.dumps(definition, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 # KOVA kova_kovaweb_1216_move [시험 다시 쓰기 A] (janpoo 12/16 18:44:28 글 1582694898291703839 'kovaweb A'): the hands-off warning removal
@@ -115,7 +116,8 @@ def test_1_the_tree_and_the_lfa_settings_as_they_were():
   # KOVA kova_latdelay_1219: + steering.lateral_delay (28), + steering.torque_limit (29). KOVA: 조향 늦음·조향 힘 한도 더해 29.
   # KOVA kova_lowsteer_1219: + steering.low_speed_gain (30). KOVA: 저속 조향 세기 더해 30.
   # KOVA kova_lowspeedlead_1220: + engagement.auto_cruise_no_lead_speed (31). KOVA: 앞차 없이 켜는 속도 더해 31.
-  assert sum(len(rows) for rows in TREE.values()) == len(CATALOG["settings"]) == 31
+  # KOVA kova_lowspeedsteer_1222: + steering.low_speed_curvature (32). KOVA: 저속에서 필요한 만큼 꺾기 더해 32.
+  assert sum(len(rows) for rows in TREE.values()) == len(CATALOG["settings"]) == 32
   # the new parents: the lane change speed under the lane change 1 or 2 (its conditions as before), the one-touch hold under the
   # automatic turn signal 2 (no value condition any more), the diagnostics under the labs switch (then its two conditions)
   speed = BY_KEY["cruise.lane_change_speed"]["dependencies"]

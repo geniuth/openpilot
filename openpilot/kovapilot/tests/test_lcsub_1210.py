@@ -186,8 +186,10 @@ def old_catalog(undo_road_limit_sync=False, undo_tesla_text=False,  # KOVA kova_
 
 
 LATDELAY_KEYS = {"steering.lateral_delay", "steering.torque_limit", "steering.low_speed_gain",  # KOVA kova_latdelay_1219; kova_lowsteer_1219: + low_speed_gain
-                 "engagement.auto_cruise_no_lead_speed"}  # KOVA kova_lowspeedlead_1220: + the speed to start without a lead
-LATDELAY_CONDITIONS = {"torqueSteering", "steerTorqueLimitRaisable"}  # KOVA kova_latdelay_1219
+                 "engagement.auto_cruise_no_lead_speed",  # KOVA kova_lowspeedlead_1220: + the speed to start without a lead
+                 "steering.low_speed_curvature"}  # KOVA kova_lowspeedsteer_1222: + the labs low speed curvature
+LATDELAY_CONDITIONS = {"torqueSteering", "steerTorqueLimitRaisable",  # KOVA kova_latdelay_1219
+                       "angleSteering"}  # KOVA kova_lowspeedsteer_1222: + angleSteering
 # KOVA kova_teslatick_1219 (janpoo 12/19 17:27:18): the Tesla sentence added to the accelerator sync description (undone for the hash).
 # KOVA kova_teslatick_1219: 악셀 동기화 설명에 더한 테슬라 한 문장(해시 때 되돌림).
 TESLATICK_TEXT_1219 = {
@@ -448,7 +450,8 @@ def test_5_kovalink_draws_it_under_the_lane_change():
   assert old["steering"] == head + [(BLINKER, 0), (HOLD, 1)] + tail
   # KOVA kova_smallfirst_1217: + the small model first switch last in the labs group, drawn under the labs switch (1)
   assert new["labs"] == old["labs"] == [(LABS, 0), ("cruise.accelerator_sync_stock_shadow", 1), (TAP, 1),
-                                       ("labs.small_model_first", 1)]
+                                       ("labs.small_model_first", 1),
+                                       ("steering.low_speed_curvature", 1)]  # KOVA kova_lowspeedsteer_1222: + the labs low speed curvature
   assert set(new) == set(old) and all(new[group] == old[group] for group in new if group != "steering")
   # without the speed matching (no openpilot longitudinal) the hold comes right under the lane change
   no_long = kovalink_groups(gateway_items(CATALOG, values, {**met, sc.LONGITUDINAL: sc.UNSUPPORTED}), CATALOG)

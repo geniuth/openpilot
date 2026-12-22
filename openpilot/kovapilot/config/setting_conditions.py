@@ -71,6 +71,9 @@ class CarFacts:
   # KOVA kova_teslatick_1219 (janpoo 12/19 17:27:18 '추천대로 진행해봐'): the Tesla whose TACC number the accelerator sync raises with
   # wheel ticks (any longitudinal). KOVA kova_teslatick_1219: 악셀 동기화 휠 올림 테슬라(종방향 무관) 조건.
   set_speed_tick: bool | None = None
+  # KOVA kova_lowspeedsteer_1222 (janpoo 12/22 11:27:10 '2. A'): angleSteering (steering.low_speed_curvature).
+  # KOVA kova_lowspeedsteer_1222: 각도 조향 차 조건.
+  angle_steering: bool | None = None
 
 
 def _guarded(predicate, cp) -> bool | None:
@@ -150,6 +153,16 @@ def torque_steering(cp) -> bool:
   return cp.steerControlType == car.CarParams.SteerControlType.torque  # lagd LateralDelaySetting.read
 
 
+# KOVA kova_lowspeedsteer_1222 (janpoo 12/22 11:27:10 '2. A' = angle steering cars only): an angle steering car - modeld runs the labs
+# low speed curvature (steering.low_speed_curvature) only there (kovapilot/lateral/low_speed_curvature.py, by car_effective).
+# KOVA kova_lowspeedsteer_1222: 각도 조향 차(토크 조향 차는 저속 조향 방식이 달라 아직 안 됨) - 판단은 이 한 곳.
+def angle_steering(cp) -> bool:
+  from opendbc.car.structs import car
+  if cp.dashcamOnly or cp.notCar or cp.passive:
+    return False  # no steering at all (as card publishes a dashcam car)
+  return cp.steerControlType == car.CarParams.SteerControlType.angle  # modeld LowSpeedCurvature (the labs switch)
+
+
 # KOVA kova_latdelay_1219 (janpoo 12/19 09:14:24 '3.A', 09:19 받음): a car whose steering torque limit may go above the stock 255 -
 # the one judgement in opendbc (hyundai/kova_steer_limit.raisable: the CAN torque cars of the 255 list whose panda limit is 384);
 # card sets the bit only there (kovapilot/vehicle/steer_torque_limit.py). KOVA kova_latdelay_1219: 조향 힘 한도 올림 차 — 판단은 opendbc 한 곳.
@@ -201,6 +214,7 @@ def car_facts(cp) -> CarFacts:
                   road_limit_target=_guarded(road_limit_target_capable, cp),  # KOVA kova_teslanavlimitimpl_1211
                   torque_steering=_guarded(torque_steering, cp),  # KOVA kova_latdelay_1219
                   steer_torque_raisable=_guarded(steer_torque_limit_raisable, cp),  # KOVA kova_latdelay_1219
+                  angle_steering=_guarded(angle_steering, cp),  # KOVA kova_lowspeedsteer_1222
                   set_speed_tick=_guarded(set_speed_tick_capable, cp))  # KOVA kova_teslatick_1219
 
 
@@ -274,6 +288,7 @@ def condition_states(facts: CarFacts | None, *, release_branch: bool, longitudin
     "adrvBlinkerHold": fact("adrv_blinker_hold"),  # KOVA kova_adrvhold2_1209. KOVA: 운전자 깜빡이 0x1EA 유지 지원 차
     "torqueSteering": fact("torque_steering"),  # KOVA kova_latdelay_1219. KOVA: 토크 조향 차
     "steerTorqueLimitRaisable": fact("steer_torque_raisable"),  # KOVA kova_latdelay_1219. KOVA: 조향 힘 한도 올림 차
+    "angleSteering": fact("angle_steering"),  # KOVA kova_lowspeedsteer_1222. KOVA: 각도 조향 차
     # KOVA kova_paramstree2_1208: stockLfaGreenCapable (kova_lfagreen3_1208) retired with its setting. KOVA: LFA 켜기 차 조건 은퇴.
   }
 

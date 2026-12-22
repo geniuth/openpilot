@@ -31,6 +31,10 @@ OLD_WORDS = {"ko": ("밟는 순간", "밟을 때 켜"), "en": ("the moment you p
 BASE_TEXT_SHA256 = {"ko": "1d731bae33ad2e6d14c1c07bfb43de9acffd8fb43babf2d6b058484a82bf6735",
                     "en": "8e4cd0da93423b07cadc7601a25525d00ffcc0c98de68a8b6474bcd6866fee77"}
 BASE_FILE_SHA256 = "75ce57ce4438c9a7ecbd849b54ddbdf78183c10c9e6fc47025b39bdc53af176b"
+# KOVA kova_lowspeedsteer_1222: the labs setting steering.low_speed_curvature and the condition angleSteering were added whole after
+# 2f440d113 - (start, end, put back) of each block, taken out before the hash. KOVA: 새 설정·새 조건 덩이는 빼고 해시.
+LATER_BLOCKS = (("    {\n      \"key\": \"steering.low_speed_curvature\",", "    {\n      \"key\": \"power.auto_power_off_minutes\",", ""),
+                ("    },\n    {\n      \"id\": \"angleSteering\",", "\n  ],\n  \"settings\": [", "    }"))
 
 
 def _sha(data: bytes) -> str:
@@ -73,4 +77,7 @@ def test_3_undoing_the_spots_in_the_file_gives_the_2f440d113_file():
     for old, new in spots:
       assert raw.count(new) == 1 and raw.count(old) == 0, new
       raw = raw.replace(new, old)
+  for start, end, back in LATER_BLOCKS:  # KOVA kova_lowspeedsteer_1222
+    assert raw.count(start) == 1, start
+    raw = raw[:raw.index(start)] + back + raw[raw.index(end, raw.index(start)):]
   assert _sha(raw.encode("utf-8")) == BASE_FILE_SHA256

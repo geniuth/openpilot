@@ -192,7 +192,8 @@ def test_the_tesla_hw45_shows_two_settings_differently():
   # KOVA kova_latdelay_1219: + steering.lateral_delay and steering.torque_limit (unsupported on the Tesla, both sides the same)
   # KOVA kova_lowsteer_1219: + steering.low_speed_gain (unsupported on the Tesla, both sides the same)
   # KOVA kova_lowspeedlead_1220: + engagement.auto_cruise_no_lead_speed
-  assert len(SETTINGS) == 31
+  # KOVA kova_lowspeedsteer_1222: + steering.low_speed_curvature (the Tesla steers by angle: both sides the same)
+  assert len(SETTINGS) == 32
   for alpha, saved in ((False, False), (False, True), (True, True), (True, False)):
     cp = tesla(alpha)
     new = states(cp, saved=saved)

@@ -386,6 +386,7 @@ def main(demo=False):
   DH = DesireHelper()
   ALC, NB, LCN = kova.lane_parts(CP, params, AutoLaneChange, NavBlinker, LaneCentering)  # KOVA
   kova_curvature = kova.LaneCurvature()  # KOVA lane centering, curve assist, return, settle
+  kova_low_speed = kova.LowSpeedCurvature(CP, params)  # KOVA kova_lowspeedsteer_1222: labs, below 9 km/h (off: the same action)
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
@@ -508,6 +509,7 @@ def main(demo=False):
       if not sm['carControl'].latActive:
         prev_action.desiredCurvature = sm['controlsState'].curvature
       action = get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego)
+      action = kova_low_speed.apply(action, model_output, prev_action, v_ego, sm['carControl'].latActive)  # KOVA kova_lowspeedsteer_1222
       prev_action = action
       # KOVA kova_smallfirst_1217: from the hand-over to the big model its curvature and acceleration joined over 2 s (our additions go
       # on top in LaneCurvature, the return still overwrites); prev_action keeps the model's own. KOVA: 넘김부터 2초 이어 붙임

@@ -355,8 +355,9 @@ NEW_1217 = "labs.small_model_first"
 # KOVA kova_latdelay_1219: the new steering delay and its condition left out the same way (its row, its condition state).
 # KOVA: 조향 늦음 새 칸·새 조건도 빼고 해시(옛 해시 그대로).
 NEW_1219 = ("steering.lateral_delay", "steering.torque_limit", "steering.low_speed_gain",  # KOVA kova_lowsteer_1219: + low_speed_gain
-            "engagement.auto_cruise_no_lead_speed")  # KOVA kova_lowspeedlead_1220: + the speed to start without a lead
-NEW_1219_CONDITIONS = ("torqueSteering", "steerTorqueLimitRaisable")
+            "engagement.auto_cruise_no_lead_speed",  # KOVA kova_lowspeedlead_1220: + the speed to start without a lead
+            "steering.low_speed_curvature")  # KOVA kova_lowspeedsteer_1222: + the labs low speed curvature
+NEW_1219_CONDITIONS = ("torqueSteering", "steerTorqueLimitRaisable", "angleSteering")  # KOVA kova_lowspeedsteer_1222: + angleSteering
 
 
 def _without_new_1215(judged):
