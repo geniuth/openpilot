@@ -1,5 +1,6 @@
 """KOVA kova_lowspeedsteer_1222 (janpoo 12/22 10:13:45 'D', 11:27:10 '1. A 2. A 3.A'): the labs switch steering.low_speed_curvature
 'Steer as much as needed at low speed' (off by default; angle steering cars only).
+KOVA kova_lowstopc_1222 (janpoo 12/22 19:14:08 'C'): below FLOOR (6.4 km/h) the curvature is at most MAX_GAIN (2) times the stock one.
 
 Below 9 km/h (LOW_SPEED, 2.5 m/s) the stock modeld turns the model's lateral acceleration (model_output['action'][0, 0]) into a
 curvature over max(2.5, v_ego)**2 (selfdrive/modeld/modeld.py get_action_from_model; comma #39182 raised that floor from 1.0), so
@@ -7,9 +8,15 @@ there the car steers (max(1, v) / 2.5)**2 of what the model asks: about half of 
 ramp in a queue the car went wide (kova_rampslow_1222 RESULT 2 and 8). With the switch on, above MIN_SPEED (modeld's
 MIN_LAT_CONTROL_SPEED, 0.3 m/s: at or below it stock holds the last curvature) and below LOW_SPEED:
 
-  raw = action[0, 0] / max(FLOOR, v_ego)**2                                    FLOOR 1.0 m/s (the floor before #39182)
+  raw = action[0, 0] / max(FLOOR, v_ego)**2                                    FLOOR = LOW_SPEED / sqrt(MAX_GAIN) = 1.77 m/s
   tau = clip(DIST / max(v_ego, MIN_SPEED) - DIST / LOW_SPEED, 0, TAU_MAX)      DIST 0.5 m: 0.4 s at 3 km/h, 0.1 s at 6, 0 from 9
   curvature = smooth_value(raw, prev_action.desiredCurvature, tau)            drive_helpers, DT_MDL
+
+FLOOR (kova_lowstopc_1222; janpoo 12/22 18:33:48: the wheel turns too much when the car almost stops, 19:14:08 'C'): it was 1.0 m/s
+(the floor before #39182), and just before a stop on a straight road the car turned the wheel 25~92 degrees [measured,
+kova_lowstop_1222; 7~19 in the stock replay]: the small lateral acceleration the model still gives there (0.02~0.06 m/s^2) over
+1**2 instead of 2.5**2. FLOOR = 2.5 / sqrt(2) = 1.7678 m/s (6.36 km/h): at or below it the curvature is exactly MAX_GAIN (2) times
+the stock one (a / FLOOR**2 = 2 * a / 2.5**2), from FLOOR to LOW_SPEED it is a / v**2 as before.
 
 At LOW_SPEED tau is 0 and raw is the stock value, so it joins the stock curvature with no step. The acceleration and the stop are
 the stock action's; prev_action and the action given are never changed (a new Action is returned). Off, with the labs switch off or
@@ -19,9 +26,13 @@ it sends without this). The switch is read on the first frame and then every REA
 taken only on a frame without lateral control or at or above LOW_SPEED (decision 1 A), so switching never changes the curvature
 while the car steers below 9 km/h. A read that fails runs off (taken by the same rule), logged once; an error in the sum leaves
 that frame stock, logged once.
-KOVA: 실험실 '저속에서 필요한 만큼 꺾기' - 시속 9 km 밑(0.3 m/s 위)에서 a / max(1, v)**2, 느릴수록 조금 다듬기
+KOVA: 실험실 '저속에서 필요한 만큼 꺾기' - 시속 9 km 밑(0.3 m/s 위)에서 a / max(1.77, v)**2, 느릴수록 조금 다듬기
 (tau = 0.5/v - 0.2 초, 9 km 부터 0). 끔, 실험실 끔, 토크 조향 차, 'action' 없음, 9 km 위, 0.3 m/s 밑, 오류 = 받은 action 그대로(같은 객체).
 1초(20장)마다 읽고, 바뀐 값은 조향 안 하는 장이나 9 km 위에서만 받아들임(정할 것 1 A).
+KOVA kova_lowstopc_1222 (장푸님 12/22 18:33:48 '거의 정지할 쯤에 핸들을 너무 많이 틀어버리는데?', 19:14:08 'C로 해줘'):
+바닥 1.0 -> 1.77 m/s(= 2.5 / sqrt(2), 시속 6.4 km) - 시속 6.4 km 밑은 6.4 km 로 셈해 순정의 최대 2배, 6.4~9 km 는 전과 같음.
+까닭 [잰 것, kova_lowstop_1222]: 켬 정차 직전 1초 곧은 길 핸들 25~92도(순정 재생 7~19도) - 서기 직전에도 남는
+모델 옆 가속 0.02~0.06 m/s^2 를 1**2 로 나눔(순정 2.5**2).
 """
 import math
 
@@ -32,7 +43,9 @@ from openpilot.selfdrive.controls.lib.drive_helpers import smooth_value
 
 LOW_SPEED_CURVATURE_KEY = "steering.low_speed_curvature"
 LOW_SPEED = 2.5  # m/s (9 km/h): the stock floor of get_action_from_model (max(2.5, v_ego)); at or above it as stock
-FLOOR = 1.0  # m/s: the floor of the real speed below LOW_SPEED (as before comma #39182)
+# KOVA kova_lowstopc_1222 (janpoo 12/22 19:14:08 'C'): FLOOR was 1.0 m/s (as before comma #39182) - 25~92 deg just before a stop
+MAX_GAIN = 2.0  # x stock: below LOW_SPEED the curvature is at most MAX_GAIN times the stock a / LOW_SPEED**2
+FLOOR = LOW_SPEED / math.sqrt(MAX_GAIN)  # m/s (1.7678, 6.36 km/h): the floor of the real speed below LOW_SPEED (a / FLOOR**2 = 2 x stock)
 MIN_SPEED = 0.3  # m/s: modeld's MIN_LAT_CONTROL_SPEED - at or below it stock holds the last curvature (as stock)
 DIST = 0.5  # m: the smoothing length, tau = DIST / v - DIST / LOW_SPEED
 TAU_MAX = 2.0  # s
