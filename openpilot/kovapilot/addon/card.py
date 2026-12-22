@@ -91,8 +91,8 @@ class CarAddon:
       self.radar_pm = messaging.PubMaster(['radarTracks'])
     cloudlog.event("card_radar", in_card=self.decode_radar, can_backend=can_native.BACKEND)
 
-    # KOVA geniu 2026-12-21: VW MEB longitudinal actuator delay 0.3 s like comma 1.0 (opendbc carrot 0.5), before CarParams is
-    # written for modeld and the planner. KOVA: MEB 종방향 지연 0.3초(콤마 1.0).
+    # KOVA geniu 2026-12-21, 12-22: VW MEB longitudinal actuator delay 0.3 s and radar delay 0 s like comma 1.0 (opendbc carrot 0.5, 0.8),
+    # before CarParams is written for modeld, the planner and radard. KOVA: MEB 종방향 지연 0.3초·레이더 지연 0초(콤마 1.0).
     apply_meb_long_delay(self.CP)
 
     # always-on lateral (steering.always_on) is chosen once per session, before pandad sets panda safety
