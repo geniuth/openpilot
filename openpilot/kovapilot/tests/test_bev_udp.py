@@ -128,6 +128,89 @@ def test_build_frame_maps_kova_services():
   assert frame["nav"] == {"lim": 60, "hw": 0}
 
 
+def _lane_msgs(points, lines=(-5.25, -1.75, 1.75, 5.25), probs=(0.9, 0.9, 0.9, 0.9), curve=0.0):
+  """points: (track id, dRel, y right +, vRel). lines: lane line y at the car, right +. curve: y = curve * x^2."""
+  msgs = _msgs()
+  md = msgs["modelV2"]
+  xs = [float(i * i) * 0.19 for i in range(33)]   # as the model: 0..195 m, dense near the car
+  for line, y in zip(md.laneLines, lines, strict=True):
+    line.x, line.y = xs, [y + curve * x * x for x in xs]
+  md.laneLineProbs = list(probs)
+  md.position.x, md.position.y = xs, [curve * x * x for x in xs]
+  rt = messaging.new_message("radarTracks").radarTracks
+  rt.init("points", len(points))
+  for p, (track_id, d, y, v) in zip(rt.points, points, strict=True):
+    p.trackId, p.dRel, p.yRel, p.vRel = track_id, d, -y, v
+  msgs["radarTracks"] = rt
+  return msgs
+
+
+def test_lane_leads_sort_every_radar_point_into_lanes():
+  rl = bev_udp.LaneLeads().update(0.0, _lane_msgs([(4, 40.0, 3.4, 1.0), (2, 12.0, -0.3, -2.0), (3, 25.0, -3.6, 0.5), (5, 50.0, 7.5, 0.0),
+                                                   (6, 100.0, 0.0, 0.0)]), 20.0)
+  assert rl == [[0, 2, 12.0, -0.3, -2.0, 0], [-1, 3, 25.0, -3.6, 0.5, 0], [1, 4, 40.0, 3.4, 1.0, 0], [9, 5, 50.0, 7.5, 0.0, 0],
+                [9, 6, 100.0, 0.0, 0.0, 0]]
+  frame = bev_udp.build_frame(_msgs(), 0.0, [], {}, None, None, rl)
+  assert frame["rl"] == rl
+  assert "rl" not in bev_udp.build_frame(_msgs(), 0.0, [], {}, None)   # the app keeps drawing "tracks"
+  assert bev_udp.LaneLeads().update(0.0, {"modelV2": _msgs()["modelV2"]}, 20.0) is None
+
+
+def test_lane_leads_follow_a_curve_and_our_place_in_the_lane():
+  curve = 0.002   # 60 m ahead the lane is 7 m to the right: straight ahead there is two lanes to the left
+  at = 58.48 + 1.52
+  rl = bev_udp.LaneLeads().update(0.0, _lane_msgs([(1, 58.48, curve * at * at, 0.0), (2, 58.5, 0.0, 0.0)], curve=curve), 20.0)
+  assert [o[:2] for o in rl] == [[0, 1], [9, 2]]
+  # we drive 0.8 m left of the lane center: an object 2.3 m to our right is still in our lane
+  lines = (-4.45, -0.95, 2.55, 6.05)
+  assert bev_udp.LaneLeads().update(0.0, _lane_msgs([(1, 20.0, 2.3, 0.0)], lines), 20.0)[0][0] == 0
+  # without sure lane lines: our path and a default width
+  assert bev_udp.LaneLeads().update(0.0, _lane_msgs([(1, 20.0, 2.3, 0.0)], lines, (0.9, 0.2, 0.9, 0.9)), 20.0)[0][0] == 1
+
+
+def test_lane_leads_do_not_flicker_on_the_line():
+  lanes = bev_udp.LaneLeads()
+  seen = [lanes.update(0.05 * i, _lane_msgs([(1, 20.0, y, 0.0)]), 20.0)[0][0] for i, y in enumerate((1.6, 1.9, 1.7, 2.0, 2.2, 1.9, 1.6, 1.3))]
+  assert seen == [0, 0, 0, 0, 1, 1, 1, 0]
+
+
+def _drive(lanes, ys, d=20.0, v_ego=20.0, setup=None):
+  out = []
+  for i, y in enumerate(ys):
+    msgs = _lane_msgs([(9, d, y, -1.0), (8, 45.0, 0.0, 0.0)])
+    if setup is not None:
+      setup(msgs)
+    out.append(lanes.update(0.05 * i, msgs, v_ego)[0])
+  return out
+
+
+def test_lane_leads_mark_a_cut_in_until_it_is_in_our_lane():
+  ys = [3.5] * 10 + [3.5 - 0.05 * i for i in range(1, 70)] + [0.0] * 10   # 1 m/s from the right lane to our center
+  seen = _drive(bev_udp.LaneLeads(), ys)
+  marked = [ys[i] for i, o in enumerate(seen) if o[5]]
+  assert marked and all(bev_udp.CUT_IN_DONE - 0.01 <= y <= 2.6 for y in marked) and max(marked) > 1.75   # from before the line
+  assert len(marked) >= 20   # a second or more on the screen
+  assert [o[0] for o in seen][0] == 1 and seen[-1][:2] == [0, 9] and seen[-1][5] == 0
+
+
+def test_lane_leads_no_cut_in_for_a_lead_swaying_or_our_lane_change():
+  sway = [1.3 - 0.04 * i for i in range(20)] + [0.5 + 0.04 * i for i in range(20)] + [1.3 - 0.04 * i for i in range(20)]
+  assert not any(o[5] for o in _drive(bev_udp.LaneLeads(), sway))
+  assert not any(o[5] for o in _drive(bev_udp.LaneLeads(), [3.5] * 60))
+  ys = [3.5 - 0.05 * i for i in range(60)]
+  assert not any(o[5] for o in _drive(bev_udp.LaneLeads(), ys, setup=lambda m: setattr(m["modelV2"].meta, "laneChangeState", "laneChangeStarting")))
+  assert not any(o[5] for o in _drive(bev_udp.LaneLeads(), ys, setup=lambda m: setattr(m["radarTracks"].errors, "canError", True)))
+
+
+def test_leads_carry_the_radar_track_id():
+  msgs = _msgs()
+  msgs["radarState"].leadOne.radarTrackId = 7
+  msgs["radarState"].leadTwo.present = True   # vision only
+  msgs["radarState"].leadTwo.radar = False
+  leads = bev_udp.build_frame(msgs, 0.0, [], {}, None)["leads"]
+  assert leads[0]["i"] == 7 and "i" not in leads[1]
+
+
 def test_build_frame_without_stock_or_nav():
   frame = bev_udp.build_frame(_msgs(), 0.0, [], {}, None)
   assert "laneT" not in frame and "leadK" not in frame and "nav" not in frame

@@ -9,6 +9,7 @@ written by the same author. Carrot-only inputs are replaced with kovapilot servi
 - liveTracks -> radarTracks; livePose -> deviceMotion (same angularVelocityDevice);
 - carrotMan -> kovaNavigation (road limit, section) + kovaCameraEvents (cameras, speed bumps);
 - carState.fuelGauge (not set by this carstate) -> Motor_16 MO_Energieinhalt_BMS / 77 kWh from raw CAN.
+- "rl" (radar objects by lane, with cut-ins) is made here (LaneLeads): this radarState has no per-lane lists.
 Display only: it reads, never sends CAN or changes control.
 
 Where to send:
@@ -190,12 +191,13 @@ def motion_fields(msgs, gyro_ns):
          [round(_f(_get(av, k, 0.0)), 5) for k in "xyz"] + [round(_f(_get(msgs.get("carState"), "vEgoRaw", 0.0)), 3)]
 
 
-def build_frame(msgs, t, side, stock=None, nav=None, gps=None):
+def build_frame(msgs, t, side, stock=None, nav=None, gps=None, lane_leads=None):
   """msgs: service name -> message (carState, selfdriveState, carControl, modelV2, radarState, radarTracks, deviceMotion,
   longitudinalPlan).
   t: frame time [s]. side: rear radar objects. stock: {"laneT": [l, r], "leadK": [type, d], "pwr": kW, "pdl": %, "aux": W, "soc": %}
   from raw CAN (pwr/pdl/aux/soc go into ego).
-  nav: dict from nav_fields(), or None. gps: list from gps_fields(), or None."""
+  nav: dict from nav_fields(), or None. gps: list from gps_fields(), or None.
+  lane_leads: list from LaneLeads.update(), or None (the app then draws "tracks")."""
   cs = msgs["carState"]
   md = msgs["modelV2"]
   ss = msgs.get("selfdriveState")
@@ -263,10 +265,16 @@ def build_frame(msgs, t, side, stock=None, nav=None, gps=None):
     for lead in (_get(radar, "leadOne"), _get(radar, "leadTwo")):
       # this radarState names it present (carrot: status)
       if lead is not None and bool(_get(lead, "present", False)):
-        leads.append({"d": _r2(lead.dRel), "y": _r2(-_f(lead.yRel)), "v": _r2(lead.vRel), "a": _r2(_get(lead, "aLeadK", 0.0)),
-                      "r": int(bool(_get(lead, "radar", True)))})
+        out = {"d": _r2(lead.dRel), "y": _r2(-_f(lead.yRel)), "v": _r2(lead.vRel), "a": _r2(_get(lead, "aLeadK", 0.0)),
+               "r": int(bool(_get(lead, "radar", True)))}
+        track_id = int(_f(_get(lead, "radarTrackId", -1), -1))
+        if out["r"] and track_id >= 0:
+          out["i"] = track_id   # the same id as in "tracks" and "rl": the app draws them as one car
+        leads.append(out)
   f["leads"] = leads
   f["tracks"] = radar_tracks(msgs.get("radarTracks"))
+  if lane_leads is not None:
+    f["rl"] = lane_leads
   f["side"] = side
   if nav:
     f["nav"] = nav
@@ -336,6 +344,79 @@ def radar_tracks(radar_tracks):
     out.append([int(_f(_get(p, "trackId", -1), -1)), _r2(_get(p, "dRel", 0.0)), _r2(-_f(_get(p, "yRel", 0.0))),
                 _r2(_get(p, "vRel", 0.0))])
   return out
+
+
+LANE_UNKNOWN = 9  # beyond the side lanes, or too far to tell
+LANE_MAX_X = 80.0  # m: farther, the lane lines and the radar angle are not good to a lane
+LANE_HYSTERESIS = 0.3  # m past the line before an object changes lane, so one driving on the line does not flicker
+CUT_IN_DONE = 0.7  # m from the lane center: the cut-in is over
+CUT_IN_WATCH = 1.5  # m outside our lane: from here in an object is judged (each costs a line fit; most cars never come here)
+CUT_IN_WATCH_X = 45.0  # m, just over the judgement's own CUT_IN_MAX_DIST
+
+
+class LaneLeads:
+  """radarTracks sorted into lanes by the model's lane lines, with cut-ins marked: "rl", nearest first.
+  [[lane (-1 left, 0 own, 1 right, 9 unknown), track id, x, y (right +), v rel, cut-in 0/1], ...]. Every radar point is
+  in it (the MEB camera gives six at most), so the app draws it in place of "tracks".
+
+  The cut-in judgement is radard's (longitudinal/radar_cut_in.py), run again here for the screen. On a VW MEB radard
+  takes comma 1.0's leads without it, so the mark does not mean openpilot is slowing down for that car."""
+
+  def __init__(self):
+    from openpilot.kovapilot.longitudinal.radar_cut_in import RadarCutIn
+    self.judge = RadarCutIn()
+    self.lanes = {}  # track id -> lane in the last frame
+    self.cut_in = None  # track id shown as cutting in
+
+  def _lane(self, track_id, offset, half):
+    """offset: m from our lane center, right +. half: half lane width [m]; the side lanes are taken as wide as ours."""
+    last = self.lanes.get(track_id, LANE_UNKNOWN)
+    if last != LANE_UNKNOWN and abs(offset - last * 2.0 * half) <= half + LANE_HYSTERESIS:
+      return last
+    lane = 0 if abs(offset) <= half else (1 if offset > 0 else -1)
+    return lane if abs(offset) <= 3.0 * half else LANE_UNKNOWN
+
+  def update(self, now, msgs, v_ego):
+    """now: modelV2 log time [s]. Returns the list, or None without radarTracks or a model path."""
+    import numpy as np
+    from types import SimpleNamespace
+    from openpilot.kovapilot.longitudinal.radar_cut_in import HALF_WIDTH_DEFAULT, LANE_LINE_PROB_MIN, RADAR_TO_CAMERA, path_half_width
+    rt, md = msgs.get("radarTracks"), msgs.get("modelV2")
+    if rt is None or md is None or not len(md.position.x):
+      self.lanes, self.cut_in = {}, None
+      self.judge.reset()
+      return None
+    # plain arrays once per frame: they are read several times for every track. Only the lines of our lane are used.
+    lines = [SimpleNamespace(x=np.array(line.x), y=np.array(line.y)) if i in (1, 2) else None for i, line in enumerate(md.laneLines)]
+    model = SimpleNamespace(position=SimpleNamespace(x=np.array(md.position.x), y=np.array(md.position.y)), meta=md.meta,
+                            laneLines=lines, laneLineProbs=list(md.laneLineProbs))
+    probs = model.laneLineProbs
+    sure = len(lines) >= 4 and len(probs) >= 4 and min(probs[1], probs[2]) >= LANE_LINE_PROB_MIN and len(lines[1].x) > 0 and len(lines[2].x) > 0
+
+    tracks = {p.trackId: SimpleNamespace(identifier=p.trackId, dRel=_f(p.dRel), yRel=_f(p.yRel), vRel=_f(p.vRel)) for p in rt.points}
+    lanes, near = {}, {}
+    for track_id, track in tracks.items():
+      x, y = track.dRel + RADAR_TO_CAMERA, -track.yRel
+      if sure:
+        center = float(np.interp(x, lines[1].x, lines[1].y) + np.interp(x, lines[2].x, lines[2].y)) / 2.0
+        half = path_half_width(model, x)
+      else:
+        center, half = float(np.interp(x, model.position.x, model.position.y)), HALF_WIDTH_DEFAULT
+      offset = y - center
+      lanes[track_id] = self._lane(track_id, offset, half) if x <= LANE_MAX_X else LANE_UNKNOWN
+      if CUT_IN_DONE <= abs(offset) <= half + CUT_IN_WATCH and track.dRel <= CUT_IN_WATCH_X:
+        near[track_id] = track
+    self.lanes = lanes
+
+    # marked while still in the side lane, then until it is well inside ours (it leaves near); a car swaying in our lane is not a cut-in
+    picked = self.judge.update(now, near, model, v_ego, rt.errors)
+    if picked is None:
+      self.cut_in = None
+    elif picked != self.cut_in:
+      self.cut_in = picked if lanes[picked] in (-1, 1) else None
+
+    return [[lanes[t.identifier], t.identifier, _r2(t.dRel), _r2(-t.yRel), _r2(t.vRel), int(t.identifier == self.cut_in)]
+            for t in sorted(tracks.values(), key=lambda t: t.dRel)]
 
 
 class CameraTracker:
@@ -656,6 +737,7 @@ def main():
   bev = BevUdp()
   stock = StockCan()
   cameras = CameraTracker()
+  lane_leads = LaneLeads()
   sm = messaging.SubMaster(list(SERVICES))
   can_sock = messaging.sub_sock("can", conflate=False, timeout=0)
   acc_bus_known = False
@@ -688,8 +770,9 @@ def main():
           last_model_frame = sm.recv_frame["modelV2"]
           msgs = {name: sm[name] for name in SERVICES if sm.seen[name]}
           gps = gps_fields(msgs, time.monotonic_ns(), {n: sm.logMonoTime[n] for n in ("gpsLocationExternal", "gpsLocation")})
+          rl = lane_leads.update(sm.logMonoTime["modelV2"] / 1e9, msgs, _f(_get(sm["carState"], "vEgo", 0.0)))
           frame = build_frame(msgs, sm.logMonoTime["modelV2"] / 1e9, stock.side_now(started), stock.stock_now(started),
-                              nav_fields(msgs.get("kovaNavigation"), cameras), gps)
+                              nav_fields(msgs.get("kovaNavigation"), cameras), gps, rl)
           motion = motion_fields(msgs, sm.logMonoTime["deviceMotion"])
           if motion is not None:
             frame["mo"] = motion
