@@ -11,7 +11,9 @@ added back to the published motion. A wrong gain only makes the lasting trim YAW
 """
 import numpy as np
 
-YAW_TRIM_DEG = 0.2  # + is left
+# geniu 2026-12-22 '조향도 공식과 동일하게 바꿔줘': 0.0 = comma 1.0's calibration and odometry unchanged (0.2 from 2026-12-21, measured with
+# the open loop MEB steering). KOVA: 0 = 공식과 같음, 0.2 가 전날 값.
+YAW_TRIM_DEG = 0.0  # + is left
 ODOMETRY_GAIN = 0.15  # 0.11, 0.12, 0.12 and 0.22 in four parts of the drive
 
 

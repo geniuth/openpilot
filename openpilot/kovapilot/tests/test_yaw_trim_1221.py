@@ -8,17 +8,31 @@ from openpilot.kovapilot.lateral import yaw_trim
 from openpilot.selfdrive.locationd import calibrationd
 
 TRUE_YAW = np.radians(1.07)
-TRIM = np.radians(yaw_trim.YAW_TRIM_DEG)
+TRIM_DEG = 0.2  # the trim these tests run with
+TRIM = np.radians(TRIM_DEG)
 
 
-def test_only_yaw_changes_and_the_input_is_kept():
+def test_off_is_the_official_path():
+  assert yaw_trim.YAW_TRIM_DEG == 0.0
+  rpy = [0.001, 0.02, float(TRUE_YAW)]
+  assert np.array_equal(yaw_trim.trimmed(rpy), np.array(rpy, dtype=np.float32))
+  trans = [25.123, -0.4567, 0.089]
+  assert yaw_trim.untrim_odometry(trans) == trans
+
+
+@pytest.fixture
+def trim(monkeypatch):
+  monkeypatch.setattr(yaw_trim, "YAW_TRIM_DEG", TRIM_DEG)
+
+
+def test_only_yaw_changes_and_the_input_is_kept(trim):
   rpy = np.array([0.001, 0.02, TRUE_YAW], dtype=np.float32)
   out = yaw_trim.trimmed(rpy)
   assert out[:2] == pytest.approx(rpy[:2]) and out[2] - rpy[2] == pytest.approx(TRIM, abs=1e-7)
   assert rpy[2] == pytest.approx(TRUE_YAW)
 
 
-def test_the_trim_looks_further_right():
+def test_the_trim_looks_further_right(trim):
   # the middle of the model's picture moves right in the camera picture: the road seems turned left, the model steers left
   K = DEVICE_CAMERAS[("mici", "os04c10")].narrow_road.intrinsics
   def middle(rpy):
@@ -46,12 +60,12 @@ def drive(true_gain, compensate, blocks=1500):
   return np.degrees(c.rpy[2])
 
 
-def test_calibration_would_take_the_trim_back():
+def test_calibration_would_take_the_trim_back(trim):
   assert drive(yaw_trim.ODOMETRY_GAIN, False, 800) < 1.07 - 0.5 * yaw_trim.YAW_TRIM_DEG
 
 
 @pytest.mark.parametrize("true_gain", [0.1, yaw_trim.ODOMETRY_GAIN, 0.3])
-def test_the_trim_lasts_and_stays_small(true_gain):
+def test_the_trim_lasts_and_stays_small(trim, true_gain):
   lasting = drive(true_gain, True) + yaw_trim.YAW_TRIM_DEG - 1.07
   assert lasting == pytest.approx(yaw_trim.YAW_TRIM_DEG * yaw_trim.ODOMETRY_GAIN / true_gain, abs=0.03)
   assert 0. < lasting < 0.35
