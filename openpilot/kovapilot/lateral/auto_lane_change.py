@@ -311,6 +311,7 @@ from openpilot.kovapilot.lateral.lane_centering import LANE_CHANGE_HOLD_S
 from openpilot.kovapilot.longitudinal.stopped_scc_lead import is_scc_track, without_scc_points
 from openpilot.kovapilot.navigation.nav_blinker import comma_lamp, nav_blinker_session_output, nav_edge, nav_lane
 from openpilot.selfdrive.controls.lib.desire_helper import LANE_CHANGE_START_TIME, LANE_CHANGE_TIME_MAX  # KOVA kova_teslasoftovimpl_1211 4차
+from openpilot.selfdrive.modeld.constants import ModelConstants  # KOVA kova_lcfast_1222 2단계: the model's lane line x
 
 LANE_CHANGE_MODE_KEY = "steering.lane_change_mode"
 MODE_OFF, MODE_NUDGE, MODE_AUTO = 0, 1, 2
@@ -1161,6 +1162,53 @@ def lane_pair_centre(model, pair) -> tuple[np.ndarray, np.ndarray] | None:
   return x, (np.asarray(lines[a].y, dtype=float) + np.interp(x, lines[b].x, lines[b].y)) / 2.0
 
 
+# KOVA kova_lcfast_1222 (janpoo 12/22 20:56:01 '2.차선 바꾸기 경고쪽은 A' = the same values for less): the lane fits of one call
+# read the modelV2 laneLines x/y once (lane_lines_xy) and fit on those arrays (lane_pair_fit = lane_pair_centre + ReturnPath.fit,
+# the same arithmetic on the same float64 values). A frame whose lines are fewer than four, or a line read empty, with x and y
+# of different lengths or not finite, fits with the old reads (ReturnPath.fit) as before. At the end of a lane change the
+# settle watch fitted 4 times a frame, each reading the builder lists again: +0.8~1.3 ms of the big model's post on the car,
+# then a camera frame skipped (kova_lcpost_1222, drive 0000084f 19:04 / 19:16).
+# KOVA: 한 부름 안 차선 맞춤은 차선 선 x/y 를 한 번만 읽어 같은 셈(같은 값) — 선이 넷 미만·빈 선·점 수 다름·NaN 이면 옛 길.
+def lane_lines_xy(model, wanted=(0, 1, 2, 3)) -> list | None:
+  """modelV2 laneLines (x, y) as float arrays for the lines in `wanted` (the others None), read once for the fits of one
+  call (lane_pair_fit); None to fit with the old reads: fewer than four lines, or a wanted line empty, with x and y of
+  different lengths or not finite."""
+  lines = model.laneLines
+  if len(lines) < 4:
+    return None
+  out = [None, None, None, None]
+  for i in wanted:
+    x, y = np.asarray(lines[i].x, dtype=float), np.asarray(lines[i].y, dtype=float)
+    if len(x) == 0 or len(x) != len(y) or not (np.isfinite(x).all() and np.isfinite(y).all()):
+      return None
+    out[i] = (x, y)
+  return out
+
+
+def lane_pair_fit(lines, pair) -> tuple[float, float, float] | None:
+  """ReturnPath.fit on lane_lines_xy(model): (offset, car heading relative to the lane, lane curvature) of the lane between
+  lines[pair[0]] and lines[pair[1]] - the numbers ReturnPath.fit(model, pair) gives from the builder (2단계: up to ~1e-15 with
+  the model's own x, LANE_FIT_MATRIX)."""
+  (x, y_a), (x_b, y_b) = lines[pair[0]], lines[pair[1]]
+  y = (y_a + np.interp(x, x_b, y_b)) / 2.0
+  keep = x <= RETURN_LANE_FIT_X
+  if int(np.count_nonzero(keep)) < 3:
+    return None
+  x_fit = x[keep]
+  if len(x_fit) == len(LANE_FIT_XS) and np.array_equal(x_fit, LANE_FIT_XS):
+    a2, a1, a0 = LANE_FIT_MATRIX @ y[keep]
+  else:
+    a2, a1, a0 = np.polyfit(x_fit, y[keep], 2)
+  return float(a0), float(-a1), float(2.0 * a2)
+
+
+# KOVA kova_lcfast_1222 2단계: the model's lane line x are always its X_IDXS (fill_model_msg.fill_model_msg), so the degree 2
+# least squares over RETURN_LANE_FIT_X is one fixed matrix, the pseudo-inverse of their Vandermonde matrix; other x (tests,
+# another model) take np.polyfit as before. KOVA: 모델 차선 x 는 늘 X_IDXS — 30 m 안 2차 맞춤을 미리 계산한 행렬로(다른 x 는 옛 길).
+LANE_FIT_XS = np.asarray(ModelConstants.X_IDXS, dtype=float)[np.asarray(ModelConstants.X_IDXS, dtype=float) <= RETURN_LANE_FIT_X]
+LANE_FIT_MATRIX = np.linalg.pinv(np.vander(LANE_FIT_XS, 3))
+
+
 def return_curvature(model, v_ego: float, profile: ReturnProfile = RETURN_PROFILES["normal"]) -> float | None:
   """modelV2.action.desiredCurvature that steers to the centre of the model's current lane: pure pursuit to the lane
   centre profile.lookahead_s ahead, limited to profile.lat_accel (ReturnPath uses the original lane instead).
@@ -1207,23 +1255,32 @@ class ReturnPath:
     fit = cls.fit(model, (1, 2)) if model is not None else None
     return cls(*fit) if fit is not None else None
 
-  def update(self, model, v_ego: float, car_curvature: float, dt: float = DT_MDL, settled: bool = False) -> None:
+  def update(self, model, v_ego: float, car_curvature: float, dt: float = DT_MDL, settled: bool = False) -> dict:
     """settled: the model lane change is over (probability below RETURN_DONE_PROB); a model current lane centred on
-    the car is then taken as the original lane also outside RETURN_TRACK_GATE (the car is in a lane the model agrees on)."""
+    the car is then taken as the original lane also outside RETURN_TRACK_GATE (the car is in a lane the model agrees on).
+    Returns this frame's fits {pair: fit or None} (kova_lcfast_1222: settle_track takes its (1, 2) from them)."""
     self.psi += (car_curvature - self.curvature) * v_ego * dt
     self.e -= v_ego * self.psi * dt
     best = None
+    # KOVA kova_lcfast_1222: the lines read once for the three pairs; settled takes the loop's (1, 2) fit, not a second one
+    # KOVA: 선은 한 번 읽어 세 짝에 쓰고, settled 의 (1, 2) 는 루프에서 한 맞춤을 그대로(두 번 맞추지 않음)
+    lines = lane_lines_xy(model)
+    fits = {}
     for pair in self.PAIRS:
-      fit = self.fit(model, pair)
+      fit = self.fit(model, pair) if lines is None else lane_pair_fit(lines, pair)
+      fits[pair] = fit
       if fit is not None and (best is None or abs(fit[0] - self.e) < abs(best[1][0] - self.e)):
         best = (pair, fit)
-    current = self.fit(model, (1, 2)) if settled else None
+    if settled and (1, 2) not in fits:
+      fits[(1, 2)] = self.fit(model, (1, 2))
+    current = fits[(1, 2)] if settled else None
     if best is not None and abs(best[1][0] - self.e) < RETURN_TRACK_GATE:
       self.pair, (self.e, self.psi, self.curvature) = best
     elif current is not None and abs(current[0]) < RETURN_DONE_OFFSET:
       self.pair, (self.e, self.psi, self.curvature) = (1, 2), current
     else:
       self.pair = None
+    return fits
 
 
 class ReturnPlan:
@@ -1288,13 +1345,19 @@ def lane_change_assist(model, direction, v_ego: float, model_curvature: float) -
   it, ASSIST_LOOKAHEAD_S ahead."""
   if direction not in (LaneChangeDirection.left, LaneChangeDirection.right) or not np.isfinite(model_curvature):
     return 0.0
-  fit = ReturnPath.fit(model, (1, 2))
+  # KOVA kova_lcfast_1222: lines 1 and 2 read once for the fit and the look-ahead (the old reads when lane_lines_xy is None)
+  # KOVA: 선 1·2 는 한 번 읽어 맞춤과 앞 보기에 같이(옛 길은 그대로)
+  xy = lane_lines_xy(model, (1, 2))
+  fit = ReturnPath.fit(model, (1, 2)) if xy is None else lane_pair_fit(xy, (1, 2))
   if fit is None or abs(fit[2]) * ASSIST_ROAD_RADIUS < 1.0:
     return 0.0
   lines = model.laneLines
   towards = -1.0 if direction == LaneChangeDirection.left else 1.0
   look = float(np.clip(v_ego * ASSIST_LOOKAHEAD_S, ASSIST_LOOKAHEAD_MIN, ASSIST_LOOKAHEAD_MAX))
-  left, right = float(np.interp(look, lines[1].x, lines[1].y)), float(np.interp(look, lines[2].x, lines[2].y))
+  if xy is None:
+    left, right = float(np.interp(look, lines[1].x, lines[1].y)), float(np.interp(look, lines[2].x, lines[2].y))
+  else:
+    left, right = float(np.interp(look, *xy[1])), float(np.interp(look, *xy[2]))
   width = float(np.clip(abs(right - left), RADAR_LANE_WIDTH_MIN, RADAR_LANE_WIDTH_MAX))
   y_target = (right if towards > 0 else left) + towards * width / 2.0
   pursuit = 2.0 * y_target / (look ** 2 + y_target ** 2)
@@ -2085,13 +2148,15 @@ class AutoLaneChange:
     if self.settle_lane is None:
       return
     curvature = self.car_curvature if self.car_curvature is not None else (self.settle_out if self.settle_out is not None else 0.0)
-    self.settle_lane.update(model, self.v_ego, curvature, settled=self.lane_change_prob < RETURN_DONE_PROB)
+    fits = self.settle_lane.update(model, self.v_ego, curvature, settled=self.lane_change_prob < RETURN_DONE_PROB)
     if self.settle_lane.pair is None:
       # right after the model relabels the lines its estimate of them moves by up to a few tenths of a metre in a frame
       # (drive 000007d1 20:02:13.37-13.42: 0.5 m): the model's current lane, when the car is between its lines and both are
       # seen, is the new lane then
       lines, probs = model.laneLines, list(getattr(model, "laneLineProbs", []))
-      fit = ReturnPath.fit(model, (1, 2))
+      # KOVA kova_lcfast_1222: the (1, 2) fit ReturnPath.update made of this same model just now, not fitted again
+      # KOVA: 방금 같은 모델로 한 (1, 2) 맞춤을 그대로(다시 맞추지 않음)
+      fit = fits[(1, 2)] if isinstance(fits, dict) and (1, 2) in fits else ReturnPath.fit(model, (1, 2))
       if (fit is not None and len(probs) >= 4 and min(float(probs[1]), float(probs[2])) >= SETTLE_LINE_PROB and
           float(lines[1].y[0]) < 0.0 < float(lines[2].y[0])):
         self.settle_lane.pair, (self.settle_lane.e, self.settle_lane.psi, self.settle_lane.curvature) = (1, 2), fit
