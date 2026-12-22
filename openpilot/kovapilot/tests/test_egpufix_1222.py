@@ -1,19 +1,24 @@
-"""KOVA kova_egpufix_1222 (janpoo 12/22 21:04:41 '순정이라면 살려야지 1.A'): the stock chestnutState monitor keeps going after the
-eGPU drops off USB and comes back with a new device number.
+"""KOVA kova_egpufix_1222 (janpoo 12/22 21:04:41 '순정이라면 살려야지 1.A') + kova_egpufix2_1223 (janpoo 12/23 00:03:02 'A'): the stock
+chestnutState monitor keeps going after the eGPU drops off USB and comes back with a new device number.
 
 12/22 drive 0000084f: 18:19:07 'usb 4-1.1: USB disconnect, device number 3', 18:19:08 'new SuperSpeed USB device number 4'; hardwared
 (17:51:54) never opened it again and the drive logged no chestnutState. The fake libusb here keeps the device list it made at the
 start, as the comma's libusb most likely does with no udevd (its uevent socket is on the udev group only).
+12/22 23:50 car: the comma's python-libusb1 is 3.1.0 (no USBContext.wrapSysDevice), so the default here is a python-libusb1 3.1.0
+look-alike (fake_usb1_310: its error classes made the 3.1.0 way, a context without wrapSysDevice), and the reads of the fixed code go
+through a fake fcntl.ioctl that reads the struct as the kernel would (the flash.py Ctrl layout) and answers from the same world.
 - re-attach 3 -> 4: the stock code (the KOVA line made a no-op = the stock lines only) never opens it again and sends nothing; the
   fixed code opens the new node within one round (1 s) and the messages go on.
 - no re-attach: the stock and the fixed code send the same chestnutState values (all fields, the log time aside) in the same rounds.
 - lines: a failed open at most every 30 s, one line when it opens again, one line at the first open and nothing else otherwise.
 - fds: 1,000 rounds of failed and good opens leave no fd open; nothing found (0, 2, another name, the ROM loader) = the stock code.
-- an error raised in the KOVA block does not stop the monitor; a libusb without wrap_sys_device uses the stock list open.
+- an error raised in the KOVA block does not stop the monitor; a libusb without wrap_sys_device still opens by devnum (ioctl).
 - the stock file: the stock lines byte for byte (comma master / v1.0 blob 3a8b21f6, 12/22) plus two KOVA lines.
-No real USB and no real waiting: fake sysfs, fake /dev nodes (files), a fake libusb context, a fake clock.
+No real USB and no real waiting: fake sysfs, fake /dev nodes (files), a fake libusb context, a fake ioctl, a fake clock.
 KOVA: 다시 붙어 번호가 바뀌어도 감시가 이어짐(순정은 못 엶), 평소엔 보내는 값과 차례가 순정과 같음, 글은 30초에 한 줄.
+KOVA: 12/23 바뀜 — 기본 usb1 = 3.1.0 꼴(wrap 없음), 고친 길의 읽기는 가짜 ioctl(flash.py Ctrl 꼴)로.
 """
+import ctypes
 import errno
 import hashlib
 import os
@@ -27,18 +32,70 @@ import usb1
 import openpilot.cereal.messaging as messaging
 from openpilot.common.hardware import usb as hw_usb
 from openpilot.kovapilot.addon import chestnut_monitoring as cm
-from openpilot.system.hardware.chestnut import monitoring
+from openpilot.system.hardware.chestnut import flash, monitoring
 
 STOCK_BLOB = "3a8b21f61b71bea89415c9a8d01725d66049b55f"  # comma master and v1.0 monitoring.py, the same as our base f3928203b (12/22)
 KOVA_MARK = "# KOVA kova_egpufix_1222"
 EGPU = "4-1.1"
 T0 = 1000.0
 
+# python-libusb1 3.1.0 (the comma's, 12/22 23:50): libusb_error of usb1/_libusb1.py and the classes usb1/__init__.py __bindConstants
+# makes from it (tag 3.1.0, github vpelletier/python-libusb1), USBError.__init__(value=None), a USBContext without wrapSysDevice.
+LIBUSB_ERROR_310 = {"LIBUSB_ERROR_IO": -1, "LIBUSB_ERROR_INVALID_PARAM": -2, "LIBUSB_ERROR_ACCESS": -3, "LIBUSB_ERROR_NO_DEVICE": -4,
+                    "LIBUSB_ERROR_NOT_FOUND": -5, "LIBUSB_ERROR_BUSY": -6, "LIBUSB_ERROR_TIMEOUT": -7, "LIBUSB_ERROR_OVERFLOW": -8,
+                    "LIBUSB_ERROR_PIPE": -9, "LIBUSB_ERROR_INTERRUPTED": -10, "LIBUSB_ERROR_NO_MEM": -11,
+                    "LIBUSB_ERROR_NOT_SUPPORTED": -12, "LIBUSB_ERROR_OTHER": -99}
+
+
+def fake_usb1_310(drop=()):
+  """A python-libusb1 3.1.0 look-alike module (drop: error class names it should not have)."""
+  m = types.ModuleType("usb1")
+  m.__version__ = "3.1.0"
+
+  class USBError(Exception):
+    value = None
+
+    def __init__(self, value=None):
+      Exception.__init__(self)
+      if value is not None:
+        self.value = value
+
+  m.USBError = USBError
+  for name, value in LIBUSB_ERROR_310.items():
+    cls_name = "USB" + ("ErrorIO" if name == "LIBUSB_ERROR_IO" else "".join(x.capitalize() for x in name.split("_")[1:]))
+    if cls_name not in drop:
+      setattr(m, cls_name, type(cls_name, (USBError,), {"value": value}))
+
+  class USBContext:  # 3.1.0: no wrapSysDevice (the tests put a fake context in its place)
+    pass
+
+  m.USBContext = USBContext
+  return m
+
+
+class ReadFail(Exception):
+  """The eGPU did not answer a read (libusb: USBErrorTimeout, usbfs ioctl: ETIMEDOUT)."""
+
+
+def fresh(error: BaseException) -> BaseException:
+  """A new exception like error (raising one object again and again grows its traceback)."""
+  return type(error)(*error.args)
+
+
+def node_key(fd: int):
+  """(bus, dev) of the fake /dev node an fd is open on, None once that node file is gone."""
+  link = os.readlink(f"/proc/self/fd/{fd}")
+  if link.endswith(" (deleted)"):
+    return None
+  bus_s, dev_s = link.split("/")[-2:]
+  return int(bus_s), int(dev_s)
+
 
 class World:
   """sysfs (USB_DEVICES_PATH), /dev/bus/usb nodes, the eGPU's answers, the clock and the scripted events, all in one folder."""
 
-  def __init__(self, path: Path):
+  def __init__(self, path: Path, usb):
+    self.usb1 = usb
     self.sys = path / "sys"
     self.dev = path / "dev"
     self.sys.mkdir()
@@ -46,13 +103,20 @@ class World:
     self.now = T0
     self.round = 0
     self.present: dict[tuple[int, int], tuple[int, int]] = {}  # (bus, dev) -> (vid, pid)
+    self.gen: dict[tuple[int, int], int] = {}  # (bus, dev) -> which plug (an fd or handle of an older plug is dead)
+    self.plugs = 0
+    self.fd_gen: dict[int, int | None] = {}
     self.events: list[tuple[float, object]] = []
     self.sent: list[tuple[int, float, bool, dict]] = []
     self.calls: list[str] = []
     self.lines: list[tuple[str, str]] = []
+    self.ioctls: list[tuple[int, int, int, int, int, int]] = []
     self.reads = 0
     self.read_fail_at: set[int] = set()
+    self.short_at: dict[int, int] = {}  # read number -> how many bytes come
     self.wrap_error: BaseException | None = None
+    self.open_error: BaseException | None = None
+    self.ioctl_error: BaseException | None = None
     self.gpu_seen = False
     self.gpu_alive = False
     self.os_opens = 0
@@ -67,6 +131,8 @@ class World:
     if node:
       self.make_node(busnum, devnum)
     self.present[(busnum, devnum)] = (vid, pid)
+    self.plugs += 1
+    self.gen[(busnum, devnum)] = self.plugs
 
   def make_node(self, busnum, devnum):
     p = self.dev / f"{busnum:03d}" / f"{devnum:03d}"
@@ -83,6 +149,7 @@ class World:
     if node.exists():
       node.unlink()
     self.present.pop(key, None)
+    self.gen.pop(key, None)
 
   def at(self, t, fn):
     self.events.append((T0 + t, fn))
@@ -97,23 +164,32 @@ class World:
   def answer(self, request, value, length):
     self.reads += 1
     if self.reads in self.read_fail_at:
-      raise usb1.USBErrorTimeout()
+      raise ReadFail()
     n = self.reads
     if request == 0xC0:
-      return struct.pack('<Hh?', 13400 + (n * 37) % 600, 900 + (n * 13) % 400 - 200, n % 17 == 0)
-    assert (request, value, length) == (0xE4, 0xB450, 1)
-    return bytes([0x78 if n % 23 else 0x11])
+      assert (value, length) == (0, 5)
+      data = struct.pack('<Hh?', 13400 + (n * 37) % 600, 900 + (n * 13) % 400 - 200, n % 17 == 0)
+    else:
+      assert (request, value, length) == (0xE4, 0xB450, 1)
+      data = bytes([0x78 if n % 23 else 0x11])
+    return data[:self.short_at[n]] if n in self.short_at else data
 
 
 class FakeHandle:
+  """The stock (libusb) handle: python-libusb1 controlRead gives a bytearray of what came, raises its USBError family."""
+
   def __init__(self, world: World, key, via):
     self.world, self.key, self.via, self.closed = world, key, via, False
+    self.gen = world.gen.get(key)
 
   def controlRead(self, request_type, request, value, index, length, timeout=0):
     assert not self.closed
-    if self.key not in self.world.present:
-      raise usb1.USBErrorNoDevice()  # the kernel marks the old fd's device gone: every request ENODEV
-    return self.world.answer(request, value, length)
+    if self.key not in self.world.present or self.world.gen.get(self.key) != self.gen:
+      raise self.world.usb1.USBErrorNoDevice()  # the kernel marks the old fd's device gone: every request ENODEV
+    try:
+      return bytearray(self.world.answer(request, value, length))
+    except ReadFail:
+      raise self.world.usb1.USBErrorTimeout() from None
 
   def close(self):
     assert not self.closed
@@ -122,7 +198,8 @@ class FakeHandle:
 
 
 class FakeListContext:
-  """libusb whose device list is made once, at the context's start (no hotplug event ever reaches it)."""
+  """libusb whose device list is made once, at the context's start (no hotplug event ever reaches it); python-libusb1 3.1.0 has
+  no wrapSysDevice."""
 
   def __init__(self, world: World):
     self.world = world
@@ -139,22 +216,50 @@ class FakeListContext:
     for key, ids in self.listed.items():
       if ids == (vid, pid):
         if key not in self.world.present:
-          raise usb1.USBErrorNoDevice()
+          raise self.world.usb1.USBErrorNoDevice()
         return FakeHandle(self.world, key, "list")
     return None
 
 
 class FakeContext(FakeListContext):
+  """A python-libusb1 with wrapSysDevice (3.4.0, the worker's): the fixed code must not call it."""
+
   def wrapSysDevice(self, fd):
     self.world.calls.append("wrap")
     os.fstat(fd)
     if self.world.wrap_error is not None:
       raise self.world.wrap_error
-    bus_s, dev_s = os.readlink(f"/proc/self/fd/{fd}").split("/")[-2:]
-    key = (int(bus_s), int(dev_s))
+    key = node_key(fd)
     if key not in self.world.present:
-      raise usb1.USBErrorNoDevice()
+      raise self.world.usb1.USBErrorNoDevice()
     return FakeHandle(self.world, key, "wrap")
+
+
+class FakeFcntl:
+  """fcntl for the KOVA module: USBDEVFS_CONTROL on a fake /dev node, the struct read as the kernel would (the flash.py Ctrl
+  layout), the world's answer written at the data pointer and its length returned; ENODEV once the device (or its node) is gone."""
+
+  def __init__(self, world: World):
+    self.world = world
+
+  def ioctl(self, fd, request, arg):
+    w = self.world
+    assert request == flash.USBDEVFS_CONTROL
+    c = flash.Ctrl.from_buffer_copy(bytes(arg))
+    w.ioctls.append((c.request_type, c.request, c.value, c.index, c.length, c.timeout))
+    assert c.request_type & 0x80  # IN only
+    if w.ioctl_error is not None:
+      raise fresh(w.ioctl_error)
+    key = node_key(fd)
+    if key is None or key not in w.present or w.fd_gen.get(fd) != w.gen.get(key):
+      raise OSError(errno.ENODEV, os.strerror(errno.ENODEV))
+    try:
+      data = w.answer(c.request, c.value, c.length)
+    except ReadFail:
+      raise OSError(errno.ETIMEDOUT, os.strerror(errno.ETIMEDOUT)) from None
+    assert len(data) <= c.length
+    ctypes.memmove(c.data, data, len(data))
+    return len(data)
 
 
 class Rounds:
@@ -169,8 +274,11 @@ class Rounds:
     self.world.tick(timeout)
 
 
-def make_world(path: Path, mp) -> World:
-  w = World(path)
+def make_world(path: Path, mp, usb=None) -> World:
+  w = World(path, usb if usb is not None else fake_usb1_310())
+  mp.setattr(monitoring, "usb1", w.usb1)
+  mp.setattr(cm, "usb1", w.usb1)
+  mp.setattr(cm, "fcntl", FakeFcntl(w))
   mp.setattr(hw_usb, "USB_DEVICES_PATH", w.sys)
   mp.setattr(hw_usb, "TYPEC_CC_ORIENTATION_PATH", path / "no_typec")
   mp.setattr(cm, "cloudlog", types.SimpleNamespace(info=lambda s: w.lines.append(("info", s)),
@@ -178,13 +286,21 @@ def make_world(path: Path, mp) -> World:
   mp.setattr(cm, "OPENER", cm.ChestnutOpener(clock=lambda: w.now, dev_root=str(w.dev)))
 
   def counted_open(p, flags):
+    if w.open_error is not None:
+      raise fresh(w.open_error)
     fd = os.open(p, flags)
     w.os_opens += 1
+    key = node_key(fd)
+    w.fd_gen[fd] = w.gen.get(key)
+    w.calls.append(f"open usbfs {key}")
     return fd
 
   def counted_close(fd):
+    key = node_key(fd)
     os.close(fd)
     w.os_closes += 1
+    w.fd_gen.pop(fd, None)
+    w.calls.append(f"close usbfs {key}")
   mp.setattr(cm, "os", types.SimpleNamespace(open=counted_open, close=counted_close, path=os.path, O_RDWR=os.O_RDWR))
 
   class SM:
@@ -216,8 +332,9 @@ def make_world(path: Path, mp) -> World:
   return w
 
 
-def run(w: World, mp, rounds: int, stock: bool, wrap=True):
-  mp.setattr(monitoring.usb1, "USBContext", lambda: (FakeContext if wrap else FakeListContext)(w))
+def run(w: World, mp, rounds: int, stock: bool, wrap=False):
+  context = (FakeContext if wrap else FakeListContext)(w)
+  mp.setattr(w.usb1, "USBContext", lambda: context)
   if stock:
     mp.setattr(monitoring, "open_chestnut", lambda context, devices: (None, devices))  # the KOVA line as nothing = the stock lines
   else:
@@ -225,18 +342,32 @@ def run(w: World, mp, rounds: int, stock: bool, wrap=True):
   monitoring.chestnut_state_thread(Rounds(w, rounds))
 
 
-def two_worlds(tmp_path, monkeypatch, setup, rounds, wrap=True):
-  """Run the stock and the fixed code on the same scripted world; returns (stock world, fixed world)."""
+def two_worlds(tmp_path, monkeypatch, setup, rounds, wrap=False, usb=None):
+  """Run the stock and the fixed code on the same scripted world; returns (stock world, fixed world).
+  usb: the usb1 module both runs see (default: a fresh python-libusb1 3.1.0 look-alike); wrap: the context has wrapSysDevice."""
   out = []
   for stock in (True, False):
     p = tmp_path / ("stock" if stock else "fixed")
     p.mkdir()
     with monkeypatch.context() as mp:
-      w = make_world(p, mp)
+      w = make_world(p, mp, usb)
       setup(w)
       run(w, mp, rounds, stock, wrap=wrap)
       out.append(w)
   return out
+
+
+def one_answer_fcntl(data: bytes, seen=None):
+  """A fake fcntl whose every USBDEVFS_CONTROL gets data (cut to the asked length)."""
+  def ioctl(fd, request, arg):
+    assert request == flash.USBDEVFS_CONTROL
+    c = flash.Ctrl.from_buffer_copy(bytes(arg))
+    if seen is not None:
+      seen.append((c.request_type, c.request, c.value, c.index, c.length, c.timeout))
+    part = data[:c.length]
+    ctypes.memmove(c.data, part, len(part))
+    return len(part)
+  return types.SimpleNamespace(ioctl=ioctl)
 
 
 def test_reattach_stock_stays_closed_fixed_opens_within_one_round(tmp_path, monkeypatch):
@@ -253,14 +384,15 @@ def test_reattach_stock_stays_closed_fixed_opens_within_one_round(tmp_path, monk
   assert pre_s[-1][2] is False and all(s[2] for s in pre_s[:-1])
   # the stock code: never again (as the car on 12/22), it keeps aiming at the gone device 3 of its list
   assert [s for s in stock.sent if s[1] > cut] == []
-  assert stock.calls.count("list open") >= 300 and "wrap" not in stock.calls
+  assert stock.calls.count("list open") >= 300 and not any(c.startswith("open usbfs") for c in stock.calls)
   # the fixed code: the new device 4 within one round (1 s) of its plug, then 10 Hz again
   after = [s for s in fixed.sent if s[1] > cut]
   assert after and after[0][1] - (T0 + 6.0) <= 1.0 + 1e-6
   assert all(s[2] for s in after) and len(after) >= 300
-  assert "list open" not in fixed.calls
-  assert fixed.calls.count("wrap") == 2 and "close wrap (4, 3)" in fixed.calls
-  assert fixed.lines[0] == ("info", "kova chestnut: opened bus 4 dev 3 by devnum")
+  assert "list open" not in fixed.calls and "wrap" not in fixed.calls
+  assert fixed.calls.count("open usbfs (4, 3)") == 1 and fixed.calls.count("open usbfs (4, 4)") == 1
+  assert "close usbfs None" in fixed.calls  # the fd of device 3, closed after its node was gone
+  assert fixed.lines[0] == ("info", "kova chestnut: opened bus 4 dev 3 by devnum (usbfs ioctl)")
   assert fixed.lines[1][0] == "warning" and "opened again bus 4 dev 4 after" in fixed.lines[1][1]
   assert "(0 failed opens, was bus 4 dev 3)" in fixed.lines[1][1]
   assert len(fixed.lines) == 2
@@ -292,7 +424,7 @@ def test_no_reattach_same_values_and_rounds_as_stock(tmp_path, monkeypatch, fail
   assert any(not s[2] for s in stock.sent) and any(s[2] for s in stock.sent)
   assert stock.sent[0][3]["supplyVoltage"] >= 13400
   if not fails:
-    assert fixed.lines == [("info", "kova chestnut: opened bus 4 dev 3 by devnum")]
+    assert fixed.lines == [("info", "kova chestnut: opened bus 4 dev 3 by devnum (usbfs ioctl)")]
   else:
     assert len(fixed.lines) >= 2 and all("opened again" in s or "opened bus 4 dev 3" in s for _, s in fixed.lines)
 
@@ -332,9 +464,9 @@ def test_no_fd_left_after_1000_rounds_of_failed_and_good_opens(tmp_path, monkeyp
       if k == 0:
         w.read_fail_at.add(w.reads + 1)
       elif k == 1:
-        w.wrap_error = usb1.USBErrorIO()
+        w.ioctl_error = OSError(errno.EPROTO, os.strerror(errno.EPROTO))
       elif k == 2:
-        w.wrap_error = None
+        w.ioctl_error = None
         node = w.dev / "004" / "003"
         if node.exists():
           node.unlink()
@@ -355,8 +487,8 @@ def test_no_fd_left_after_1000_rounds_of_failed_and_good_opens(tmp_path, monkeyp
   _, fixed = two_worlds(tmp_path, monkeypatch, setup, 1000)
   assert our_fds() == []
   assert fixed.os_opens == fixed.os_closes >= 450
-  assert fixed.calls.count("wrap") >= 400
-  assert sum(1 for c in fixed.calls if c.startswith("close wrap")) >= 200
+  assert len(fixed.ioctls) >= 400
+  assert sum(1 for c in fixed.calls if c.startswith("close usbfs")) >= 200
 
 
 @pytest.mark.parametrize("case", ["none", "two", "another_name", "rom_loader"])
@@ -372,7 +504,7 @@ def test_nothing_found_is_the_stock_code(tmp_path, monkeypatch, case):
   stock, fixed = two_worlds(tmp_path, monkeypatch, setup, 60)
   assert stock.sent == fixed.sent == []
   assert stock.calls == fixed.calls == []
-  assert fixed.lines == [] and fixed.os_opens == 0
+  assert fixed.lines == [] and fixed.os_opens == 0 and fixed.ioctls == []
 
 
 @pytest.mark.parametrize("error", [ValueError("bad"), RuntimeError("x"), OSError(errno.EIO, "io"), TypeError("t"), KeyError("k"),
@@ -380,14 +512,15 @@ def test_nothing_found_is_the_stock_code(tmp_path, monkeypatch, case):
 def test_errors_in_the_kova_block_do_not_stop_the_monitor(tmp_path, monkeypatch, error):
   def setup(w):
     w.plug(devnum=3)
-    w.wrap_error = error
-    w.at(20.5, lambda: setattr(w, "wrap_error", None))
+    w.open_error = error  # raised by the open of the node, 21 rounds
+    w.at(20.5, lambda: setattr(w, "open_error", None))
   _, fixed = two_worlds(tmp_path, monkeypatch, setup, 100)
   assert fixed.sent and fixed.sent[0][1] == pytest.approx(T0 + 21.0)
   assert len(fixed.sent) == 100 - 21
   assert [lvl for lvl, s in fixed.lines] == ["warning", "warning"]
-  assert type(error).__name__ in fixed.lines[0][1] and "opened again" in fixed.lines[1][1]
-  assert fixed.os_opens == fixed.os_closes == 22  # 21 failed (each fd closed at once) + the good one, closed by the stock finally
+  why = errno.errorcode[error.errno] if isinstance(error, OSError) else type(error).__name__
+  assert why in fixed.lines[0][1] and "opened again" in fixed.lines[1][1]
+  assert fixed.os_opens == fixed.os_closes == 1  # the 21 failed opens hold no fd, the good one is closed by the stock finally
 
 
 def test_odd_sysfs_numbers_and_unopenable_nodes_do_not_raise(tmp_path, monkeypatch):
@@ -418,50 +551,44 @@ def test_a_line_that_cannot_be_written_does_not_lose_the_handle(tmp_path, monkey
   def boom(s):
     raise RuntimeError("log")
   monkeypatch.setattr(cm, "cloudlog", types.SimpleNamespace(info=boom, warning=boom))
+  monkeypatch.setattr(cm, "fcntl", one_answer_fcntl(b"\x78"))
   opener = cm.ChestnutOpener(clock=lambda: 0.0, dev_root=str(tmp_path))
-  inner = types.SimpleNamespace(close=lambda: None, controlRead=lambda *a, **k: b"\x78")
-  h, devices = opener.open(types.SimpleNamespace(wrapSysDevice=lambda fd: inner), [{"busnum": 4, "devnum": 3}])
-  assert isinstance(h, cm.DevnumHandle) and devices == []
+  h, devices = opener.open(types.SimpleNamespace(), [{"busnum": 4, "devnum": 3}])
+  assert isinstance(h, cm.UsbfsHandle) and devices == []
   assert h.controlRead(0xC0, 0xE4, 0xB450, 0, 1, timeout=100) == b"\x78"
   h.close()
   assert h._fd == -1
 
 
 @pytest.mark.parametrize("how", ["no_attribute", "not_implemented"])
-def test_libusb_without_wrap_uses_the_stock_list_open(tmp_path, monkeypatch, how):
+def test_libusb_without_wrap_still_opens_by_devnum(tmp_path, monkeypatch, how):
   def setup(w):
     w.plug(devnum=3)
     if how == "not_implemented":
-      w.wrap_error = NotImplementedError()
+      w.wrap_error = NotImplementedError()  # a libusb without wrap_sys_device
   stock, fixed = two_worlds(tmp_path, monkeypatch, setup, 80, wrap=how != "no_attribute")
   assert stock.sent == fixed.sent and len(fixed.sent) == 80
-  assert fixed.calls.count("list open") == 1
-  assert len([s for _, s in fixed.lines if "the stock list open is used" in s]) == 1 and len(fixed.lines) == 1
-  assert fixed.os_opens == fixed.os_closes
+  assert "list open" not in fixed.calls and "wrap" not in fixed.calls
+  assert fixed.lines == [("info", "kova chestnut: opened bus 4 dev 3 by devnum (usbfs ioctl)")]
+  assert fixed.os_opens == fixed.os_closes == 1
 
 
-def test_close_closes_libusb_first_then_the_fd(tmp_path):
+def test_close_closes_the_fd_once_then_reads_are_no_device(tmp_path, monkeypatch):
   node = tmp_path / "003"
   node.write_bytes(b"")
   fd = os.open(node, os.O_RDWR)
   order = []
-
-  class H:
-    def close(self):
-      os.fstat(fd)  # libusb closes its handle while our fd is still open
-      order.append("libusb")
-
-    def controlRead(self, *a, **k):
-      return b"\x01"
-  h = cm.DevnumHandle(H(), fd, 4, 3, on_close=lambda: order.append("on_close"))
+  monkeypatch.setattr(cm, "fcntl", one_answer_fcntl(b"\x01"))
+  h = cm.UsbfsHandle(fd, 4, 3, on_close=lambda: order.append("on_close"))
   assert h.controlRead(0xC0, 0xE4, 0xB450, 0, 1, timeout=100) == b"\x01"
+  os.fstat(fd)  # open while the handle is
   h.close()
   with pytest.raises(OSError) as e:
     os.fstat(fd)
   assert e.value.errno == errno.EBADF
-  assert order == ["libusb", "on_close"]
+  assert order == ["on_close"]
   h.close()
-  assert order == ["libusb", "on_close"]
+  assert order == ["on_close"]
   with pytest.raises(usb1.USBErrorNoDevice):
     h.controlRead(0xC0, 0xE4, 0xB450, 0, 1, timeout=100)
 
