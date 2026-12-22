@@ -390,7 +390,9 @@ def test_an_old_store_with_the_lane_camera_key_reads_the_other_settings(saved):
       assert got[key] == value, key
   store.initialize_storage()
   assert len(backend.put_calls) == 1 and LANE_CAMERA_KEY not in backend.value["values"]
-  assert {k: backend.value["values"][k] for k in values if k != LANE_CAMERA_KEY} == {k: v for k, v in values.items() if k != LANE_CAMERA_KEY}
+  # geniu 2026-12-22: lane centering turned off once in that write
+  want = {k: v for k, v in values.items() if k != LANE_CAMERA_KEY} | {"steering.lane_centering": 0}
+  assert {k: backend.value["values"][k] for k in want} == want
   KovaParamsStore(backend).initialize_storage()
   assert len(backend.put_calls) == 1  # dropped once
 

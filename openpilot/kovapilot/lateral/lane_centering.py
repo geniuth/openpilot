@@ -126,7 +126,7 @@ ICON_HOLD_S = 1.0
 
 # KOVA steering.lane_centering_low (kova_lclowflag_1205, the kova_centerpath2_1205 prototype lc_L2, one set of numbers)
 LOW_KEY = "steering.lane_centering_low"
-LOW_DEFAULT = SETTING_ON
+LOW_DEFAULT = SETTING_OFF  # geniu 2026-12-22 '가운데 보정이랑 저속 가운데 맞춤도 기본으로 꺼줘' (was on)
 LEARNED_PARAM = "KovaLaneCenteringLearned"  # Params, persistent JSON: what was learned, for one car and one model
 LEARNED_VERSION = 1  # bump this to start every car from 0 again
 LOW_BANDS_KPH = (7.5, 15., 25.)  # learned value per band centre, linear between, the end value outside
@@ -179,7 +179,7 @@ def read_setting(params) -> int:
 
 
 def read_low_setting(params) -> int:
-  """steering.lane_centering_low: never raises, a missing or broken store means LOW_DEFAULT (on)."""
+  """steering.lane_centering_low: never raises, a missing or broken store means LOW_DEFAULT (off)."""
   try:
     # KOVA kova_setlite_1207 (janpoo 12/07 07:05:21 'C'): one cache per Params (kova_params_cache.kova_values), same values
     # KOVA: Params 하나에 캐시 하나(설정 목록은 한 번, 저장 값은 바뀔 때만 풂), 값은 앞과 같음

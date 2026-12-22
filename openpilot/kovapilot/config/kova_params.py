@@ -116,6 +116,11 @@ PENDING = "pending"
 # the Params folder, written at once - no new stock Params key), and the KovaParams field naming the journal an apply finished.
 APPLY_JOURNAL = "kova_params_apply.json"
 APPLIED = "appliedJournal"
+# geniu 2026-12-22 '가운데 보정이랑 저속 가운데 맞춤도 기본으로 꺼줘': the store keeps every value, so a new default alone does not reach a
+# comma already set up. The first boot turns both off once and leaves this mark; turned on again later they stay on.
+# KOVA: 저장된 두 값을 첫 부팅에 한 번만 끔, 그 뒤 다시 켜면 그대로 둠.
+LANE_CENTERING_OFF_ONCE = "laneCenteringOffOnce"
+LANE_CENTERING_KEYS = ("steering.lane_centering", "steering.lane_centering_low")
 # the risks a KovaLink client on the same Wi-Fi may save (gateway app.py LOCAL_NETWORK_WRITE_RISKS; the settings import
 # takes the same, kova_settingsfix_1204)
 APP_WRITE_RISKS = frozenset(("display", "comfort", "behavior", "control"))
@@ -769,6 +774,11 @@ class KovaParamsStore:
           raise KovaParamsValidationError("stored KovaParams could not be decoded")
         state = {"schemaVersion": self._catalog["schemaVersion"], "revision": 0, "values": {}}
       values = state["values"]
+      if state.get(LANE_CENTERING_OFF_ONCE) is not True:
+        state[LANE_CENTERING_OFF_ONCE] = changed = True
+        saved_on = [key for key in LANE_CENTERING_KEYS if key in self._settings and values.get(key, 0) != 0]
+        values.update(dict.fromkeys(saved_on, 0))
+        state["revision"] += bool(saved_on)
       # an apply an earlier boot left unfinished: its old values are the ones to keep or go back to
       unfinished = {} if left is None or unreadable or state.get(APPLIED) == left.get("id") else left["stock"]
       pending = state.pop(PENDING, None)

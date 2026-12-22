@@ -4,6 +4,7 @@ import pytest
 
 from openpilot.kovapilot.config import cruise_sync_settings
 from openpilot.kovapilot.config.kova_params import (
+  LANE_CENTERING_OFF_ONCE,
   AUTO_CRUISE_KEY,
   BRIGHTNESS_MODE_KEY,
   CRUISE_SYNC_KEY,
@@ -86,7 +87,7 @@ def test_storage_initialization_saves_legacy_values_as_numbers_once():
     "navigation.speed_bump_profile": 2, "cruise.nav_turn_slowdown": 0, "cruise.lane_change_speed": 1,
     "navigation.road_speed_limit_lower": 0,  # kova_limitsync_1203, default off
     # kova_frontcell_1209: steering.lane_camera_nav_edge (kova_laneguardfix_1203) retired (the lane line camera removed)
-    "steering.lane_centering_low": 1,  # kova_lclowflag_1205: new key, default 1 (on)
+    "steering.lane_centering_low": 0,  # kova_lclowflag_1205: new key; geniu 2026-12-22: default 0 (off)
     "steering.lane_change_one_touch_hold": 0,  # kova_lcfix_1206: new key, default 0 (off)
     # kova_paramstree_1208: the road speed limit profile retired (not kept), the labs switch new (default 0)
     # kova_paramstree2_1208 (B): steering.stock_lfa_green (kova_lfagreen3_1208) retired (always on, no setting)
@@ -100,7 +101,7 @@ def test_storage_initialization_saves_legacy_values_as_numbers_once():
     "steering.low_speed_gain": 100,  # KOVA kova_lowsteer_1219: new key, default 100 (the stock feedback)
     "engagement.auto_cruise_no_lead_speed": 25,  # KOVA kova_lowspeedlead_1220: new key, default 25
   }
-  assert backend.value == {"schemaVersion": 1, "revision": 4, "values": values}
+  assert backend.value == {"schemaVersion": 1, "revision": 4, "values": values, LANE_CENTERING_OFF_ONCE: True}
   assert all(type(value) is int for value in backend.value["values"].values())
   assert store.values() == values
   store.initialize_storage()
@@ -118,8 +119,31 @@ def test_storage_initialization_saves_numeric_defaults_for_a_fresh_install():
   backend = MemoryBackend()
   store = KovaParamsStore(backend)
   store.initialize_storage()
-  assert backend.value == {"schemaVersion": 1, "revision": 0, "values": store.values()}
+  assert backend.value == {"schemaVersion": 1, "revision": 0, "values": store.values(), LANE_CENTERING_OFF_ONCE: True}
   assert all(type(value) is int for value in backend.value["values"].values())
+
+
+@pytest.mark.parametrize("saved", [{"steering.lane_centering": 1, "steering.lane_centering_low": 1}, {"steering.lane_centering_low": 1},
+                                   {"steering.lane_centering": 0, "steering.lane_centering_low": 0}, None])
+def test_lane_centering_is_turned_off_once_and_stays_on_when_turned_on_again(saved):
+  # geniu 2026-12-22: a saved 1 goes to 0 at the first boot only; the other saved values stay
+  low, high = "steering.lane_centering_low", "steering.lane_centering"
+  backend = MemoryBackend() if saved is None else MemoryBackend(
+    {"schemaVersion": 1, "revision": 4, "values": {**saved, "steering.always_on": 1, "steering.lane_change_mode": 2}})
+  KovaParamsStore(backend).initialize_storage()
+  values = KovaParamsStore(backend).values()
+  assert (values[low], values[high]) == (0, 0)
+  assert len(backend.put_calls) == 1
+  if saved is not None:
+    assert (values["steering.always_on"], values["steering.lane_change_mode"]) == (1, 2)
+    assert backend.value["revision"] == (5 if 1 in saved.values() else 4)
+  for key in (low, high):  # turned on in the app, then two more boots
+    KovaParamsStore(backend).update(key, 1, backend.value["revision"], is_offroad=True)
+  writes = len(backend.put_calls)
+  for _ in range(2):
+    KovaParamsStore(backend).initialize_storage()
+  values = KovaParamsStore(backend).values()
+  assert (values[low], values[high]) == (1, 1) and len(backend.put_calls) == writes
 
 
 def test_applied_cruise_report_matches_only_the_running_card(tmp_path, monkeypatch):
@@ -160,7 +184,7 @@ def test_offroad_update_is_revisioned_and_persisted_synchronously():
       "navigation.speed_bump_profile": 0, "cruise.nav_turn_slowdown": 0, "cruise.lane_change_speed": 1,
       "navigation.road_speed_limit_lower": 0,
       # kova_frontcell_1209: steering.lane_camera_nav_edge (kova_laneguardfix_1203) retired (the lane line camera removed)
-      "steering.lane_centering_low": 1,  # kova_lclowflag_1205: new key, default 1 (on)
+      "steering.lane_centering_low": 0,  # kova_lclowflag_1205: new key; geniu 2026-12-22: default 0 (off)
       "steering.lane_change_one_touch_hold": 0,  # kova_lcfix_1206: new key, default 0 (off)
       "labs.enabled": 0,  # kova_paramstree_1208: new key, default 0 (off); the road speed limit profile retired
       "engagement.lane_departure_haptic": 0,  # kova_ldwvib_1209: new key, default 0 (off)
@@ -315,7 +339,7 @@ def test_janpoo_comma_settings_need_no_write():
   # navigation.road_speed_limit_sync (kova_limitlower_1208: now navigation.road_speed_limit_lower), kova_laneguardfix_1203
   # steering.lane_camera_nav_edge (all default 0): that comma's
   # store gets these keys once, nothing else
-  # kova_lclowflag_1205 added steering.lane_centering_low (default 1), kova_lcfix_1206 steering.lane_change_one_touch_hold (0)
+  # kova_lclowflag_1205 added steering.lane_centering_low (default 0 since 2026-12-22), kova_lcfix_1206 steering.lane_change_one_touch_hold (0)
   # kova_paramstree_1208 added labs.enabled (0) and retired navigation.road_speed_limit_profile: the saved 0 is dropped in the
   # same one write
   new_keys = {"steering.lane_centering", "display.onroad_screen_mode", "navigation.road_speed_limit_lower",
@@ -338,7 +362,7 @@ def test_janpoo_comma_settings_need_no_write():
   kept = {key: value for key, value in values.items() if key not in retired}
   assert backend.value["values"] == {**kept, "steering.lane_centering": 0, "display.onroad_screen_mode": 0,
                                     "navigation.road_speed_limit_lower": 0,  # kova_frontcell_1209: - lane camera
-                                    "steering.lane_centering_low": 1, "steering.lane_change_one_touch_hold": 0,
+                                    "steering.lane_centering_low": 0, "steering.lane_change_one_touch_hold": 0,
                                     "labs.enabled": 0,
                                     "engagement.lane_departure_haptic": 0,  # kova_ldwvib_1209: new key (0)
                                     "steering.lane_change_one_touch_tap_off": 0,  # kova_adrvhold2_1209: new key (0); KOVA kova_adrvonly2_1210 '가'

@@ -140,7 +140,8 @@ def old_catalog(undo_road_limit_sync=False, undo_tesla_text=False,  # KOVA kova_
                 undo_mobile_camera=False,  # KOVA kova_mobilecam_1215: + undo_mobile_camera
                 undo_small_model_first=False,  # KOVA kova_smallfirst_1217: + undo_small_model_first
                 undo_latdelay=False,  # KOVA kova_latdelay_1219: + undo_latdelay
-                undo_teslatick=False):  # KOVA kova_teslatick_1219: + undo_teslatick
+                undo_teslatick=False,  # KOVA kova_teslatick_1219: + undo_teslatick
+                undo_lane_centering_off=False):  # geniu 2026-12-22: + the low-speed lane centering default
   """The 4b091e360 catalog: today's with the hold back in its place (order 121, the automatic turn signal 2 before the lane change 2)
   and its old title (also in the labs switch's dependency on it); OLD_CATALOG_SHA256 holds it to those bytes."""
   old = deepcopy(RAW)
@@ -182,6 +183,9 @@ def old_catalog(undo_road_limit_sync=False, undo_tesla_text=False,  # KOVA kova_
       text = _by_key(old)["cruise.accelerator_sync"]["description"][lang]
       assert text.count(added) == 1, lang
       _by_key(old)["cruise.accelerator_sync"]["description"][lang] = text.replace(added, "")
+  if undo_lane_centering_off:
+    assert _by_key(old)["steering.lane_centering_low"]["defaultValue"] == 0
+    _by_key(old)["steering.lane_centering_low"]["defaultValue"] = 1
   return old
 
 
@@ -211,7 +215,8 @@ def test_0_the_old_catalog_is_4b091e360():
   # KOVA kova_latdelay_1219: and the steering delay undone. KOVA: 조향 늦음도 되돌려 같은 해시
   # KOVA kova_teslatick_1219: and the Tesla sentence of the accelerator sync undone. KOVA: 악셀 동기화 테슬라 문장도 되돌려 같은 해시
   assert _sha(old_catalog(undo_road_limit_sync=True, undo_tesla_text=True, undo_mobile_camera=True,
-                          undo_small_model_first=True, undo_latdelay=True, undo_teslatick=True)) == OLD_CATALOG_SHA256
+                          undo_small_model_first=True, undo_latdelay=True, undo_teslatick=True,
+                          undo_lane_centering_off=True)) == OLD_CATALOG_SHA256
   assert _sha(RAW) != OLD_CATALOG_SHA256
   assert RAW == CATALOG  # the bundled catalog is the file as it is
 

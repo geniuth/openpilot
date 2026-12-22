@@ -120,7 +120,7 @@ def shift_curvature(g, s_use, kph):
 
 # *** the setting ***
 
-def test_the_setting_defaults_to_on_and_is_its_own(monkeypatch):
+def test_the_setting_defaults_to_off_and_is_its_own(monkeypatch):
   from openpilot.kovapilot.config import kova_params_cache
   from openpilot.kovapilot.config.kova_params import load_bundled_catalog
   from openpilot.kovapilot.tests.test_settings_structure import FakeParams
@@ -133,24 +133,24 @@ def test_the_setting_defaults_to_on_and_is_its_own(monkeypatch):
   assert setting["order"] == base["order"] + 1 and setting["groupId"] == base["groupId"] == "steering"
   for field in ("type", "control", "options", "offValue", "applyPolicy", "savePolicy", "readers", "risk", "access"):
     assert setting[field] == base[field], field
-  assert setting["defaultValue"] == lc.LOW_DEFAULT == 1 and base["defaultValue"] == 0
+  assert setting["defaultValue"] == lc.LOW_DEFAULT == 0 and base["defaultValue"] == 0
   assert setting["title"] == {"ko": "저속 가운데 맞춤", "en": "Low-speed lane centering"}
-  assert lc.read_low_setting(None) == 1
+  assert lc.read_low_setting(None) == 0
   monkeypatch.setattr(kova_params_cache, "_shared", None)
-  for values, want in (({}, (0, 1)), ({lc.LOW_KEY: 0}, (0, 0)), ({lc.LANE_CENTERING_KEY: 1, lc.LOW_KEY: 0}, (1, 0)),
-                       ({lc.LANE_CENTERING_KEY: 1}, (1, 1))):
+  for values, want in (({}, (0, 0)), ({lc.LOW_KEY: 1}, (0, 1)), ({lc.LANE_CENTERING_KEY: 1, lc.LOW_KEY: 1}, (1, 1)),
+                       ({lc.LANE_CENTERING_KEY: 1}, (1, 0))):
     kova_params_cache._shared = None
     lcn = LaneCentering(params=FakeParams(values))
     assert (lcn.setting, lcn.low) == want, values
   # read every second like the setting above
   lcn = LaneCentering(params=object())
-  assert lcn.low == 1
-  monkeypatch.setattr(lc, "read_low_setting", lambda params: 0)
+  assert lcn.low == 0
+  monkeypatch.setattr(lc, "read_low_setting", lambda params: 1)
   for _ in range(lc.SETTING_POLL_FRAMES - 1):
     lcn.poll_setting()
-  assert lcn.low == 1
-  lcn.poll_setting()
   assert lcn.low == 0
+  lcn.poll_setting()
+  assert lcn.low == 1
 
 
 def test_on_or_off_apart_from_the_lane_centering_above():

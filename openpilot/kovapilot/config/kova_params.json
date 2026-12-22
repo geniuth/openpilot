@@ -310,7 +310,7 @@
           "en": "On"
         }
       },
-      "defaultValue": 1,
+      "defaultValue": 0,
       "title": {
         "ko": "저속 가운데 맞춤",
         "en": "Low-speed lane centering"

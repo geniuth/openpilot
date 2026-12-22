@@ -29,8 +29,8 @@ KEY_TEXT = {
   # kova_paramstree2_1208: steering.stock_hda_sync and steering.stock_hda_road_override retired (always on, no setting)
   "steering.stock_hands_off_clear": {"openpilot/kovapilot/gateway/apply_states.py", "openpilot/kovapilot/vehicle/stock_hda_road.py"},
   # kova_paramstree2_1208 (B): steering.stock_lfa_green (kova_lfagreen3_1208) retired too (always on, no setting)
-  "steering.lane_centering": {"openpilot/kovapilot/lateral/lane_centering.py"},
-  "steering.lane_centering_low": {"openpilot/kovapilot/lateral/lane_centering.py"},
+  "steering.lane_centering": {"openpilot/kovapilot/lateral/lane_centering.py", "openpilot/kovapilot/config/kova_params.py"},
+  "steering.lane_centering_low": {"openpilot/kovapilot/lateral/lane_centering.py", "openpilot/kovapilot/config/kova_params.py"},
   "steering.lane_change_mode": {"openpilot/kovapilot/config/kova_params.py", "openpilot/kovapilot/gateway/navigation_status.py",
                                 "openpilot/kovapilot/lateral/auto_lane_change.py"},
   "steering.lane_change_one_touch_hold": {"openpilot/kovapilot/lateral/auto_lane_change.py"},

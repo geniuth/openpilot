@@ -73,4 +73,8 @@ def test_3_undoing_the_spots_in_the_file_gives_the_2f440d113_file():
     for old, new in spots:
       assert raw.count(new) == 1 and raw.count(old) == 0, new
       raw = raw.replace(new, old)
+  # geniu 2026-12-22: the low-speed lane centering default (1 -> 0)
+  head, low, tail = raw.partition('"key": "steering.lane_centering_low"')
+  assert low and tail.index('"defaultValue": 0,') < tail.index('"key": ')
+  raw = head + low + tail.replace('"defaultValue": 0,', '"defaultValue": 1,', 1)
   assert _sha(raw.encode("utf-8")) == BASE_FILE_SHA256
