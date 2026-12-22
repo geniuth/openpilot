@@ -91,22 +91,13 @@ def _rss_mb() -> float | None:
 def reset_memory(model) -> None:
   """kova_prerunone_1219: what the stock ModelState.warmup does after its run (selfdrive/modeld/modeld.py, warmup: the packed host
   inputs, each recurrent state input on the device and the desire edge to 0) - not its run. A model without them (a stand-in): what it
-  has of them. KOVA: 순정 warmup 의 run 뒤 세 줄과 같은 일(올려 보내는 입력·기억칸·desire 앞 값을 0) — run 은 안 함.
-  kova_chestnut_1222: comma #39715 clears a state input by copying zeros into its buffer (assign(0) would compile a kernel); a
-  tinygrad Tensor here is cleared the same way, a stand-in without a buffer as before (assign(0).realize()).
-  KOVA: 순정 #39715 처럼 버퍼에 0 을 복사(커널 새 컴파일 0) — 버퍼 없는 흉내 모델만 옛 꼴."""
+  has of them. KOVA: 순정 warmup 의 run 뒤 세 줄과 같은 일(올려 보내는 입력·기억칸·desire 앞 값을 0) — run 은 안 함."""
   packed = getattr(model, "packed_input", None)
   if packed is not None:
     packed[:] = 0
   queues = getattr(model, "input_queues", None)
   for key in getattr(model, "state_pairs", ()):
-    queue = queues[key]
-    if hasattr(queue, "_buffer"):
-      from tinygrad.tensor import Tensor
-      buf = queue._buffer()
-      buf.copy_from(Tensor(np.zeros(buf.nbytes, dtype=np.uint8), device='NPY')._buffer())
-    else:
-      queue.assign(0).realize()
+    queues[key].assign(0).realize()
   prev = getattr(model, "prev_desire", None)
   if prev is not None:
     prev[:] = 0
