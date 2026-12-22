@@ -20,6 +20,7 @@ from openpilot.kovapilot.hud.vw_meb_cluster import apply_cluster_fields, vw_meb_
 from openpilot.kovapilot.lateral.lane_centering import CenteringIcon
 from openpilot.kovapilot.lateral.lane_departure_haptic import LaneDepartureHaptic
 from openpilot.kovapilot.longitudinal.standstill_hold import StandstillHold, cut_in_speed, hold_available, hold_inputs
+from openpilot.kovapilot.longitudinal.stock_plan import official_plan
 from openpilot.kovapilot.longitudinal.velocity_feedback import plan_speed_now
 from openpilot.selfdrive.controls.lib.latcontrol_angle import get_angle_command_filter
 
@@ -34,12 +35,15 @@ def no_response_force_decel(sm) -> bool:
 
 
 class ControlsAddon:
+  kova_official_plan = False  # KOVA kova_id4official_1222: set in _kova_init
+
   def _kova_init(self) -> None:
     """Right after the stock PubMaster (as it was in Controls.__init__)."""
     self.lane_lines = LaneLineDisplay()
     self.lane_centering_icon = CenteringIcon()
     # KOVA kova_ldwvib_1209: the lane departure haptic judgement, only with its flag in this start's CarParams. KOVA: 차선 이탈 진동
     self.lane_departure_haptic = LaneDepartureHaptic(self.CP)
+    self.kova_official_plan = official_plan(self.CP)  # KOVA kova_id4official_1222: comma 1.0 longitudinal on a VW MEB
     # KOVA VW MEB cluster (carrotpilot port): the speed sign, navigation events and lead distance on the ID.4 cluster
     self.vw_meb_cluster = vw_meb_cluster_enabled(self.CP)
     # KOVA kova_hillhold_fix_1201: comma holds the standing car on a slope (kovapilot/longitudinal/standstill_hold.py)
@@ -94,7 +98,8 @@ class ControlsAddon:
   def _kova_velocity_plan(self) -> None:
     """KOVA kova_velfbc_1219: longitudinalPlan.speeds[0] for LongControl's speed feedback (None: nothing added), set every frame.
     KOVA: 계획 현재 속도를 LongControl 에 실음(낡음·빔·전부 0 이면 None = 보탬 0)."""
-    self.LoC.kova_v_plan_now = plan_speed_now(self.sm)
+    # KOVA kova_id4official_1222: nothing added on a VW MEB (stock_plan.official_plan). KOVA: MEB 는 공식 1.0 처럼 보탬 0.
+    self.LoC.kova_v_plan_now = None if self.kova_official_plan else plan_speed_now(self.sm)
 
   def _kova_hud(self, CS, CC, hudControl) -> None:
     """The cluster fields, right after the stock lane departure lines (as they were in publish)."""

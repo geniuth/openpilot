@@ -98,7 +98,9 @@ def blinker_output(cp) -> bool:
 
 
 def radar_tracks(cp) -> bool:
-  return not cp.radarUnavailable  # plannerd: LaneChangeSpeed only with radar tracks
+  from openpilot.kovapilot.longitudinal.stock_plan import official_plan
+  # plannerd: LaneChangeSpeed only with radar tracks, and not on a VW MEB (KOVA kova_id4official_1222: comma 1.0 longitudinal there)
+  return not cp.radarUnavailable and not official_plan(cp)
 
 
 # KOVA kova_paramstree2_1208 (janpoo 12/08 13:33·15:46): stock_hda_sync_capable and its openpilot longitudinal view of a CarParams

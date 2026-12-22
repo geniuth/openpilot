@@ -33,7 +33,7 @@ from openpilot.kovapilot.bridges.camera_runtime import BUMP_KIND, CAMERA_KIND, P
 from openpilot.kovapilot.config.kova_params import CURVE_SLOWDOWN_KEY, KOVA_PARAMS_KEY, NAV_TURN_SLOWDOWN_KEY
 from openpilot.kovapilot.config.personality_weights import cruise_accel_limits
 from openpilot.kovapilot.longitudinal import stock_plan
-from openpilot.kovapilot.longitudinal.stock_plan import decel_targets, longitudinal_addons
+from openpilot.kovapilot.longitudinal.stock_plan import decel_targets, longitudinal_addons, official_plan
 from openpilot.kovapilot.longitudinal.stopped_scc_lead import SCC_TRACK_ID
 from openpilot.kovapilot.tests.test_camera_runtime import planner_inputs
 from openpilot.kovapilot.tests.test_free_road_raise import set_model
@@ -103,10 +103,13 @@ def test_decel_targets_is_the_old_judgement_on_every_other_fingerprint():
       if CP.brand == "tesla":
         assert decel_targets(CP) == (long and not dashcam) and not longitudinal_addons(CP), name
         seen["tesla"] += 1
+      elif official_plan(CP):  # KOVA kova_id4official_1222: VW MEB, the deceleration targets only
+        assert decel_targets(CP) == (long and not dashcam) and not longitudinal_addons(CP), name
+        seen["meb"] = seen.get("meb", 0) + 1
       else:
         assert decel_targets(CP) == longitudinal_addons(CP), name
         seen["other"] += 1
-  assert seen["tesla"] >= 4 and seen["other"] >= 4 * 100
+  assert seen["tesla"] >= 4 and seen["other"] >= 4 * 100 and seen["meb"] >= 4
 
 
 # ---- every other car: frame by frame as before --------------------------------------------------------------------------------

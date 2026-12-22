@@ -96,10 +96,10 @@ class LongitudinalPlanner(PlannerAddon):  # KOVA
     launch_runs, leaving_turn = self._kova_mpc_weights(sm, launch, now_ns, reset_state, prev_accel_constraint, personality)  # KOVA: set_weights
     if self.CP.openpilotLongitudinalControl:
       self.mpc.set_cur_state(self.v_desired_filter.x, self.output_a_target)
-      self.mpc.update(sm['modelV2'], sm['radarState'], personality=personality)
+      self.mpc.update(sm['modelV2'], sm['radarState'], personality=self._kova_gap_personality(personality))  # KOVA: gap
     else:
       self.mpc.set_cur_state(v_ego, sm['carState'].aEgo)
-      self.mpc.update(None, sm['radarState'], personality=personality)
+      self.mpc.update(None, sm['radarState'], personality=self._kova_gap_personality(personality))  # KOVA: gap
 
     self.v_desired_trajectory = np.interp(CONTROL_N_T_IDX, T_IDXS_MPC, self.mpc.v_solution)
     self.a_desired_trajectory = np.interp(CONTROL_N_T_IDX, T_IDXS_MPC, self.mpc.a_solution)

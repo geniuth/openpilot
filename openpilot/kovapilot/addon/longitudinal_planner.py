@@ -26,6 +26,7 @@ from openpilot.kovapilot.longitudinal.follow_boost import FollowBoost
 from openpilot.kovapilot.longitudinal.launch_profile import LeadGoInputs
 from openpilot.kovapilot.longitudinal.stopped_scc_lead import BrakeRelease, StoppedLeadBrake
 from openpilot.kovapilot.longitudinal.stock_plan import stock_plan_only  # KOVA kova_teslalongimpl_1210: 테슬라는 순정 계획기만
+from openpilot.kovapilot.longitudinal.stock_plan import official_plan  # KOVA kova_id4official_1222: MEB 는 공식 1.0 + 감속 목표만
 from openpilot.kovapilot.longitudinal.stock_plan import decel_targets  # KOVA kova_tesladecelimpl_1211: 감속 쪽은 콤마 종방향 차 전부
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalPlanSource
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import STOP_DISTANCE, get_T_FOLLOW
@@ -119,7 +120,11 @@ class PlannerAddon:
     # KOVA kova_teslalongimpl_1210 (janpoo 12/10 22:38:30 'B'): the stock planner only (Tesla, kovapilot/longitudinal/stock_plan.py): the stock MPC
     # weights and cruise limits, no speed caps, stopped lead brake (E1), free road raise or early approach
     # KOVA kova_teslalongimpl_1210: 순정 계획기만(테슬라) — 순정 MPC 무게·크루즈 한도, 상한·E1·빈 길 가속·먼 앞차 일찍 줄임 0
-    self.kova_stock_plan = stock_plan_only(CP)
+    # KOVA kova_id4official_1222: a VW MEB too, there also without the personality slowing down limit, E1 and the early approach
+    # (kova_stock_slowing) and with comma 1.0's gap (_kova_gap_personality); its speed caps stay.
+    # KOVA: MEB 도 순정 쪽 — 성향 감속 한도·E1·먼 앞차 일찍 줄임·간격까지 공식 1.0, 감속 상한만 남음.
+    self.kova_official_plan = official_plan(CP)
+    self.kova_stock_plan = stock_plan_only(CP) or self.kova_official_plan
     # KOVA kova_tesladecelimpl_1211 (janpoo 12/11 08:15:59 '5. 현대 기아에서 현재 적용되는 모든 감속 목표를 적용해 주세요',
     # 08:28:36, 09:13:08 '2.A' 감속 쪽만): the slowing down side - the speed caps, the driving personality slowing down
     # limit, the stopped lead brake (E1), the early approach - runs on every car with openpilot longitudinal
@@ -127,6 +132,7 @@ class PlannerAddon:
     # stay. Every other car: False, as kova_stock_plan.
     # KOVA: 감속 쪽(상한·성향 감속 한도·E1·먼 앞차)은 콤마 종방향 차 전부 — 테슬라도 MPC 무게·가속 한도 순정·빈 길 가속 0 은 그대로.
     self.kova_stock_decel = self.kova_stock_plan and not decel_targets(CP)
+    self.kova_stock_slowing = self.kova_stock_decel or self.kova_official_plan  # KOVA kova_id4official_1222: all of the slowing side but the caps
 
   def _kova_lane_change_plan(self, sm, lane_change_speed, now_ns, v_cruise, personality, reset_state):
     # KOVA: fit the speed to the gap in the target lane while the turn signal waits (kovapilot/longitudinal/lane_change_speed.py)
@@ -137,6 +143,14 @@ class PlannerAddon:
                                       reset_state=reset_state or sm['controlsState'].forceDecel)
       self.lane_change_plan = plan if plan.active else None
     return lane_change_eligible
+
+  def _kova_gap_personality(self, personality):
+    """KOVA kova_id4official_1222: the personality the lead MPC takes its following time from. On an official_plan car relaxed is comma
+    1.0's 1.45 s, the same as standard (long_mpc.get_T_FOLLOW with GAP_RELAXED_145); LongitudinalMpc.update reads nothing else from it.
+    KOVA: MEB 는 여유도 공식 1.0 간격 1.45초(보통과 같음), 다른 차는 그대로."""
+    if self.kova_official_plan and personality != log.LongitudinalPersonality.aggressive:
+      return log.LongitudinalPersonality.standard
+    return personality
 
   def _kova_mpc_weights(self, sm, launch, now_ns, reset_state, prev_accel_constraint, personality):
     # KOVA: the launch state (launch.constrain below) runs with openpilot longitudinal without PCM cruise. In a turn and after it
@@ -170,7 +184,7 @@ class PlannerAddon:
     # KOVA: SCC 앞차(첫째) 2 m 앞에 서는 데 2.5 m/s² 넘게 필요하면 같은 충돌 경고 + 아래 -3.5 후보.
     # KOVA kova_teslalongimpl_1210: not with the stock planner only (E1 0). KOVA: 순정 계획기만이면 E1 0
     # KOVA kova_tesladecelimpl_1211: with openpilot longitudinal on Tesla too (kova_stock_decel). KOVA: 콤마 종방향이면 테슬라도 E1
-    stopped_lead_brake = not self.kova_stock_decel and self.stopped_lead_brake.update(sm['radarState'].leadOne, v_ego, sm['carState'].standstill)
+    stopped_lead_brake = not self.kova_stock_slowing and self.stopped_lead_brake.update(sm['radarState'].leadOne, v_ego, sm['carState'].standstill)
     self.fcw = self.fcw or stopped_lead_brake
     return stopped_lead_brake
 
@@ -195,7 +209,7 @@ class PlannerAddon:
     # this branch keeps it. KOVA: 강제 감속의 하한은 순정 1.0 꼴(위 a_cruise_min).
     if sm['controlsState'].forceDecel:
       a_cruise_max = ACCEL_MAX
-    elif self.kova_stock_decel:  # KOVA kova_teslalongimpl_1210: 순정 계획기만이면 순정 한도
+    elif self.kova_stock_slowing:  # KOVA kova_teslalongimpl_1210: 순정 계획기만이면 순정 한도
       a_cruise_min, a_cruise_max = A_CRUISE_MIN, ACCEL_MAX
     elif self.kova_stock_plan:
       # KOVA kova_tesladecelimpl_1211 (janpoo 12/11 09:13:08 '2.A' 감속 쪽만): the slowing down limit of the driving personality and
@@ -330,7 +344,7 @@ class PlannerAddon:
   def _kova_late_candidates(self, sm, candidates, v_ego, personality, reset_state, a_prev, stopped_lead_brake):
     # KOVA kova_teslalongimpl_1210: no early approach with the stock planner only. KOVA: 순정 계획기만이면 먼 앞차 일찍 줄임 0
     # KOVA kova_tesladecelimpl_1211: with openpilot longitudinal on Tesla too (kova_stock_decel). KOVA: 콤마 종방향이면 테슬라도 먼 앞차
-    approach_enabled = self.CP.openpilotLongitudinalControl and not reset_state and not sm['controlsState'].forceDecel and not self.kova_stock_decel
+    approach_enabled = self.CP.openpilotLongitudinalControl and not reset_state and not sm['controlsState'].forceDecel and not self.kova_stock_slowing
     a_approach = self.update_approach(sm['radarState'], v_ego, personality, a_prev, approach_enabled,
                                       min(c[0] for c in candidates))
     if a_approach is not None:
