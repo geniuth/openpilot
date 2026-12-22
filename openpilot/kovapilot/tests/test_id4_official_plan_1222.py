@@ -91,20 +91,26 @@ def test_deceleration_targets_stay(source):
   assert run(ID4, model_accel=0.0)[0].output_a_target > -0.05
 
 
-def test_plannerd_runs_no_launch_or_lane_change_speed(monkeypatch):
+def test_plannerd_follows_the_lead_off_only(monkeypatch):
   made = []
-  monkeypatch.setattr(kova_plannerd, "LaunchRuntime", lambda *a: made.append("launch"))
+  monkeypatch.setattr(kova_plannerd, "LaunchRuntime", lambda lead_go_only=False: made.append("lead go" if lead_go_only else "launch"))
   monkeypatch.setattr(kova_plannerd, "LaneChangeSpeed", lambda *a: made.append("lane_change_speed"))
   monkeypatch.setattr(kova_plannerd, "param_stamp", lambda *a: None)
   profiles = []
   monkeypatch.setattr(kova_plannerd, "read_profiles", lambda params: profiles.append(1) or {})
-  for fingerprint, expected in ((ID4, []), (IONIQ, ["launch", "lane_change_speed"])):
+  for fingerprint, expected in ((ID4, ["lead go"]), (IONIQ, ["launch", "lane_change_speed"])):
     made.clear()
     profiles.clear()
     CP = car_params(fingerprint)
     CP.radarUnavailable = False
     kova_plannerd.plannerd_addon(CP, {}, None)
     assert made == expected and profiles  # the deceleration profiles are read on both
+  monkeypatch.setattr(stock_plan, "MEB_LEAD_GO", False)  # kova_id4leadgo_1222 off: comma 1.0's departure, no launch state at all
+  made.clear()
+  CP = car_params(ID4)
+  CP.radarUnavailable = False
+  kova_plannerd.plannerd_addon(CP, {}, None)
+  assert made == []
 
 
 def test_lane_change_speed_setting_unsupported():

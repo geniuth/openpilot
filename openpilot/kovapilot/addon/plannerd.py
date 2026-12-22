@@ -32,6 +32,7 @@ from openpilot.kovapilot.longitudinal.free_accel import TurnAhead
 from openpilot.kovapilot.longitudinal.lane_change_speed import LaneChangeSpeed
 from openpilot.kovapilot.longitudinal.limit_display import limit_targets  # KOVA kova_limitshow_1215: 상한 최종 목표(콤마 화면 숫자만)
 from openpilot.kovapilot.longitudinal.stock_plan import longitudinal_addons  # KOVA kova_teslalongimpl_1210: 테슬라는 우리 종방향 덧붙임 0
+from openpilot.kovapilot.longitudinal.stock_plan import lead_go_only  # KOVA kova_id4leadgo_1222: MEB 는 앞차 따라 출발만
 from openpilot.kovapilot.longitudinal.stock_plan import road_limit_cap_allowed  # KOVA kova_teslanavlimitimpl_1211: 도로 제한 상한 모든 차 0
 from openpilot.kovapilot.longitudinal.stock_plan import decel_targets  # KOVA kova_tesladecelimpl_1211: 감속 목표는 콤마 종방향 차 전부
 from openpilot.kovapilot.longitudinal.nav_turn import NAVIGATION_SERVICE
@@ -135,6 +136,9 @@ def _plannerd_addon(CP, params, sm):
   launch_supported = longitudinal_supported and not CP.pcmCruise and not CP.notCar
   # The launch from a standstill (with or without a lead) follows the driving personality (kovapilot/config/personality_weights.py).
   launch_runtime = LaunchRuntime() if launch_supported else None
+  if lead_go_only(CP) and not CP.pcmCruise and not CP.notCar:
+    # KOVA kova_id4leadgo_1222: a VW MEB runs it only to follow the lead off (stock_plan.lead_go_only). KOVA: MEB 는 앞차 따라 출발만.
+    launch_runtime = LaunchRuntime(lead_go_only=True)
   # Lane change speed (cruise.lane_change_speed): the side radar tracks while the turn signal waits for a lane change.
   lane_change_speed = LaneChangeSpeed(CP, params) if longitudinal_supported and not CP.radarUnavailable else None
   radar_tracks_sock = messaging.sub_sock('radarTracks', conflate=True) if lane_change_speed is not None else None

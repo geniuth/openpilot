@@ -33,9 +33,14 @@ class LaunchRuntime:
   `cruiseState.enabled and (not enabled or not pcmCruise)`, so on a car without PCM cruise (the launch runs only there,
   longitudinal_planner) it is true while the car cruise state is on (log 7b5: 5,979 of 5,979 engaged frames), and the
   launch never ran (7b5 3043 s: 220 of 220 calls off by it alone). When openpilot is off, selfdriveState.active,
-  carControl.enabled and longActive already end it."""
-  def __init__(self):
+  carControl.enabled and longActive already end it.
+
+  lead_go_only (kova_id4leadgo_1222, stock_plan.lead_go_only, VW MEB): the target and the stop change only while following the lead
+  off; in every other frame the planner's own come back as they went in and no turn counts (the stock weights and limits stay).
+  KOVA: 앞차 따라 출발 중에만 바꾸고, 그 밖의 모든 프레임은 계획기 값 그대로(출발·회전 한도 0)."""
+  def __init__(self, lead_go_only: bool = False):
     self.profile: LaunchProfile | None = None
+    self.lead_go_only = lead_go_only
 
   @property
   def lead_go_state(self) -> int:
@@ -52,7 +57,7 @@ class LaunchRuntime:
   def leaving_turn(self) -> bool:
     """In a turn or after it until the state is done, as of the last constrain (kova_launchaccelpush_1205, janpoo 12/05 17:00
     '2.B')."""
-    return self.profile is not None and self.profile.after_turn
+    return not self.lead_go_only and self.profile is not None and self.profile.after_turn
 
   def leaving_turn_now(self, sm, *, now_ns: int, reset_state: bool) -> bool:
     """The same for this frame, before constrain runs (the planner sets the MPC weights first): as of the last constrain, or a
@@ -61,7 +66,7 @@ class LaunchRuntime:
     (TURN_MPC_JERK_FACTOR) of before (kova_launchaccelpush2_1205, janpoo 12/05 18:40 '2.B')."""
     if self.leaving_turn:
       return True
-    if self.profile is None or not self._allowed(sm, now_ns, reset_state):
+    if self.lead_go_only or self.profile is None or not self._allowed(sm, now_ns, reset_state):
       return False
     state = sm["carState"]
     if state.standstill and abs(state.vEgo) < 0.1:  # standing: no turn (constrain's `standing`)
@@ -116,8 +121,11 @@ class LaunchRuntime:
       # KOVA kova_drive10_1216 (janpoo 12/16 21:35:54 '2. A'): + the lead seen for the 'lead departed' alert only
       alert_lead = self._observation(sm, now_ns, LEAD_GO_ALERT_MAX_DISTANCE_M, LEAD_GO_ALERT_MAX_LATERAL_M) if allowed else None
       lead_go = lead_go._replace(model_end_speed=model_end_speed(sm), alert_lead=alert_lead)
-    return self.profile.constrain(
+    out = self.profile.constrain(
       self._observation(sm, now_ns) if allowed else None, allowed=allowed, standing=standing, v_ego=state.vEgo,
       should_stop=should_stop, target_accel=target_accel, previous_accel=previous_accel, now_ns=now_ns, dt=dt,
       lat_accel=state.vEgo ** 2 * curvature, curvature=curvature, lead_go=lead_go,
     )
+    if self.lead_go_only and self.lead_go_model_used is None:  # KOVA kova_id4leadgo_1222: not following the lead off
+      return target_accel, should_stop
+    return out
