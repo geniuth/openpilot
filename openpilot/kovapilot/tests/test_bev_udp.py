@@ -2,6 +2,8 @@
 with its tests. Raw CAN bits are checked against the pinned vw_meb DBC; kovapilot services replace carrot's
 (radarTracks, deviceMotion, kovaNavigation, kovaCameraEvents). KOVA: ID.4 BEV 앱·나브디 HUD 송신 시험."""
 import json
+import socket
+import time
 import zlib
 from types import SimpleNamespace
 
@@ -407,3 +409,28 @@ def test_hyundai_rear_cells_become_side_objects():
   cells.fresh = False
   assert bev_udp.rear_cell_side(SimpleNamespace(sideCells=cells)) == []
   assert bev_udp.rear_cell_side(SimpleNamespace()) == []  # other cars
+
+
+def test_two_apps_on_one_phone_each_get_the_frames(tmp_path, monkeypatch):
+  """KovaLink listens on a port of its own beside the BEV app on 5770: the frames go to the port each hello came from."""
+  config = tmp_path / "bev.json"
+  probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+  probe.bind(("127.0.0.1", 0))
+  port = probe.getsockname()[1]
+  probe.close()
+  config.write_text(json.dumps({"port": port}))
+  monkeypatch.setattr(bev_udp, "CONFIG_PATH", str(config))
+  monkeypatch.setattr(bev_udp, "wifi_gateway", lambda: None)
+  monkeypatch.setattr(bev_udp, "wifi_net", lambda: (bev_udp._ip_int("127.0.0.1"), 0xFF000000))
+  bev = bev_udp.BevUdp()
+  phones = [socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(2)]
+  try:
+    for phone in phones:
+      phone.settimeout(1.0)
+      phone.sendto(bev_udp.HELLO, ("127.0.0.1", port))
+    bev.step(time.monotonic())
+    bev.send_payload(b"B1x", time.monotonic())
+    assert [phone.recv(16) for phone in phones] == [b"B1x", b"B1x"]
+  finally:
+    for sock in (*phones, bev):
+      sock.close()

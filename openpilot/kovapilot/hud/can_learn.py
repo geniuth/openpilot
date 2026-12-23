@@ -21,7 +21,8 @@ Results: /data/kova_can_profile.json, one entry per car fingerprint. Blind-spot 
 
 Phone link (LearnServer): UDP 5774, b"KC1" + JSON both ways, only from the comma's Wi-Fi subnet, one answer per request.
 {"cmd": "status"}, {"cmd": "step", "step": "quiet" or a name of STEPS}, {"cmd": "cancel"}, {"cmd": "skip", "step": <name>},
-{"cmd": "finish"}, {"cmd": "reset"}. KovaLink's Gateway API stays read only: this changes only the display profile above.
+{"cmd": "finish"}, {"cmd": "reset"}. "id" (a number, new per command) comes back in the answer; the phone sends a command again
+until it does, and a repeated id is not carried out twice. KovaLink's Gateway API stays read only: this changes only the display profile above.
 """
 import json
 import math
@@ -512,6 +513,8 @@ class CanLearn:
     self.failed = {}  # step -> why
     self.next_sample = 0.0
     self.last_request = -math.inf
+    self.last_id = None
+    self.last_error = None
     self.parked = False
     self.engaged = False
     self.found = {}  # step -> every bit found in this session, before picking
@@ -557,7 +560,19 @@ class CanLearn:
   def request(self, command, now):
     """A dict from the phone -> the status dict to answer."""
     self.last_request = now
-    cmd, step = command.get("cmd"), command.get("step")
+    cmd, step, number = command.get("cmd"), command.get("step"), command.get("id")
+    number = number if isinstance(number, int) else None
+    if cmd != "status" and number is not None:
+      if number == self.last_id:
+        return self.status(now, self.last_error, number)
+      self.last_id = number
+    error = self._carry_out(cmd, step, now)
+    if cmd != "status":
+      self.last_error = error
+    return self.status(now, error, number)
+
+  def _carry_out(self, cmd, step, now):
+    """-> why not, or None."""
     error = None
     if cmd == "step":
       if step not in STEPS and step != QUIET:
@@ -600,7 +615,7 @@ class CanLearn:
         error = "save"
     elif cmd != "status":
       error = "unknown"
-    return self.status(now, error)
+    return error
 
   # every loop
 
@@ -703,7 +718,7 @@ class CanLearn:
   def values(self, now):
     return self.reader.now(now)
 
-  def status(self, now, error=None):
+  def status(self, now, error=None, number=None):
     live = self.values(now)
     signals = {}
     for name in (*STEPS, *BLIND_STEPS):
@@ -730,6 +745,8 @@ class CanLearn:
       status["drive"] = {**self.blind.events, "need": BS_MIN_EVENTS}
     if error:
       status["error"] = error
+    if number is not None:
+      status["id"] = number
     return status
 
 

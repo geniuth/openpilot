@@ -18,7 +18,7 @@ are VW MEB and run on those cars only; Hyundai's rear cells (carState.sideCells)
 
 Where to send:
 - the Wi-Fi default gateway: with the comma on the phone's hotspot, that is the phone;
-- every address on the Wi-Fi subnet that sent b"ID4BEV-HELLO" to the port in the last 10 s;
+- every address on the Wi-Fi subnet that sent b"ID4BEV-HELLO" to the port in the last 10 s, at the port it sent from (two apps on one phone);
 - "targets" in /data/bev_udp.json.
 Hellos from outside the Wi-Fi subnet (the LTE modem) are ignored.
 
@@ -667,20 +667,21 @@ class BevUdp:
   def _recv_hellos(self, now):
     for _ in range(32):
       try:
-        data, (ip, _port) = self.sock.recvfrom(256)
+        data, (ip, port) = self.sock.recvfrom(256)
       except (BlockingIOError, InterruptedError):
         break
       except OSError:
         break
       if data.startswith(HELLO) and self._on_wifi(ip):
-        self.clients[ip] = now
-    for ip in [ip for ip, seen in self.clients.items() if now - seen > HELLO_TTL_S]:
-      del self.clients[ip]
+        self.clients[(ip, port)] = now
+    for client in [c for c, seen in self.clients.items() if now - seen > HELLO_TTL_S]:
+      del self.clients[client]
 
   def targets(self, now):
-    out = set(self.config["targets"]) | set(self.clients)
+    """{(ip, port), ...}"""
+    out = {(ip, self.port) for ip in self.config["targets"]} | set(self.clients)
     if self.gateway:
-      out.add(self.gateway)
+      out.add((self.gateway, self.port))
     return out
 
   def step(self, now):
@@ -689,9 +690,9 @@ class BevUdp:
     self._recv_hellos(now)
 
   def send_payload(self, payload, now):
-    for ip in self.targets(now):
+    for target in self.targets(now):
       try:
-        self.sock.sendto(payload, (ip, self.port))
+        self.sock.sendto(payload, target)
       except OSError:
         pass
     self.sent += 1

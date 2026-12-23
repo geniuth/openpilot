@@ -193,6 +193,16 @@ def test_skip_finish_reset(learn, tmp_path):
   assert json.load(open(tmp_path / "p.json"))["cars"] == {}
 
 
+def test_a_repeated_request_is_carried_out_once(learn):
+  ready(learn, FakeCar())
+  assert learn.request({"cmd": "step", "step": "left", "id": 7}, 0.0)["id"] == 7
+  first = learn.guided
+  assert learn.request({"cmd": "step", "step": "left", "id": 7}, 0.5)["step"]["left"] == cl.STEPS["left"][1] - 0.5
+  assert learn.guided is first
+  learn.request({"cmd": "step", "step": "left", "id": 8}, 1.0)
+  assert learn.guided is not first
+
+
 # --- blind spot ---
 
 def test_blind_window():
