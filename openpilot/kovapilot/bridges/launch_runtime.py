@@ -78,8 +78,8 @@ class LaunchRuntime:
 
   @staticmethod
   def _observation(sm, now_ns: int, max_distance_m: float = 20.0, max_lateral_m: float = 1.0) -> LeadObservation | None:
-    # KOVA kova_drive10_1216: the distance and side limits as arguments (the launch and following: 20 m, 1.0 m as before; the alert
-    # only: LEAD_GO_ALERT_MAX_DISTANCE_M, LEAD_GO_ALERT_MAX_LATERAL_M). KOVA: 출발·따라 출발 20 m·1.0 m 그대로, 알림만 30 m·1.8 m.
+    # KOVA kova_drive10_1216: the distance and side limits as arguments (the launch: 20 m, 1.0 m as before; following (the same number only) and the alert
+    # only: LEAD_GO_ALERT_MAX_DISTANCE_M, LEAD_GO_ALERT_MAX_LATERAL_M). KOVA: '2.B'·'1. B' 뒤 출발 20 m·1.0 m 그대로, 따라 출발(같은 번호만)·알림 30 m·1.8 m.
     if not fresh_message(sm, now_ns, "radarState"):
       return None
     radar = sm["radarState"]

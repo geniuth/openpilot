@@ -342,8 +342,96 @@ def test_12_two_metres_on_one_number_then_a_new_number_goes_on(path_end):
   rows = lg.drive(lead=two_metres_then_renumbered, model=path(path_end), seconds=12.0)
   assert FOLLOWING not in states(rows) and all(r["stop"] for r in rows)
   if path_end == 3.5:
-    # [코드상] the same-number evidence starts over at 3016, which never stood while we stood: no following in this stop; the path
-    # goes, so no alert either (A: following at K_WIDE on the alert's evidence; the base d55e01d64: the alert only, its 5 m/s)
-    assert set(states(rows)) == {NONE}
+    # [코드상] the same-number evidence starts over at 3016, which never stood while we stood: no following in this stop; C (14:12):
+    # the alert only on the base's 5 m/s path as the base d55e01d64 had it, in the frame of its evidence (A: following at K_WIDE; B: none)
+    assert lg.first(rows, lambda r: r["lg"] == DEPARTED) == K_WIDE and all(s == DEPARTED for s in states(rows)[K_WIDE:])
   else:  # the path does not go: the alert only over the new number in the frame of its evidence, as in A and before
     assert lg.first(rows, lambda r: r["lg"] == DEPARTED) == K_WIDE and all(s == DEPARTED for s in states(rows)[K_WIDE:])
+
+
+# --- 13-15. C (kova_leadgob_1223 14:12, the parent's B of 13:28 'a renumbered lead: the alert sound only, as now'): the alert only of a
+# lead the follow evidences cannot count has the base's 5 m/s path; while they count it, the 3 m/s path of following (no second sound)
+
+def renumbered_as_it_leaves(t):
+  """WIDE (25 m, 1.5 m aside, 0.6 m/s - never the former evidence), renumbered 3016 1 m on and 3017 4 m on, each further."""
+  ld = WIDE(t)
+  if ld["x"] - 25.0 >= 4.0:
+    ld["track"] = 3017
+  elif ld["x"] - 25.0 >= 1.0:
+    ld["track"] = 3016
+  return ld
+
+
+@pytest.mark.parametrize("path_end", [4.5, 5.5, 2.8])
+def test_13_a_lead_renumbered_as_it_leaves_has_the_alert_of_the_base(path_end):
+  rows = lg.drive(lead=renumbered_as_it_leaves, model=path(path_end), seconds=12.0)
+  assert FOLLOWING not in states(rows) and all(r["stop"] for r in rows)
+  if path_end == 5.5:  # over the base's 5 m/s: no alert, as in the base (and B)
+    assert set(states(rows)) == {NONE}
+  else:  # 4.5 (B: none) and 2.8 (all the same): the alert only in the frame of its evidence, as the base
+    assert lg.first(rows, lambda r: r["lg"] == DEPARTED) == K_WIDE and all(s == DEPARTED for s in states(rows)[K_WIDE:])
+
+
+def test_13_the_value():
+  assert lp.LEAD_GO_ALERT_MODEL_SPEED == 5.0 and LEAD_GO_MODEL_SPEED == 3.0 and LEAD_GO_MODEL_NS == 200_000_000
+
+
+def test_14_the_same_number_at_4_mps_follows_without_the_alert_first():
+  # one number, the path at 4.0 m/s from the start: following in the frame of A and B, kovaLeadGo never 1 (the base: the alert only)
+  rows = lg.drive(lead=WIDE, model=path(4.0))
+  assert lg.first(rows, lambda r: r["lg"] == FOLLOWING) == K_WIDE and DEPARTED not in states(rows)
+  assert all(s == NONE for s in states(rows)[:K_WIDE]) and all(s == FOLLOWING for s in states(rows)[K_WIDE:])
+
+
+@pytest.mark.parametrize("early", [1, 2, 3])
+def test_14_the_alert_evidence_frames_before_a_follow_one_gives_one_sound(early):
+  # The profile alone, the door only ([코드상] the planner gives both observations one radar number, so there the alert's evidence
+  # never comes before the same number's): the former lead 7 counts on; the alert's lead is 8 for 0.25 s at the stand, 7 again later,
+  # so the same-number evidence cannot count; leaving at 0.8 m/s, 1.2 m/s `early` frames after the alert's evidence starts: the
+  # former evidence `early` frames after the alert's. While the former counts: the 3 m/s path, no alert before the following.
+  prof = LaunchProfile(LAUNCH_PROFILE[P.standard])
+  start, x, rows = None, 10.0, []
+  for i in range(220):
+    now = T0 + i * DT_NS
+    v = 0.0 if i < 20 else (1.2 if start is not None and i >= start + early else 0.8)
+    x += v * DT_MDL if i > 20 else 0.0
+    former = LeadObservation(7, x, v, now)
+    alert = LeadObservation(8 if 15 <= i < 25 else 7, x, v, now)
+    prof.constrain(former, allowed=True, standing=True, v_ego=0.0, should_stop=True, target_accel=0.02, previous_accel=0.0, now_ns=now,
+                   dt=DT_MDL, lead_go=LeadGoInputs(0.02, True, 0.6, False, 4.0, alert))
+    if start is None and prof.lead_go_alert_departure.moving:
+      start = i
+    rows.append((prof.lead_go_alert_departure.confirmed, prof.lead_go_departure.confirmed, prof.lead_go_same_departure.confirmed,
+                 prof.lead_go_state))
+  k_alert = [r[0] for r in rows].index(True)
+  k_former = [r[1] for r in rows].index(True)
+  assert k_former - k_alert == early and not any(r[2] for r in rows)
+  assert DEPARTED not in [r[3] for r in rows]
+  assert all(r[3] == NONE for r in rows[:k_former]) and all(r[3] == FOLLOWING for r in rows[k_former:])
+
+
+@pytest.mark.parametrize("late", ["4.0_then_2.9", "5.5"])
+def test_15_renumbered_while_following_then_the_path_at_3_to_5_mps(late):
+  # 08:00 (log 0851 17번, '2. A'): following, the lead seen as far and wide renumbered further on ends it at once; the path at 4.0 m/s
+  # and 0.7 s later 2.9 m/s (B: the alert at 2.9 m/s, 0.7 s on). [코드상] C: neither follow evidence counts 3016 (the same number's
+  # starts over, the former never saw WIDE), the alert's goes on: the alert only in the frame it ends (a second sound, 0.7 s before
+  # B's); the path at 5.5 m/s all along: no alert (the base's 5 m/s path goes).
+  cut = K_WIDE + 6
+
+  def lead(t):
+    ld = WIDE(t)
+    if l1.frame(t) >= cut:
+      ld["track"] = 3016
+    return ld
+
+  def model(t, v):
+    if late == "5.5":
+      return True, 0.02, 5.5
+    return True, 0.02, 4.0 if l1.frame(t) < cut + 14 else 2.9
+  rows = lg.drive(lead=lead, model=model, seconds=12.0)
+  assert lg.first(rows, lambda r: r["lg"] == FOLLOWING) == K_WIDE and all(s == FOLLOWING for s in states(rows)[K_WIDE:cut])
+  assert FOLLOWING not in states(rows)[cut:] and all(r["stop"] for r in rows[cut:])
+  if late == "5.5":
+    assert set(states(rows)[cut:]) == {NONE}
+  else:
+    assert all(s == DEPARTED for s in states(rows)[cut:])

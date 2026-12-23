@@ -59,7 +59,8 @@ acceleration under 0.1 m/s^2) while the lead ahead drives off (log 000007ed 19:4
   with the model path 10 s ahead over LEAD_GO_MODEL_SPEED, now 3 m/s (11 km/h; carrot's green light 5 m/s before), for
   LEAD_GO_MODEL_NS; the 1.0 s end (3) takes the same 3 m/s; another car (3) is a new number of the lead seen as far and wide
   (lead_go.alert_lead; without it the observed lead, as before). Standing, the model saying stop and once per stop as they were; the
-  alert only is now the lead leaving with the path at or under 3 m/s. The reason (log 0851 12/23, kova_video_1223 RESULT 2): the
+  alert only is now the lead leaving with the path at or under 3 m/s (a renumbered lead: 5 m/s, C below). The reason (log 0851
+  12/23, kova_video_1223 RESULT 2): the
   stops of 07:53:07 and 07:55:59 would have gone by themselves 1.1 s and 0.8 s before the driver's accelerator (the replay of this
   change, kova_leadgob_1223 RESULT 3 and 10: the brakes going about 1.08 s and 0.64 s before the logged movement), the crawling queue
   of 07:54:29-07:55:01 (stops 6, 7, 8) still not (the lead never stood first, the path under 3 m/s), no start in the two stops where
@@ -84,6 +85,18 @@ acceleration under 0.1 m/s^2) while the lead ahead drives off (log 000007ed 19:4
   '앞차 출발' 알림만(소리)은 지금처럼 더 먼 새 번호를 이어 봄(식·정차마다 한 번 그대로) · 끝 쪽(다른 번호 곧바로·1초·시속 10 km·
   0.5초 섞기) 그대로. 까닭: 알림 증거만으로는 12/16 19:19 꼴(0.8 m/s 로 옆 0.2→1.7 m 비켜 가며 6340→6781→6787)에 브레이크가 1.7초
   풀렸다가 다음 번호에서 다시 잡히고, 번호가 한 장씩 흔들리면 '따라 출발' 소리만 나고 안 감.
+- the alert of a renumbered lead (kova_leadgob_1223 C, janpoo 2026-12-23 13:34:06 '1. B 2. A' as the parent's B of 13:28 put it: 'a
+  renumbered lead gets the alert sound only, as now'): the alert only waits on the 3 m/s path while a follow evidence (the former or the
+  same number) counts the lead - its stand as the baseline, on its number - so no alert sounds before the following of that lead; a
+  lead neither can count in this stop (renumbered as it left, seen going by the alert's evidence alone) has the base d55e01d64's path
+  going for its alert only: LEAD_GO_ALERT_MODEL_SPEED, 5 m/s, for LEAD_GO_MODEL_NS on its own clock. Following, its number, its end
+  and the thresholds are as above. The reason (kova_leadgob_1223 RESULT 10.2, test 12): on the 3 m/s path alone such a lead with the
+  path 10 s ahead at 3-5 m/s had neither the alert nor a departure (the base: the 'Lead Car Departed' sound).
+  KOVA kova_leadgob_1223 (janpoo 12/23 13:34:06 '1. B 2. A' — 번호가 바뀐 앞차의 알림만 바탕 5 m/s): 따라 출발 증거(옛·같은 번호)가
+  그 앞차를 세는 동안 알림만은 따라 출발과 같은 3 m/s 길 문턱(그 앞차의 따라 출발 앞에 알림 소리 0 — 겹 소리 0), 번호가 바뀌며 떠나
+  그 정차에서 셀 수 없는 앞차(알림 증거만 떠남을 봄)의 알림만은 바탕 d55e01d64 그대로 모델 10초 뒤 5 m/s 0.2초(따로 시계). 까닭: 부모
+  13:28 B 설명 '번호가 바뀌는 앞차엔 지금처럼 알림 소리만' — 3 m/s 하나로는 그 앞차 + 모델 10초 뒤 3~5 m/s 에서 소리도 출발도 없었음
+  (시험 ⑫). 따라 출발·따라갈 번호·끝·문턱 숫자 그대로.
 Without `lead_go` (None) constrain is as it was.
 
 Standing release confirm (kova_standrelease_1208, janpoo 2026-12-08 10:43:14 decision 1 A, 11:17:09 approved): standing and
@@ -154,8 +167,9 @@ TURN_EXIT_NS = 500_000_000
 # this long; it ends by this speed at the latest, the model candidate coming back over this time.
 # KOVA: 앞차가 떠나고 모델 10초 뒤 속도 > 3 m/s(12/23 '2.B', 전 5) 0.2초면 모델 후보만 빼고 출발, 늦어도 시속 10 km에 0.5초 걸쳐 모델로 돌아옴.
 # KOVA kova_leadgob_1223 (janpoo 12/23 10:42:39 '2.B'): 3.0 m/s (11 km/h), the speed of the decision; 5.0 (carrot's green light) before.
-# It is the one threshold of the path going: following's start and its 1.0 s end, and the alert only (the path not going).
-# KOVA: 따라 출발 켜는 문·끄는 문(1초)·알림만의 '모델 길 감' 문턱 하나 — 5 → 3 m/s(시속 11 km).
+# It is the threshold of the path going for following's start and its 1.0 s end, and for the alert only while a follow evidence counts
+# the lead (the path not going); the alert only of a lead renumbered as it left: LEAD_GO_ALERT_MODEL_SPEED (C, below).
+# KOVA: 따라 출발 켜는 문·끄는 문(1초)·알림만의 '모델 길 감' 문턱 — 5 → 3 m/s(시속 11 km), 번호가 바뀐 앞차의 알림만은 아래 5 m/s.
 LEAD_GO_MODEL_SPEED = 3.0
 LEAD_GO_MODEL_NS = 200_000_000
 LEAD_GO_END_SPEED = 10.0 / 3.6
@@ -164,6 +178,10 @@ LEAD_GO_BLEND_NS = 500_000_000
 # has stayed at or under LEAD_GO_MODEL_SPEED (or unusable) this long, in the frame that reaches it; another car coming in: at once.
 # KOVA: 따라 출발 중 모델 10초 뒤 속도 문턱(지금 3 m/s) 이하가 이만큼 이어져야 끝(한 장 흔들림에 안 꺼짐) — 다른 차 번호는 곧바로.
 LEAD_GO_PATH_LOST_NS = 1_000_000_000
+# KOVA kova_leadgob_1223 (janpoo 12/23 13:34:06 '1. B 2. A', C): the base d55e01d64's LEAD_GO_MODEL_SPEED as it was, on its own
+# LEAD_GO_MODEL_NS clock, for the alert only of a lead the follow evidences cannot count in this stop (renumbered as it left).
+# KOVA: 바탕 d55e01d64 의 LEAD_GO_MODEL_SPEED 그대로, 번호가 바뀐 앞차의 알림만.
+LEAD_GO_ALERT_MODEL_SPEED = 5.0
 
 
 @dataclass(frozen=True)
@@ -297,6 +315,7 @@ class LaunchProfile:
     self._lead_go_end()
     self.lead_go_alert = False
     self.lead_go_path_since: int | None = None
+    self.lead_go_alert_path_since: int | None = None  # KOVA kova_leadgob_1223 (C): 번호가 바뀐 앞차 알림만의 5 m/s 0.2초 시계
     self.lead_go_departure.reset()
     self.lead_go_alert_departure.reset()  # KOVA kova_drive10_1216
     self.lead_go_same_departure.reset()  # KOVA kova_leadgob_1223 (13:34:06 '1. B')
@@ -478,6 +497,14 @@ class LaunchProfile:
     elif self.lead_go_path_since is None:
       self.lead_go_path_since = now_ns
     path_goes = path_goes_now and now_ns - self.lead_go_path_since >= LEAD_GO_MODEL_NS
+    # KOVA kova_leadgob_1223 (C): the base's path going (LEAD_GO_ALERT_MODEL_SPEED for LEAD_GO_MODEL_NS, its own clock as the base's) for
+    # the alert only of a lead the follow evidences cannot count. KOVA: 번호가 바뀐 앞차 알림만의 '길 감' — 바탕 식 그대로(5 m/s 0.2초).
+    alert_path_now = isfinite(end_speed) and end_speed > LEAD_GO_ALERT_MODEL_SPEED
+    if not alert_path_now:
+      self.lead_go_alert_path_since = None
+    elif self.lead_go_alert_path_since is None:
+      self.lead_go_alert_path_since = now_ns
+    alert_path_goes = alert_path_now and now_ns - self.lead_go_alert_path_since >= LEAD_GO_MODEL_NS
     # KOVA kova_leadgob_1223 (janpoo 12/23 10:42:39 '2.B'): another car = a new number of the lead seen as far and wide as the alert's
     # (without it, the observed lead as before). KOVA: 다른 차 = 넓힌 관찰(30 m·옆 1.8 m) 안 앞차 번호(없으면 옛 관찰).
     seen = inputs.alert_lead if inputs.alert_lead is not None else lead
@@ -500,13 +527,19 @@ class LaunchProfile:
       # 알림 문턱 증거, 알림만 = 옛 증거 또는 알림 증거(더 먼 새 번호 이어 봄) 그대로.
       departed = self.lead_go_departure.confirmed or self.lead_go_alert_departure.confirmed
       follows = self.lead_go_departure.confirmed or self.lead_go_same_departure.confirmed
+      # KOVA kova_leadgob_1223 (C): while a follow evidence counts the lead (its stand as the baseline, on its number) the alert only waits
+      # on the 3 m/s path as following does - no alert before the following of that lead, no second sound; a lead neither can count in
+      # this stop (renumbered as it left: the alert's evidence alone saw it go) has the base's 5 m/s path, the alert as before '2.B'.
+      # KOVA: 따라 출발 증거가 그 앞차를 세는 동안 알림만은 3 m/s(겹 소리 0), 번호가 바뀌어 셀 수 없는 앞차의 알림만은 바탕 5 m/s.
+      counted = self.lead_go_departure.baseline_distance is not None or self.lead_go_same_departure.baseline_distance is not None
+      path_stays = not path_goes if counted else not alert_path_goes
       if path_goes and not self.lead_go_went and follows:
         evidence = self.lead_go_same_departure if self.lead_go_same_departure.confirmed else self.lead_go_departure
         self.lead_go_following, self.lead_go_went, self.lead_go_alert = True, True, False
         self.lead_go_track = evidence.track.track_id
       # KOVA kova_drive10_1216 (janpoo 12/16 21:35:54 '2. A'): the alert only also from its own evidence (never a departure)
       # KOVA: 알림만은 옛 증거 또는 알림 증거(0.5 m/s·옆 1.8 m·30 m·이어 봄)로 — 12/23 '1. B' 부터 따라 출발은 같은 번호 증거
-      elif not path_goes and not self.lead_go_alerted and departed:
+      elif path_stays and not self.lead_go_alerted and departed:
         self.lead_go_alerted = self.lead_go_alert = True
     if self.lead_go_following and v_ego >= LEAD_GO_END_SPEED:
       # (2) the model candidate comes back over LEAD_GO_BLEND_NS from what we gave in the frame before
