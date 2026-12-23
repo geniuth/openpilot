@@ -23,6 +23,7 @@ from openpilot.kovapilot.config.kova_params_cache import CachedKovaValues, OnceV
 from openpilot.kovapilot.vehicle.always_lateral import apply_always_on_lateral, apply_canfd_lateral_departure, read_always_on_steering
 from openpilot.kovapilot.vehicle.can_main_steer import apply_can_main_steer  # KOVA kova_canmain_1209
 from openpilot.kovapilot.lateral.lane_departure_haptic import apply_lane_departure_haptic, read_lane_departure_haptic
+from openpilot.kovapilot.vehicle.cluster_car_icons import apply_cluster_car_icons  # KOVA kova_caricons_1223b
 from openpilot.kovapilot.vehicle.steer_stock_info import apply_steer_stock_info  # KOVA kova_stockinfo_1209
 from openpilot.kovapilot.vehicle.pedal_resume import apply_pedal_resume
 # KOVA kova_paramstree2_1208: no stock MAIN/LFA sync or HDA road class setting to read (always on).
@@ -136,6 +137,11 @@ class CarAddon:
     # no switch - asked with the automatic turn signal running 2 on this car (the start fingerprint showed the camera 0x1EA).
     # KOVA kova_adrvonly2_1210: 운전자 깜빡이 0x1EA 유지 비트(자동 방향지시등 실제 값 2 ∧ 위 깜빡이 비트 ∧ 지원 차, 시동마다 한 번 — 다음 시동부터).
     apply_adrv_blinker_hold(self.CP, read_adrv_blinker_hold(self.params, self.CP))
+    # KOVA kova_caricons_1223b (janpoo 12/23 14:55:38 글 1585174023539789946 'D', 15:56:39 글 1585189378257461290 '사용자 설정없이'):
+    # the cluster white box as a white car, always on for the supported cars (no setting, no switch), also chosen once per session:
+    # Hyundai/Kia CAN FD angle steering with the camera CCNC_0x162 (panda flag 8192, only the white box 2 -> 4, gray 1 as is).
+    # KOVA kova_caricons_1223b: 계기판 흰 네모→흰 승용 비트(지원 차면 늘 켬, 설정 없음, 시동마다 한 번).
+    apply_cluster_car_icons(self.CP)
     # KOVA kova_latdelay_1219 (janpoo 12/19 09:14:24 '3.A', 09:19 받음): the steering torque limit (steering.torque_limit) bit, also
     # chosen once per session, on the CAN cars of the 255 list only; the opendbc car controller reads it at update.
     # KOVA kova_latdelay_1219: 조향 힘 한도 비트(255 목록 CAN 차만, 시동마다 한 번 — 다음 시동부터), carcontroller 는 update 때 읽음.
