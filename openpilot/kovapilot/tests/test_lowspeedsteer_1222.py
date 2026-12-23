@@ -111,6 +111,15 @@ def _lowstop_c_one_frame(a_lat, prev, v):
   return al * raw + (1 - al) * prev
 
 
+def _lowstop15_one_frame(a_lat, prev, v):
+  """kova_lowstopcheck_1223 'C1.5' (kova_lowstop15_1223, janpoo 12/23 09:21:56 '1.5배') for one frame after prev: the 'A+거리0.5m'
+  smoothing above with raw = a_lat * min(1 / max(1.0, v)**2, 1.5 / 6.25)."""
+  raw = a_lat * min(1.0 / np.maximum(1.0, v) ** 2, 1.5 / 6.25)
+  ta = float(np.clip(0.5 / np.maximum(v, 0.3) - 0.5 / 2.5, 0, 2.0))
+  al = 1.0 if ta <= 0 else 1 - np.exp(-0.05 / ta)
+  return al * raw + (1 - al) * prev
+
+
 class FakeLog:
   def __init__(self):
     self.lines = []
@@ -160,7 +169,7 @@ def test_2_on_below_9_kmh_is_the_rampslow_sum(v, a_lat, prev_c):
   before = (action.desiredCurvature, action.desiredAcceleration, action.shouldStop, prev.desiredCurvature, prev.desiredAcceleration)
   got = ls.apply(action, out, prev, v, True)
   assert got is not action and isinstance(got, type(action))
-  want = _lowstop_c_one_frame(a, prev.desiredCurvature, v)
+  want = _lowstop15_one_frame(a, prev.desiredCurvature, v)
   assert abs(low_speed_curvature(a, prev.desiredCurvature, v) - want) < 1e-9
   assert got.desiredCurvature == float(np.float32(low_speed_curvature(a, prev.desiredCurvature, v)))  # the Float32 field
   assert got.desiredAcceleration == action.desiredAcceleration and got.shouldStop == action.shouldStop
@@ -168,7 +177,7 @@ def test_2_on_below_9_kmh_is_the_rampslow_sum(v, a_lat, prev_c):
           prev.desiredAcceleration) == before
   # the parts: the floor, the smoothing time
   tau = min(max(DIST / max(v, MIN_SPEED) - DIST / LOW_SPEED, 0.0), TAU_MAX)
-  assert 0.0 < tau < TAU_MAX and abs(FLOOR - LOW_SPEED / math.sqrt(2.0)) < 1e-12 and DIST == 0.5
+  assert 0.0 < tau < TAU_MAX and abs(FLOOR - LOW_SPEED / math.sqrt(1.5)) < 1e-12 and DIST == 0.5
   assert abs(tau - (0.5 / v - 0.2)) < 1e-12
 
 

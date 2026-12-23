@@ -1,18 +1,19 @@
 """KOVA kova_lowstopc_1222 (janpoo 12/22 18:33:48 '거의 정지할 쯤에 핸들을 너무 많이 틀어버리는데?', 19:14:08 'C로 해줘'): the floor of
-steering.low_speed_curvature (kovapilot/lateral/low_speed_curvature.py) is FLOOR = LOW_SPEED / sqrt(MAX_GAIN) = 1.7678 m/s (6.36 km/h),
-so below it the curvature is at most MAX_GAIN (2) times the stock one (kova_lowstop_1222 RESULT 5 'C').
+steering.low_speed_curvature (kovapilot/lateral/low_speed_curvature.py) is FLOOR = LOW_SPEED / sqrt(MAX_GAIN) = 2.0412 m/s (7.35 km/h),
+so below it the curvature is at most MAX_GAIN (1.5) times the stock one (kova_lowstop_1222 RESULT 5 'C'; 1.5 kova_lowstop15_1223).
 
 1 on, 0.3 < v < 2.5: the raw curvature (no smoothing: low_speed_curvature with prev = raw gives raw back) over the stock a / 2.5**2 is
-  at most 2 (+1e-12), at or below FLOOR exactly 2 (1e-12), from FLOOR to 2.5 the c9a5bd3f2 sum a / max(1.0, v)**2 (1e-12); it is the
-  kova_lowstop_1222 replay rule C, a * min(1 / max(1.0, v)**2, 2 / 6.25); from FLOOR to 2.5 the smoothed value is c9a5bd3f2's
+  at most 1.5 (+1e-12), at or below FLOOR exactly 1.5 (1e-12), from FLOOR to 2.5 the c9a5bd3f2 sum a / max(1.0, v)**2 (1e-12); it is
+  the kova_lowstop_1222 replay rule C with 1.5, a * min(1 / max(1.0, v)**2, 1.5 / 6.25); from FLOOR to 2.5 the smoothed value is
+  c9a5bd3f2's
 2 the join at FLOOR: the curvatures at FLOOR - eps and FLOOR + eps differ by the order of eps (no step)
-3 the constants: MAX_GAIN 2.0, FLOOR 6.36 km/h (0.01), LOW_SPEED, MIN_SPEED, DIST, TAU_MAX, READ_EVERY as in c9a5bd3f2
-4 the description: ko '6.4 km' and '2배', en '6.4 km/h' and '2 times'; the 1 m/s floor is gone; the lines test 7 of
+3 the constants: MAX_GAIN 1.5, FLOOR 7.35 km/h (0.01), LOW_SPEED, MIN_SPEED, DIST, TAU_MAX, READ_EVERY as in c9a5bd3f2
+4 the description: ko '7.3 km' and '1.5배', en '7.3 km/h' and '1.5 times'; the 1 m/s floor is gone; the lines test 7 of
   test_lowspeedsteer_1222 reads are there
 5 the 18:33 scene of kova_lowstop_1222 (src/detail.txt 18:33:03.75 and 18:33:04.25 of #8, 18:32:45.25 of #6): the replay's model
   frames (v, the recovered a, the curvature before = the C replay's frame before) give the C replay's curvature (1e-6) and its
-  wheel angle in detail.txt (0.1 degree)
-KOVA: 저속 꺾기 C 시험(순정의 최대 2배, 6.4 km 이음, 상수, 설명, 18:33 장면 숫자).
+  wheel angle in detail.txt (0.1 degree); with 1.5 the C1.5 replay's (kova_lowstop15_1223 out/scene15.txt, the same frames)
+KOVA: 저속 꺾기 C 시험(순정의 최대 2배 -> 1.5배(kova_lowstop15_1223), 6.4 -> 7.3 km 이음, 상수, 설명, 18:33 장면 숫자).
 """
 import math
 
@@ -50,9 +51,9 @@ def test_1_below_9_kmh_at_most_twice_stock(v, a_lat):
   assert abs(got - raw) <= 1e-12 * abs(raw), (v, a_lat, got, raw)
   ratio = got / _stock(a_lat)
   assert 0.0 < ratio <= MAX_GAIN + 1e-12, (v, ratio)
-  assert abs(got - a_lat * min(1.0 / max(1.0, v) ** 2, 2.0 / 6.25)) <= 1e-12 * abs(raw)  # kova_lowstop_1222 replay rule C
+  assert abs(got - a_lat * min(1.0 / max(1.0, v) ** 2, 1.5 / 6.25)) <= 1e-12 * abs(raw)  # kova_lowstop_1222 replay rule C, 1.5 (kova_lowstop15_1223)
   if v <= FLOOR:
-    assert abs(ratio - 2.0) < 1e-12, (v, ratio)
+    assert abs(ratio - 1.5) < 1e-12, (v, ratio)
   if v >= FLOOR:
     assert abs(got - a_lat / max(1.0, v) ** 2) <= 1e-12 * abs(raw), v  # the c9a5bd3f2 sum
     for prev in (-0.02, -0.004, 0.0, 0.011):
@@ -65,7 +66,7 @@ def test_1_below_floor_it_is_less_than_c9a5bd3f2():
     for a_lat in (-0.05, 0.03):
       new = low_speed_curvature(a_lat, a_lat / FLOOR ** 2, v)
       assert abs(new) < abs(a_lat / max(1.0, v) ** 2), v
-      assert abs(new - 2.0 * _stock(a_lat)) < 1e-12, v
+      assert abs(new - 1.5 * _stock(a_lat)) < 1e-12, v
 
 
 # ---- 2 no step at FLOOR ----------------------------------------------------------------------------------------------------
@@ -82,9 +83,9 @@ def test_2_no_step_at_floor(a_lat, prev_c):
 
 # ---- 3 the constants -------------------------------------------------------------------------------------------------------
 def test_3_the_constants():
-  assert MAX_GAIN == 2.0
+  assert MAX_GAIN == 1.5
   assert FLOOR == LOW_SPEED / math.sqrt(MAX_GAIN)
-  assert abs(FLOOR * 3.6 - 6.36) < 0.01 and abs(FLOOR - 1.7678) < 1e-4
+  assert abs(FLOOR * 3.6 - 7.35) < 0.01 and abs(FLOOR - 2.0412) < 1e-4
   assert abs(MAX_GAIN * FLOOR ** 2 - LOW_SPEED ** 2) < 1e-12
   assert (LOW_SPEED, MIN_SPEED, DIST, TAU_MAX, READ_EVERY) == (2.5, 0.3, 0.5, 2.0, 20)  # as in c9a5bd3f2
 
@@ -93,8 +94,8 @@ def test_3_the_constants():
 def test_4_the_description_says_6_4_kmh_and_twice():
   s = bundled_setting(LOW_SPEED_CURVATURE_KEY)
   ko, en = s["description"]["ko"], s["description"]["en"]
-  assert "6.4 km" in ko and "2배" in ko
-  assert "6.4 km/h" in en and "2 times" in en
+  assert "7.3 km" in ko and "1.5배" in ko
+  assert "7.3 km/h" in en and "1.5 times" in en
   assert "초속 1 m 보다 느리면 1 m 로" not in ko and "1 m/s when slower than 1 m/s" not in en
   for text in ("시속 9 km 밑에서도 모델이 원하는 만큼 조향합니다.", "시속 3 km 0.4초, 6 km 0.1초, 9 km 부터 0", "차에서는 아직 확인 전입니다."):
     assert text in ko, text
@@ -104,11 +105,12 @@ def test_4_the_description_says_6_4_kmh_and_twice():
 # ---- 5 the 18:33 scene (kova_lowstop_1222) ---------------------------------------------------------------------------------
 # kova_lowstop_1222 out/ks_8_9_12_13_14_15_16.npz (s/ana.py, the speed read at the frame start): v, the recovered model acceleration
 # a, the C replay's curvature of the frame before (prev, a steering frame) and of the frame; the wheel of src/detail.txt's C column
-# (wheel = 1.00 - 3200.8 x curvature, the controlsd fit of ana.txt)
+# (wheel = 1.00 - 3200.8 x curvature, the controlsd fit of ana.txt); with 1.5 (kova_lowstop15_1223): the prev and the curvature of the
+# C1.5 replay of the commit's module at the same frames (out/scene15.txt: the frames' v, a and the C replay values found as above)
 SCENE = [
-  ("18:33:03.712 #8, 3.4 km/h", 0.9423633813858032, -0.02854919151602774, -0.010131362618678225, -0.009991610933956686, 33.0),
-  ("18:33:04.212 #8, 1.6 km/h", 0.44225433468818665, -0.01471709182568514, -0.008239854758440138, -0.008055171576060354, 26.8),
-  ("18:32:45.211 #6, 6.8 km/h", 1.8940261602401733, 0.008160488374543279, 0.001911625382490456, 0.0021085538901388645, -5.7),
+  ("18:33:03.712 #8, 3.4 km/h", 0.9423633813858032, -0.02854919151602774, -0.007598521938612589, -0.007493708178636188, 25.0),
+  ("18:33:04.212 #8, 1.6 km/h", 0.44225433468818665, -0.01471709182568514, -0.00617989105965131, -0.006041378673346637, 20.3),
+  ("18:32:45.211 #6, 6.8 km/h", 1.8940261602401733, 0.008160488374543279, 0.0018122224199093333, 0.001891548463680235, -5.1),
 ]
 
 
