@@ -66,6 +66,8 @@ KEY_TEXT = {
   "steering.low_speed_gain": {"openpilot/kovapilot/lateral/low_speed_gain.py"},  # KOVA kova_lowsteer_1219: the new key (its constant)
   "engagement.auto_cruise_no_lead_speed": {"openpilot/kovapilot/config/auto_engage_settings.py"},  # KOVA kova_lowspeedlead_1220: the new key (its constant)
   "steering.low_speed_curvature": {"openpilot/kovapilot/lateral/low_speed_curvature.py"},  # KOVA kova_lowspeedsteer_1222: the new key (its constant)
+  # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): the new key (its constant). KOVA: 새 키(그 모듈 상수)
+  "engagement.hill_rollback_hold": {"openpilot/kovapilot/longitudinal/standstill_hold.py"},
 }
 
 
@@ -114,7 +116,8 @@ def test_t1_keys_are_unique_and_written_only_where_they_were():
   # KOVA kova_lowsteer_1219: + steering.low_speed_gain (30)
   # KOVA kova_lowspeedlead_1220: + engagement.auto_cruise_no_lead_speed (31)
   # KOVA kova_lowspeedsteer_1222: + steering.low_speed_curvature (32)
-  assert len(KEYS) == len(set(KEYS)) == 32
+  # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): + engagement.hill_rollback_hold (32 + 1). KOVA: 새 키 하나 더함(옛 32 그대로)
+  assert len(KEYS) == len(set(KEYS)) == 32 + 1
   assert not set(KEYS) & RETIRED_KEYS and not set(KEYS) & set(RENAMED_KEYS)
   found = defaultdict(set)
   for path, text in _sources():
@@ -174,6 +177,8 @@ def _readers():
   from openpilot.kovapilot.lateral.low_speed_gain import read_low_speed_gain  # KOVA kova_lowsteer_1219
   from openpilot.kovapilot.config.auto_engage_settings import read_auto_cruise_no_lead_speed  # KOVA kova_lowspeedlead_1220
   from openpilot.kovapilot.lateral.low_speed_curvature import read_low_speed_curvature  # KOVA kova_lowspeedsteer_1222
+  # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): the new key's reader. KOVA: 새 키 읽기
+  from openpilot.kovapilot.longitudinal.standstill_hold import read_hill_rollback
 
   def store(params):
     from openpilot.kovapilot.config.kova_params import ParamsKovaParamsBackend
@@ -212,6 +217,8 @@ def _readers():
     "steering.low_speed_gain": stored(read_low_speed_gain),  # KOVA kova_lowsteer_1219: the new key
     "engagement.auto_cruise_no_lead_speed": read_auto_cruise_no_lead_speed,  # KOVA kova_lowspeedlead_1220: the new key
     "steering.low_speed_curvature": read_low_speed_curvature,  # KOVA kova_lowspeedsteer_1222: the new key
+    # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): the new key. KOVA: 새 키
+    "engagement.hill_rollback_hold": read_hill_rollback,
     "navigation.road_speed_limit_lower": stored(read_road_limit_sync),  # KOVA kova_limitlower_1208: the new key
     "display.onroad_screen_mode": load_screen_mode,
     "display.onroad_brightness_mode": lambda p: load_display_brightness(p).mode,

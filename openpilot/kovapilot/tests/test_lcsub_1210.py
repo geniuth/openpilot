@@ -194,9 +194,13 @@ def old_catalog(undo_road_limit_sync=False, undo_tesla_text=False,  # KOVA kova_
 
 LATDELAY_KEYS = {"steering.lateral_delay", "steering.torque_limit", "steering.low_speed_gain",  # KOVA kova_latdelay_1219; kova_lowsteer_1219: + low_speed_gain
                  "engagement.auto_cruise_no_lead_speed",  # KOVA kova_lowspeedlead_1220: + the speed to start without a lead
-                 "steering.low_speed_curvature"}  # KOVA kova_lowspeedsteer_1222: + the labs low speed curvature
+                 "steering.low_speed_curvature",  # KOVA kova_lowspeedsteer_1222: + the labs low speed curvature
+                 # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): + the hill rollback brake. KOVA: + 오르막 밀림 잡기
+                 "engagement.hill_rollback_hold"}
 LATDELAY_CONDITIONS = {"torqueSteering", "steerTorqueLimitRaisable",  # KOVA kova_latdelay_1219
-                       "angleSteering"}  # KOVA kova_lowspeedsteer_1222: + angleSteering
+                       "angleSteering",  # KOVA kova_lowspeedsteer_1222: + angleSteering
+                       # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): + hillRollbackHold. KOVA: + 오르막 밀림 잡기 차 조건
+                       "hillRollbackHold"}
 # KOVA kova_teslatick_1219 (janpoo 12/19 17:27:18): the Tesla sentence added to the accelerator sync description (undone for the hash).
 # KOVA kova_teslatick_1219: 악셀 동기화 설명에 더한 테슬라 한 문장(해시 때 되돌림).
 TESLATICK_TEXT_1219 = {

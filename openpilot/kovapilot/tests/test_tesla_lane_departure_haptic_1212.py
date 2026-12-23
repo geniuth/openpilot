@@ -193,7 +193,8 @@ def test_the_tesla_hw45_shows_two_settings_differently():
   # KOVA kova_lowsteer_1219: + steering.low_speed_gain (unsupported on the Tesla, both sides the same)
   # KOVA kova_lowspeedlead_1220: + engagement.auto_cruise_no_lead_speed
   # KOVA kova_lowspeedsteer_1222: + steering.low_speed_curvature (the Tesla steers by angle: both sides the same)
-  assert len(SETTINGS) == 32
+  # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): + engagement.hill_rollback_hold (unsupported on the Tesla, both sides the same). KOVA: 32 + 1
+  assert len(SETTINGS) == 32 + 1
   for alpha, saved in ((False, False), (False, True), (True, True), (True, False)):
     cp = tesla(alpha)
     new = states(cp, saved=saved)

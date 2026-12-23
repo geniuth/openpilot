@@ -148,6 +148,21 @@ stop wavering at 1 km/h (log 000007f2 2026-12-08 20:15:29.6-30.8: on 0.44 s, off
 the stop request while the car creeps on.
 KOVA: (kova_creephold_1208) 시속 2 넘게 달리다 세우는 중 시속 2 밑에서 '서라'가 한 번 켜지면 0.5초 넘게 이어서 꺼져야 놓음(그동안
 목표 그대로·서라 참), 서 있을 때 0.5초와 같은 시계(굴러가다 서도 처음 꺼진 때부터), 출발하는 중·시속 2 이상·출발 상태 꺼짐은 그대로.
+
+The go cap (kova_stopgo2_1223, janpoo 2026-12-23 16:11:02 'the start jumps', 16:42:17 '추천대로' 2 A; only where LaunchRuntime
+turns it on: Hyundai / Kia CAN-FD with openpilot longitudinal, stop_go.py): in the frame the stop goes off (the standing release
+confirm as above) with the wheels not rolling yet, the target is at most stop_go.GO_CAP_ACCEL (0.3 m/s^2; decelerations as they
+are) while the launch goes on behind it as without it. The wheels faster than GO_CAP_ROLL_SPEED (0.4 km/h): from the value sent
+at the personality's rise (level 1 at its stand_release_jerk, as after a held stop), no step. GO_CAP_NS (1.5 s), rolling back
+(the standstill hold's judgement) or an uphill (the hold's pitch and threshold) end it at once with the value without it; the
+stop on again or a reset end it. No cap on an uphill. The reason (kova_stopgo_1223 RESULT 4, log 00000851 12/23): the wheels
+rolled 0.93-1.08 s after the stop request ended, the request had risen to +0.70 / +0.96 by then and the car jumped to
++1.52 / +1.77 m/s^2 as the brakes let go.
+KOVA: (kova_stopgo2_1223, 장푸님 12/23 16:42:17 '추천대로' ② A) 현대·기아 CAN-FD 만 — 서라가 꺼지는 장(0.5초 확인 그대로)에 바퀴가
+아직 안 구르면 목표를 +0.3 안으로 묶고(감속은 그대로) 묶음 없는 값은 뒤에서 그대로 셈 · 시속 0.4 km 넘게 구르면 보낸 값에서
+성향 오름(1칸은 잡아 둔 뒤 오름 2.0, 한꺼번에 안 뜀) · 1.5초·뒤로 밀림(밀림 방지 판단)·오르막(밀림 방지 경사)이면 그 장에
+곧바로 묶음 없는 값 · 서라 다시 참·reset 이면 끝 · 오르막에선 안 걺. 까닭: 0851 출발 2번 — StopReq 끈 뒤 0.93~1.08초에 바퀴가
+구를 때 요청이 이미 +0.70·+0.96, 풀리는 순간 +1.52·+1.77 로 튐.
 """
 from dataclasses import dataclass
 from enum import IntEnum
@@ -162,6 +177,7 @@ from openpilot.cereal import log
 from openpilot.kovapilot.longitudinal.lead_restart import LEAD_GO_DEPARTURE_M, LEAD_GO_DEPARTURE_MPS, LeadDeparture, LeadObservation
 from openpilot.kovapilot.longitudinal.lead_restart import LEAD_GO_ALERT_DEPARTURE_MPS  # KOVA kova_drive10_1216: 알림만의 출발 속도
 from openpilot.selfdrive.controls.lib.drive_helpers import should_stop as should_stop_at
+from openpilot.kovapilot.longitudinal.stop_go import GO_CAP_ACCEL, GO_CAP_NS, GO_CAP_ROLL_SPEED, rolling_back, uphill  # KOVA kova_stopgo2_1223 ②
 
 RELEASE_SPEED_BP = (20.0 / 3.6, 40.0 / 3.6)  # m/s: the acceleration cap opens to ACCEL_MAX between these, done above
 # The start hold counts from the planner's first wish to move; a target at or under 0 for this long starts it over (a
@@ -304,6 +320,9 @@ class LaunchProfile:
     # (SameLeadDeparture). KOVA: SCC 고정 번호 → 0.5 m 넘게 가깝지 않은 레이더 번호만 같은 앞차로 이어 봄.
     self.lead_go_same_departure = SameLeadDeparture(LEAD_GO_DEPARTURE_M, LEAD_GO_ALERT_DEPARTURE_MPS)
     self.lead_go_alerted = self.lead_go_went = False
+    # KOVA kova_stopgo2_1223 ② (janpoo 12/23 16:42:17 '추천대로'): the go cap, on only where LaunchRuntime turns it on (Hyundai / Kia
+    # CAN-FD with openpilot longitudinal). KOVA: 출발 묶음(+0.3) — LaunchRuntime 이 현대·기아 CAN-FD 에서만 켬, 끔이면 지금 그대로.
+    self.go_cap = False
     self.reset()
 
   def set_reaction(self, reaction: LaunchReaction) -> None:
@@ -333,6 +352,11 @@ class LaunchProfile:
     self.creep_armed = False
     self.creep_holding = False
     self.creep_stood = False
+    # KOVA kova_stopgo2_1223 ②: the go cap from the start (since: the stop went off, shadow: the target without the cap, last_stop:
+    # the stop given in the last frame). KOVA: 출발 묶음을 처음부터(언제 서라 꺼짐·묶음 없는 값·지난 장 서라).
+    self.go_cap_since: int | None = None
+    self.go_cap_shadow: float | None = None
+    self.go_cap_last_stop = False
 
   def _lead_go_end(self) -> None:
     """kova_leadgo_1207: no longer following the lead off (the model candidate as it is from now on)."""
@@ -598,8 +622,64 @@ class LaunchProfile:
 
   def constrain(self, lead: LeadObservation | None, *, allowed: bool, standing: bool, v_ego: float, should_stop: bool,
                 target_accel: float, previous_accel: float, now_ns: int, dt: float,
-                lat_accel: float = 0.0, curvature: float = 0.0, lead_go: LeadGoInputs | None = None) -> tuple[float, bool]:
-    """The launch state on the planner's target and stop; with `lead_go` also following the lead off (kova_leadgo_1207)."""
+                lat_accel: float = 0.0, curvature: float = 0.0, lead_go: LeadGoInputs | None = None,
+                pitch: float = float('nan'), rolling_backward: bool = False) -> tuple[float, bool]:
+    """The launch state on the planner's target and stop; with `lead_go` also following the lead off (kova_leadgo_1207).
+    KOVA kova_stopgo2_1223 ②: with go_cap the go cap on top (_go_cap; pitch: the calibrated pitch in degrees, rolling_backward:
+    carState.kovaRollingBackward - the standstill hold's). KOVA: 출발 묶음 켬이면 그 위에(경사·뒤로 굴러감은 밀림 방지 것)."""
+    kwargs = {"allowed": allowed, "standing": standing, "v_ego": v_ego, "should_stop": should_stop, "target_accel": target_accel,
+              "now_ns": now_ns, "dt": dt, "lat_accel": lat_accel, "curvature": curvature, "lead_go": lead_go}
+    if not self.go_cap:
+      return self._constrain_launch(lead, previous_accel=previous_accel, **kwargs)
+    return self._go_cap(lead, previous_accel, pitch, rolling_backward, kwargs)
+
+  def _go_cap_end(self) -> None:
+    self.go_cap_since = self.go_cap_shadow = None
+
+  def _go_cap(self, lead: LeadObservation | None, previous_accel: float, pitch: float, rolling_backward: bool,
+              kwargs: dict) -> tuple[float, bool]:
+    """KOVA kova_stopgo2_1223 ② (janpoo 12/23 16:42:17 '추천대로'; the module text): in the frame the stop goes off with the wheels not
+    rolling (at most GO_CAP_ROLL_SPEED), no uphill and no rolling back, the target is at most GO_CAP_ACCEL while the launch goes on
+    behind it from the value without the cap (shadow). Faster than GO_CAP_ROLL_SPEED: from the value sent at the personality's
+    rise (level 1 at its stand_release_jerk). GO_CAP_NS, rolling back or an uphill: at once the value without the cap. The stop on
+    again or a reset: over. KOVA: 구르기 전 +0.3 안(감속 그대로)·묶음 없는 값은 뒤에서 셈 · 구르면 보낸 값에서 성향 오름 ·
+    1.5초·뒤로 밀림·오르막이면 그 장에 묶음 없는 값 · 서라 다시 참·reset 이면 끝."""
+    v_ego, now_ns = kwargs["v_ego"], kwargs["now_ns"]
+    back, up = rolling_back(rolling_backward, v_ego), uphill(pitch)
+    if self.go_cap_since is not None:
+      if back or up or now_ns - self.go_cap_since >= GO_CAP_NS:
+        # at once the value without the cap. KOVA: 곧바로 묶음 없는 값
+        out, stop = self._constrain_launch(lead, previous_accel=self.go_cap_shadow, **kwargs)
+        self._go_cap_end()
+        self.go_cap_last_stop = stop and kwargs["allowed"]
+        return out, stop
+      if v_ego > GO_CAP_ROLL_SPEED:
+        # the wheels roll: from the value sent at the personality's rise (level 1: as after a held stop). KOVA: 보낸 값에서 성향 오름
+        self._go_cap_end()
+        if self.reaction.stand_release_jerk is not None:
+          self.stand_catch_up = True
+        out, stop = self._constrain_launch(lead, previous_accel=previous_accel, **kwargs)
+        self.go_cap_last_stop = stop and kwargs["allowed"]
+        return out, stop
+      out, stop = self._constrain_launch(lead, previous_accel=self.go_cap_shadow, **kwargs)
+      if stop or not kwargs["allowed"]:
+        self._go_cap_end()  # the stop on again or a reset: the launch is over. KOVA: 서라 다시 참·reset 이면 끝
+        self.go_cap_last_stop = stop and kwargs["allowed"]
+        return out, stop
+      self.go_cap_shadow = float(out)
+      self.go_cap_last_stop = False
+      return min(out, GO_CAP_ACCEL), stop
+    out, stop = self._constrain_launch(lead, previous_accel=previous_accel, **kwargs)
+    if self.go_cap_last_stop and not stop and kwargs["allowed"] and v_ego <= GO_CAP_ROLL_SPEED and not back and not up:
+      self.go_cap_since, self.go_cap_shadow = now_ns, float(out)
+      out = min(out, GO_CAP_ACCEL)
+    self.go_cap_last_stop = stop and kwargs["allowed"]
+    return out, stop
+
+  def _constrain_launch(self, lead: LeadObservation | None, *, allowed: bool, standing: bool, v_ego: float, should_stop: bool,
+                        target_accel: float, previous_accel: float, now_ns: int, dt: float,
+                        lat_accel: float = 0.0, curvature: float = 0.0, lead_go: LeadGoInputs | None = None) -> tuple[float, bool]:
+    """The constrain of before kova_stopgo2_1223 (the launch state, with `lead_go` following the lead off)."""
     if lead_go is None:
       return self._constrain(lead, allowed=allowed, standing=standing, v_ego=v_ego, should_stop=should_stop,
                              target_accel=target_accel, previous_accel=previous_accel, now_ns=now_ns, dt=dt,

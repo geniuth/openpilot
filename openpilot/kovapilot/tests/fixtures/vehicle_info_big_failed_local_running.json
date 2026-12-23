@@ -267,6 +267,16 @@
       }
     },
     {
+      "id": "engagement.hill_rollback_hold",
+      "name": "오르막 밀림 잡기 (크루즈 꺼짐)",
+      "state": "unsupported",
+      "reason": "이 차에 없음: 오르막 밀림 잡기 지원",
+      "guide": {
+        "ko": "'오르막 밀림 잡기 (크루즈 꺼짐)': 이 차는 지원 안 함(콤마가 정차 유지 브레이크를 잡을 수 없는 차(현대·기아 CAN FD 각도 조향 차에서 openpilot 종방향 제어를 켜고 시동했을 때만))",
+        "en": "'Hill rollback brake (cruise off)': not supported on this car (comma cannot hold this car standing (Hyundai/Kia CAN FD angle steering cars only, started with openpilot longitudinal control on))"
+      }
+    },
+    {
       "id": "power.auto_power_off_minutes",
       "name": "자동 전원 끄기",
       "state": "supported",

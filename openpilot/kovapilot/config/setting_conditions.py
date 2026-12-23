@@ -74,6 +74,9 @@ class CarFacts:
   # KOVA kova_lowspeedsteer_1222 (janpoo 12/22 11:27:10 '2. A'): angleSteering (steering.low_speed_curvature).
   # KOVA kova_lowspeedsteer_1222: 각도 조향 차 조건.
   angle_steering: bool | None = None
+  # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01:21 'A로하자'): hillRollbackHold (engagement.hill_rollback_hold).
+  # KOVA kova_stopgo3_1223: 오르막 밀림 잡기 차 조건.
+  hill_rollback_hold: bool | None = None
 
 
 def _guarded(predicate, cp) -> bool | None:
@@ -163,6 +166,15 @@ def angle_steering(cp) -> bool:
   return cp.steerControlType == car.CarParams.SteerControlType.angle  # modeld LowSpeedCurvature (the labs switch)
 
 
+# KOVA kova_stopgo3_1223 (janpoo 12/23 18:01:21 'A로하자'): a car comma holds on a slope (Hyundai/Kia CAN FD angle steering with
+# openpilot longitudinal in this start: controlsd StandstillHold) - the setting 'Hill rollback brake (cruise off)' runs only there
+# (kovapilot/longitudinal/standstill_hold.py running_hill_rollback, by car_effective).
+# KOVA kova_stopgo3_1223: 밀림 방지 차(현대·기아 CAN FD 각도 조향 + 이 시동 openpilot 종방향) — 판단은 hold_available 한 곳.
+def hill_rollback_hold_capable(cp) -> bool:
+  from openpilot.kovapilot.longitudinal.standstill_hold import hold_available
+  return hold_available(cp)  # controlsd StandstillHold and its HillRollbackSetting
+
+
 # KOVA kova_latdelay_1219 (janpoo 12/19 09:14:24 '3.A', 09:19 받음): a car whose steering torque limit may go above the stock 255 -
 # the one judgement in opendbc (hyundai/kova_steer_limit.raisable: the CAN torque cars of the 255 list whose panda limit is 384);
 # card sets the bit only there (kovapilot/vehicle/steer_torque_limit.py). KOVA kova_latdelay_1219: 조향 힘 한도 올림 차 — 판단은 opendbc 한 곳.
@@ -215,6 +227,7 @@ def car_facts(cp) -> CarFacts:
                   torque_steering=_guarded(torque_steering, cp),  # KOVA kova_latdelay_1219
                   steer_torque_raisable=_guarded(steer_torque_limit_raisable, cp),  # KOVA kova_latdelay_1219
                   angle_steering=_guarded(angle_steering, cp),  # KOVA kova_lowspeedsteer_1222
+                  hill_rollback_hold=_guarded(hill_rollback_hold_capable, cp),  # KOVA kova_stopgo3_1223
                   set_speed_tick=_guarded(set_speed_tick_capable, cp))  # KOVA kova_teslatick_1219
 
 
@@ -289,6 +302,7 @@ def condition_states(facts: CarFacts | None, *, release_branch: bool, longitudin
     "torqueSteering": fact("torque_steering"),  # KOVA kova_latdelay_1219. KOVA: 토크 조향 차
     "steerTorqueLimitRaisable": fact("steer_torque_raisable"),  # KOVA kova_latdelay_1219. KOVA: 조향 힘 한도 올림 차
     "angleSteering": fact("angle_steering"),  # KOVA kova_lowspeedsteer_1222. KOVA: 각도 조향 차
+    "hillRollbackHold": fact("hill_rollback_hold"),  # KOVA kova_stopgo3_1223. KOVA: 오르막 밀림 잡기 차(밀림 방지 차)
     # KOVA kova_paramstree2_1208: stockLfaGreenCapable (kova_lfagreen3_1208) retired with its setting. KOVA: LFA 켜기 차 조건 은퇴.
   }
 

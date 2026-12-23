@@ -100,6 +100,8 @@ def test_storage_initialization_saves_legacy_values_as_numbers_once():
     "steering.low_speed_gain": 100,  # KOVA kova_lowsteer_1219: new key, default 100 (the stock feedback)
     "engagement.auto_cruise_no_lead_speed": 25,  # KOVA kova_lowspeedlead_1220: new key, default 25
     "steering.low_speed_curvature": 0,  # KOVA kova_lowspeedsteer_1222: new key, default 0 (off)
+    # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): new key, default 0 (off). KOVA: 새 키(기본 끔)
+    "engagement.hill_rollback_hold": 0,
   }
   assert backend.value == {"schemaVersion": 1, "revision": 4, "values": values}
   assert all(type(value) is int for value in backend.value["values"].values())
@@ -173,6 +175,8 @@ def test_offroad_update_is_revisioned_and_persisted_synchronously():
       "steering.low_speed_gain": 100,  # KOVA kova_lowsteer_1219: new key, default 100 (the stock feedback)
       "engagement.auto_cruise_no_lead_speed": 25,  # KOVA kova_lowspeedlead_1220: new key, default 25
       "steering.low_speed_curvature": 0,  # KOVA kova_lowspeedsteer_1222: new key, default 0 (off)
+      # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): new key, default 0 (off). KOVA: 새 키(기본 끔)
+      "engagement.hill_rollback_hold": 0,
       # kova_paramstree2_1208 (B): steering.stock_lfa_green (kova_lfagreen3_1208) retired (always on, no setting)
     },
   }
@@ -331,7 +335,9 @@ def test_janpoo_comma_settings_need_no_write():
               "steering.torque_limit",  # KOVA kova_latdelay_1219: new key (255)
               "steering.low_speed_gain",  # KOVA kova_lowsteer_1219: new key (100)
               "engagement.auto_cruise_no_lead_speed",  # KOVA kova_lowspeedlead_1220: new key (25)
-              "steering.low_speed_curvature"}  # KOVA kova_lowspeedsteer_1222: new key (0)
+              "steering.low_speed_curvature",  # KOVA kova_lowspeedsteer_1222: new key (0)
+              # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): new key (0). KOVA: 새 키(0)
+              "engagement.hill_rollback_hold"}
   # kova_paramstree2_1208: the stock MAIN/LFA sync and HDA road class retired too (always on): their saved values go in that write
   retired = {"navigation.road_speed_limit_profile", "steering.stock_hda_sync", "steering.stock_hda_road_override"}
   assert set(values) - retired | new_keys == {setting["key"] for setting in kova_params_settings(load_bundled_catalog())}
@@ -351,7 +357,9 @@ def test_janpoo_comma_settings_need_no_write():
                                     "steering.torque_limit": 255,  # KOVA kova_latdelay_1219: new key (255)
                                     "steering.low_speed_gain": 100,  # KOVA kova_lowsteer_1219: new key (100)
                                     "engagement.auto_cruise_no_lead_speed": 25,  # KOVA kova_lowspeedlead_1220: new key (25)
-                                    "steering.low_speed_curvature": 0}  # KOVA kova_lowspeedsteer_1222: new key (0)
+                                    "steering.low_speed_curvature": 0,  # KOVA kova_lowspeedsteer_1222: new key (0)
+                                    # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): new key (0). KOVA: 새 키(0)
+                                    "engagement.hill_rollback_hold": 0}
   writes = len(backend.put_calls)
   KovaParamsStore(backend).initialize_storage()
   assert len(backend.put_calls) == writes

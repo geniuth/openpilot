@@ -48,6 +48,8 @@ STOCK_CRUISE_FACTS = {
   "torqueSteering": "met",  # KOVA kova_latdelay_1219: + the condition torqueSteering (the LKA torque K8). KOVA: 새 조건 칸
   "steerTorqueLimitRaisable": "unsupported",  # KOVA kova_latdelay_1219: + steerTorqueLimitRaisable (CAN FD). KOVA: 새 조건 칸
   "angleSteering": "unsupported",  # KOVA kova_lowspeedsteer_1222: + the condition angleSteering (the LKA torque K8). KOVA: 새 조건 칸
+  # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): + the condition hillRollbackHold (the LKA torque K8). KOVA: 새 조건 칸
+  "hillRollbackHold": "unsupported",
 }
 # KOVA kova_teslanavlimitimpl_1211 (janpoo 10:35:47 '1. A'): + roadLimitSyncCapable = openpilotCruiseSpeedOwner (unknown). KOVA: 새 조건 칸
 DASHCAM_FACTS = {**STOCK_CRUISE_FACTS, "openpilotCruiseSpeedOwner": "unknown", "roadLimitSyncCapable": "unknown", "stockCruiseSpeedOwner": "unknown",
