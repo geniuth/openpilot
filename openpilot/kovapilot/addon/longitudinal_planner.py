@@ -18,6 +18,8 @@ from opendbc.car.interfaces import ACCEL_MIN, ACCEL_MAX
 from openpilot.kovapilot.config.personality_weights import (cruise_accel_limits, mpc_jerk_factor, received_personality,
                                                             turn_cruise_accel_limits, turn_mpc_jerk_factor)
 from openpilot.kovapilot.longitudinal import lane_change_speed as lcs
+# KOVA kova_curvefix_1223 (janpoo 12/23 09:23:52 '1. A'): a bend the car would take over the steering limit. KOVA: 넘을 굽이
+from openpilot.kovapilot.longitudinal.curve_steer_decel import curve_over_steer_limit
 from openpilot.kovapilot.longitudinal.free_accel import FreeRoadRaise, hold_reasons
 # KOVA kova_drive10_1216 (janpoo 12/16 20:03:52): a little more acceleration at every gap level while a lead pulls away. KOVA: 앞차 멀어질 때 추종 가속
 from openpilot.kovapilot.longitudinal.follow_boost import FollowBoost
@@ -44,6 +46,17 @@ AGGRESSIVE_ACCEL_BOOST = 0.1  # m/s^2  # KOVA kova_up10_1215: master-jh aggressi
 CRUISE_ACCEL_RESPONSE_TIME = 1.0
 # Hard floor for a speed cap that was planned with a stronger deceleration (stock navigation cameras).
 A_SPEED_CAP_MIN = -1.2
+# KOVA kova_curvefix_1223 (janpoo 12/23 09:23:52 message 1585090531250278553 '1. A'): the curve cap slows down at most this much (the
+# camera's) instead of A_CRUISE_MIN while it is followed in a bend the car would take over the steering limit at its speed now (the
+# model path past 0.9 of controls' 3.0 + roll * g, curve_steer_decel.py). The plan of the cap (plannerd: 0.5 m/s^2, 1.5 s) is as
+# before, so it still starts gently and only goes past -0.5 when that does not get down in time. 0851--18 07:26: the cap caught the
+# bend at 07:26:03.08 (66 -> 50 -> 42 km/h at 70.6 km/h), held at -0.5 the car went in at 57.5 km/h and the steering stayed at its
+# limit for 4 s; at -1.2 from 07:26:03.37 it would have been 47 km/h there [open replay]. Only such bends: a long highway bend the
+# 2.0 m/s^2 curve target slows for but under 0.9 of the steering limit is not slowed down harder than before.
+# KOVA: 커브 상한을 따르는 동안 그 굽이를 지금 빠르기로 돌면 조향 한도(3.0+기울기)의 0.9 를 넘을 때만 감속 한도 -0.5 → -1.2(카메라와 같음).
+# 장푸님 09:23:52 '1. A'. 07:26 커브 감속 66→50→42 km/h, -0.5 에 묶여 57.5 km/h 로 들어감 → 셈 47 km/h. 계획(0.5·1.5 s)은 그대로라 처음은 부드럽게,
+# 못 맞출 때만 1.2 까지. 넘을 굽이에서만 — 고속도로 긴 굽이(2.0 기준 상한은 잡히지만 한도 0.9 안)는 지금보다 세게 줄이지 않게.
+CURVE_STEER_DECEL_MPS2 = -A_SPEED_CAP_MIN
 # Such a cap ends a stronger deceleration; when the follower dips under it, climb back as
 # (cap - v_ego) / this time so the car levels at the cap instead of swinging over it.
 SPEED_CAP_SETTLE_TIME = 3.0
@@ -107,6 +120,9 @@ class PlannerAddon:
     self.speed_cap_followed = False  # KOVA kova_limitsync2_1203: a cap was selected (followed) on the last frame
     # KOVA kova_limitsync2_1203: the cap followed (or being released) is a recovery ramp back to the set speed
     self.speed_cap_recovery = False
+    # KOVA kova_curvefix_1223: the curve cap followed is in a bend over the steering limit (set on the frame it is first seen, kept
+    # while the curve cap stays the one followed). KOVA: 따르는 커브 상한이 넘을 굽이(커브 상한을 따르는 동안 유지)
+    self.kova_curve_steer_decel = False
     self.a_approach = None
     self.approach_active = False
     self.a_lane_change_raise = None
@@ -241,6 +257,10 @@ class PlannerAddon:
     # there). KOVA: 상한은 콤마 종방향이면 테슬라도(빈 길 가속은 아래에서 테슬라 0 그대로).
     caps_enabled = (self.CP.openpilotLongitudinalControl and not self.CP.dashcamOnly and not reset_state and
                     not sm['controlsState'].forceDecel and not self.kova_stock_decel)
+    # KOVA kova_curvefix_1223: kept only on a frame the curve cap is followed again (below); any other frame lets it go (the cap
+    # released, dropped, ended, another cap followed or none). KOVA: 커브 상한을 다시 따르는 장만 이어 감, 나머지는 꺼짐
+    curve_steer_decel = self.kova_curve_steer_decel
+    self.kova_curve_steer_decel = False
     # KOVA: a curve or navigation turn cap still being applied stays here after its input stops counting, to be released below
     releasing = self.a_speed_cap is not None and (self.speed_cap_releasing or self.speed_cap_source in SLOW_RELEASE_SOURCES)
     if caps_enabled and (camera_eligible or curve_eligible or road_limit_eligible or bump_eligible or nav_turn_eligible or
@@ -275,6 +295,11 @@ class PlannerAddon:
           self.a_speed_cap = None
         self.speed_cap_releasing = False
         cap, self.speed_cap_source = selected
+        # KOVA kova_curvefix_1223 (janpoo 12/23 09:23:52 '1. A'): the curve cap followed in a bend over the steering limit, from the
+        # first frame its model path shows it (curve_steer_decel.py) while the curve cap stays the one followed (a frame the path does
+        # not show it keeps it). KOVA: 커브 상한을 따르는 동안 한 번 '넘을 굽이'면 유지
+        if self.speed_cap_source == "curve":
+          self.kova_curve_steer_decel = curve_steer_decel or curve_over_steer_limit(sm, v_ego)
         # KOVA kova_limitsync2_1203: a recovery ramp back to the set speed after a road limit, speed camera or speed bump
         self.speed_cap_recovery = bool({"camera": camera_recovery, "road_limit": road_limit_recovery,
                                         "bump": bump_recovery}.get(self.speed_cap_source, False))
@@ -288,6 +313,11 @@ class PlannerAddon:
           # and settle onto the cap from below without overshooting it (the jerk limits still apply).
           a_min = max(-cap_decel_mps2, A_SPEED_CAP_MIN)
           a_max = min(ACCEL_MAX, max(0.0, (cap - v_ego) / SPEED_CAP_SETTLE_TIME))
+        elif self.kova_curve_steer_decel:
+          # KOVA kova_curvefix_1223: a bend over the steering limit: the curve cap down to -1.2 (CURVE_STEER_DECEL_MPS2) instead of
+          # A_CRUISE_MIN; a_max stays ACCEL_MAX (the camera's settle onto the cap from below is not for the curve), the jerk below
+          # as before. KOVA: 넘을 굽이 — 커브 감속 한도만 -1.2, 가속 한도·저크는 그대로
+          a_min = max(-CURVE_STEER_DECEL_MPS2, A_SPEED_CAP_MIN)
         # KOVA kova_up10_1215 4부 (janpoo 12/16 09:20:35 '6. a', comma 1.0 #39589): the cap candidate from the predicted speed like the
         # cruise candidate; the planned deceleration a_min and the settle a_max above keep the current speed. KOVA: 상한도 예측 속도 기준.
         self.a_speed_cap = get_cruise_accel(cap, self.v_desired_filter.x, cap_prev, self.output_a_target, self.dt, a_min, a_max)
