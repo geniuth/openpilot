@@ -35,6 +35,17 @@ BASE_FILE_SHA256 = "75ce57ce4438c9a7ecbd849b54ddbdf78183c10c9e6fc47025b39bdc53af
 # 2f440d113 - (start, end, put back) of each block, taken out before the hash. KOVA: 새 설정·새 조건 덩이는 빼고 해시.
 LATER_BLOCKS = (("    {\n      \"key\": \"steering.low_speed_curvature\",", "    {\n      \"key\": \"power.auto_power_off_minutes\",", ""),
                 ("    },\n    {\n      \"id\": \"angleSteering\",", "\n  ],\n  \"settings\": [", "    }"))
+# KOVA kova_lcgapab_1223 (janpoo 2026-12-23 16:40:30 '안1'): one sentence of the lane change speed description (ko, en) changed after
+# 2f440d113 - (the 2f440d113 words, the new words), put back before the hash. KOVA: 차선 변경 속도 설명 한 문장(옛 글, 새 글) 되돌리고 해시.
+LATER_TEXTS = (
+  ("높일 때도 크루즈 설정속도와 측전방 차·내 앞차와의 간격을 넘지 않습니다.",
+   "".join(("크루즈 설정속도와 내 앞차와의 차간은 넘지 않고, 측전방 차에는 측후방 차 때문에 높일 때도 ",
+            "차선 변경 허용 거리 + 3 m(10 m와 내 속도×0.7초 중 큰 값에 3 m를 더한 거리, 시속 80 km에서 약 19 m)까지만 다가갑니다."))),
+  ("It never goes above the cruise set speed or closer than the following gap to the car ahead in that lane and to your own lead.",
+   "".join(("It never goes above the cruise set speed or closer than the following gap to your own lead, and it comes no closer to the ",
+            "car ahead in that lane, also when it speeds up for the car behind, than the gap a lane change start allows plus 3 m (the ",
+            "larger of 10 m and 0.7 s × your speed, plus 3 m: about 19 m at 80 km/h)."))),
+)
 
 
 def _sha(data: bytes) -> str:
@@ -80,4 +91,7 @@ def test_3_undoing_the_spots_in_the_file_gives_the_2f440d113_file():
   for start, end, back in LATER_BLOCKS:  # KOVA kova_lowspeedsteer_1222
     assert raw.count(start) == 1, start
     raw = raw[:raw.index(start)] + back + raw[raw.index(end, raw.index(start)):]
+  for old, new in LATER_TEXTS:  # KOVA kova_lcgapab_1223: the lane change speed sentence put back / 차선 변경 속도 한 문장 되돌림
+    assert raw.count(new) == 1 and raw.count(old) == 0, new
+    raw = raw.replace(new, old)
   assert _sha(raw.encode("utf-8")) == BASE_FILE_SHA256

@@ -197,12 +197,15 @@ started the lane change still close to it; 15:49 'A'): a start, automatic or by 
 ahead in that lane (not standing still, not coming the other way) is nearer than max(RADAR_FRONT_GAP_MIN,
 RADAR_FRONT_GAP_TIME x the own speed) now or RADAR_FRONT_GAP_HORIZON from now at its relative speed
 (radar_front_gap_short), for RADAR_HOLD_FRAMES, and RADAR_CLEAR_TIME after it no longer is (radar_tracks_wait; 80 km/h:
-22.2 m, 100 km/h: 27.8 m, 10 m below 36 km/h). Before, only the near or closing rule above (3 m, 3 s) held the start: at
+15.6 m, 100 km/h: 19.4 m, 120 km/h: 23.3 m, 10 m below 51 km/h). Before, only the near or closing rule above (3 m, 3 s) held the start: at
 80 km/h a car 8 m ahead at the same speed (0.36 s) let it start 1 s after the turn signal. The gap only keeps the start
 waiting: the side is not occupied, so it shows no laneChangeBlocked alert, does not cancel a lane change in progress and
 is not the blind-spot input of DesireHelper. Objects standing still or coming the other way, cars without radar tracks
 and stale or faulted radar data are as before. The speed side, kovapilot/longitudinal/lane_change_speed.py, is as before:
 while the start waits it slows for that car, to go in behind it (openpilot longitudinal only; stock cruise does not).
+kova_lcgapab_1223 (janpoo 2026-12-23 15:51:22 '가', to be decided again after a test on the car): RADAR_FRONT_GAP_TIME
+1.0 -> 0.7 s (80 km/h 22.2 -> 15.6 m, 100 km/h 27.8 -> 19.4 m), and that speed now aims at this gap plus
+lane_change_speed.SIDE_FRONT_GAP_MARGIN (3 m) instead of the following gap of the distance level.
 
 On cars that send the stock camera's surrounding-vehicle cells (carState.sideCells, Hyundai CAN-FD CCNC_0x162, flag
 CANFD_SIDE_CELLS) the rear cell of the target side also blocks like a blind-spot warning (RearCellSource): a car in it
@@ -226,8 +229,8 @@ the trusted front cell of the target side (carState.sideCells leftFront / rightF
 status 1) has a car nearer than the side front gap of the radar, max(RADAR_FRONT_GAP_MIN, RADAR_FRONT_GAP_TIME x the own
 speed), now or RADAR_FRONT_GAP_HORIZON from now at the closing speed from the cell distance (front_cell_gap_short; the
 closing speed as rear_cell_closing, REAR_CELL_RATE_FRAMES and REAR_CELL_JUMP), for REAR_CELL_HOLD_FRAMES, and
-RADAR_CLEAR_TIME after it no longer has, also once the cells stop being trusted (FrontCellSource; 80 km/h: 22.2 m,
-100 km/h: 27.8 m, 10 m below 36 km/h). The cell distance is used as the camera reports it: in 207 recorded segments
+RADAR_CLEAR_TIME after it no longer has, also once the cells stop being trusted (FrontCellSource; 80 km/h: 15.6 m,
+100 km/h: 19.4 m, 10 m below 51 km/h; 1.0 s until kova_lcgapab_1223). The cell distance is used as the camera reports it: in 207 recorded segments
 (2026-12-03 to 12-09, IONIQ 9) its difference to the nearest moving radar car of that lane at 0-40 m was 0.0 m (median),
 0.4 m (median of the size) and 2.2 m (90th percentile of the size) over 72,775 frames. It only keeps the start waiting, as
 the radar side front gap: the side is not occupied (no laneChangeBlocked alert, no cancel of a lane change in progress, not
@@ -381,11 +384,14 @@ RADAR_LOST_KEEP_MIN, RADAR_LOST_KEEP_MAX = 2.0, 8.0  # s
 # for RADAR_HOLD_FRAMES keeps a start waiting until it has not been for RADAR_CLEAR_TIME (radar_front_gap_short). Not
 # occupied: no laneChangeBlocked alert, no cancel of a lane change in progress (abort_reason reads occupied only). Before
 # only RADAR_NEAR_DIST / RADAR_HORIZON (3 m, 3 s) held the start: at 80 km/h a car 8 m ahead at the same speed (0.36 s)
-# or 15 m ahead 1 m/s slower (0.68 s) let it start 1 s after the turn signal. 50 km/h: 13.9 m, 80 km/h: 22.2 m,
-# 100 km/h: 27.8 m, 10 m below 36 km/h; 80 km/h with a car 15 m ahead 3 m/s slower: 9 m 2 s from now, it waits.
-# KOVA: 옆 차로 앞차(움직이는 차)와의 간격이 지금이나 2초 뒤 max(10 m, 1.0초 x 내 속도)보다 짧으면 시작 차단(기다림), 벗어나고 1초 뒤 허용.
+# or 15 m ahead 1 m/s slower (0.68 s) let it start 1 s after the turn signal. 50 km/h: 10.0 m, 80 km/h: 15.6 m,
+# 100 km/h: 19.4 m, 120 km/h: 23.3 m, 10 m below 51 km/h; 80 km/h with a car 15 m ahead 3 m/s slower: 9 m 2 s from now, it waits.
+# kova_lcgapab_1223 (janpoo 2026-12-23 15:51:22 '가', to be decided again after a test on the car): 1.0 -> 0.7 s (80 km/h
+# 22.2 -> 15.6 m). lane_change_speed imports RADAR_FRONT_GAP_TIME and RADAR_FRONT_GAP_MIN: its side front target is this gap + 3 m.
+# KOVA: 옆 차로 앞차(움직이는 차)와의 간격이 지금이나 2초 뒤 max(10 m, 0.7초 x 내 속도)보다 짧으면 시작 차단(기다림), 벗어나고 1초 뒤 허용.
+# KOVA: 12/23 장푸님 '가'로 1.0초 -> 0.7초(실차 시험 뒤 다시 정함), 기다리는 동안 늦춤 목표도 이 거리 + 3 m(lane_change_speed).
 # KOVA: 차 있음(occupied)이 아니라 경고·진행 중 취소는 그대로, 서 있는 물체·맞은편 차는 지금처럼 3 m 안일 때만.
-RADAR_FRONT_GAP_TIME = 1.0  # s at the own speed
+RADAR_FRONT_GAP_TIME = 0.7  # s at the own speed (1.0 until kova_lcgapab_1223)
 RADAR_FRONT_GAP_MIN = 10.0  # m from the front bumper to the car rear, as RADAR_NEAR_DIST
 RADAR_FRONT_GAP_HORIZON = 2.0  # s
 
@@ -986,7 +992,7 @@ def front_cell_gap_short(distances, v_ego: float) -> bool:
   of radar_front_gap_short from the stock front cell: min(d, d - closing x RADAR_FRONT_GAP_HORIZON) below
   max(RADAR_FRONT_GAP_MIN, RADAR_FRONT_GAP_TIME x v_ego), d the last cell distance as the camera reports it and closing the
   rear_cell_closing of the distances (+ closing in, 0 before REAR_CELL_RATE_FRAMES readings in a row).
-  KOVA: 옆앞 칸 거리가 지금이나 2초 뒤 max(10 m, 1.0초 x 내 속도)보다 짧으면 참(레이더 측전방 간격과 같은 기준)."""
+  KOVA: 옆앞 칸 거리가 지금이나 2초 뒤 max(10 m, 0.7초 x 내 속도)보다 짧으면 참(레이더 측전방 간격과 같은 기준)."""
   if not distances:
     return False
   distance = distances[-1]

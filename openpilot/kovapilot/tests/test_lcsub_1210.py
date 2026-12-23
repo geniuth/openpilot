@@ -140,7 +140,8 @@ def old_catalog(undo_road_limit_sync=False, undo_tesla_text=False,  # KOVA kova_
                 undo_mobile_camera=False,  # KOVA kova_mobilecam_1215: + undo_mobile_camera
                 undo_small_model_first=False,  # KOVA kova_smallfirst_1217: + undo_small_model_first
                 undo_latdelay=False,  # KOVA kova_latdelay_1219: + undo_latdelay
-                undo_teslatick=False):  # KOVA kova_teslatick_1219: + undo_teslatick
+                undo_teslatick=False,  # KOVA kova_teslatick_1219: + undo_teslatick
+                undo_lcgapab=False):  # KOVA kova_lcgapab_1223: + undo_lcgapab
   """The 4b091e360 catalog: today's with the hold back in its place (order 121, the automatic turn signal 2 before the lane change 2)
   and its old title (also in the labs switch's dependency on it); OLD_CATALOG_SHA256 holds it to those bytes."""
   old = deepcopy(RAW)
@@ -182,6 +183,12 @@ def old_catalog(undo_road_limit_sync=False, undo_tesla_text=False,  # KOVA kova_
       text = _by_key(old)["cruise.accelerator_sync"]["description"][lang]
       assert text.count(added) == 1, lang
       _by_key(old)["cruise.accelerator_sync"]["description"][lang] = text.replace(added, "")
+  # KOVA kova_lcgapab_1223: also undo the one sentence of the lane change speed description. KOVA: 차선 변경 속도 설명 한 문장도 되돌림
+  if undo_lcgapab:
+    for lang, (old_text, new_text) in LCGAPAB_TEXT_1223.items():
+      text = _by_key(old)["cruise.lane_change_speed"]["description"][lang]
+      assert text.count(new_text) == 1, lang
+      _by_key(old)["cruise.lane_change_speed"]["description"][lang] = text.replace(new_text, old_text)
   return old
 
 
@@ -199,6 +206,17 @@ TESLATICK_TEXT_1219 = {
                   "right scroll wheel tick up (1 or 5 a tick, up only). On the Tesla only turning it on waits for the next start; ",
                   "turning it off applies at once.")),
 }
+# KOVA kova_lcgapab_1223 (janpoo 2026-12-23 16:40:30 '안1'): the one sentence of the lane change speed description as (the text of
+# before, the text now), undone for the hash. KOVA kova_lcgapab_1223: 차선 변경 속도 설명 한 문장(옛 글, 새 글) — 해시 때 되돌림.
+LCGAPAB_TEXT_1223 = {
+  "ko": ("높일 때도 크루즈 설정속도와 측전방 차·내 앞차와의 간격을 넘지 않습니다.",
+         "".join(("크루즈 설정속도와 내 앞차와의 차간은 넘지 않고, 측전방 차에는 측후방 차 때문에 높일 때도 ",
+                  "차선 변경 허용 거리 + 3 m(10 m와 내 속도×0.7초 중 큰 값에 3 m를 더한 거리, 시속 80 km에서 약 19 m)까지만 다가갑니다."))),
+  "en": ("It never goes above the cruise set speed or closer than the following gap to the car ahead in that lane and to your own lead.",
+         "".join(("It never goes above the cruise set speed or closer than the following gap to your own lead, and it comes no closer to the ",
+                  "car ahead in that lane, also when it speeds up for the car behind, than the gap a lane change start allows plus 3 m (the ",
+                  "larger of 10 m and 0.7 s × your speed, plus 3 m: about 19 m at 80 km/h)."))),
+}
 
 
 OLD = old_catalog()
@@ -213,7 +231,8 @@ def test_0_the_old_catalog_is_4b091e360():
   # KOVA kova_latdelay_1219: and the steering delay undone. KOVA: 조향 늦음도 되돌려 같은 해시
   # KOVA kova_teslatick_1219: and the Tesla sentence of the accelerator sync undone. KOVA: 악셀 동기화 테슬라 문장도 되돌려 같은 해시
   assert _sha(old_catalog(undo_road_limit_sync=True, undo_tesla_text=True, undo_mobile_camera=True,
-                          undo_small_model_first=True, undo_latdelay=True, undo_teslatick=True)) == OLD_CATALOG_SHA256
+                          undo_small_model_first=True, undo_latdelay=True, undo_teslatick=True,
+                          undo_lcgapab=True)) == OLD_CATALOG_SHA256  # KOVA kova_lcgapab_1223: + 차선 변경 속도 한 문장 되돌려 같은 해시
   assert _sha(RAW) != OLD_CATALOG_SHA256
   assert RAW == CATALOG  # the bundled catalog is the file as it is
 
