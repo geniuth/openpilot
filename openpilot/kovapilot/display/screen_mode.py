@@ -40,7 +40,12 @@ CLOCK_MARGIN = 16
 # to the torque bar (its ink from y 204 of 240), the eGPU icon (from y 195) and the confidence ball (its band from x 494) drawn on the
 # clock page too: with CLOCK_MARGIN each of the clock's places keeps their ink 4 px or more apart (all 2444 places measured).
 # KOVA: 시계 칸 아래 24·오른쪽 25 px 는 막대·eGPU 아이콘·확신 공 자리(시계 2444 자리 모두 4 px 넘게 — 잰 것).
-CLOCK_BOTTOM_CLEAR, CLOCK_RIGHT_CLEAR = 24, 25
+# KOVA kova_clockgap_1223 (janpoo 12/23 14:11:21 글 1585162881089929349, 14:27:02 '응 A'): the clock's area leaves the bottom 36 px
+# (was 24), the smallest that keeps 16 px (CLOCK_MARGIN) of no ink between the clock and the eGPU icon, green and orange, at every place
+# on every weekday: at the lowest left place 24 gave 5 px (green) and 4 px (orange), 36 gives 17 and 16; 2444 -> 1880 places (measured).
+# KOVA: 장푸님 '시계가 egpu 아이콘하고 너무 붙어 있는 상태가 있거든, 조금 간격을 뒀으면해' — 시계 칸 아래 24 → 36 px: 모든 자리·모든 요일에서
+# 시계 글자와 eGPU 아이콘(초록·주황) 사이 빈칸 16 px 이상인 가장 작은 값(가장 가까울 때 초록 5·주황 4 → 17·16 px, 자리 2444 → 1880 — 잰 것).
+CLOCK_BOTTOM_CLEAR, CLOCK_RIGHT_CLEAR = 36, 25
 # a new place when the clock appears again after this long without being drawn (screen off, another page, a stalled frame)
 APPEAR_GAP = 0.5  # s
 # while it stays on screen it moves again every this many seconds (janpoo 12/03 14:29, ⑧ B: every 10 minutes)
