@@ -411,15 +411,13 @@ def test_hyundai_rear_cells_become_side_objects():
   assert bev_udp.rear_cell_side(SimpleNamespace()) == []  # other cars
 
 
-def test_two_apps_on_one_phone_each_get_the_frames(tmp_path, monkeypatch):
+def test_two_apps_on_one_phone_each_get_the_frames(monkeypatch):
   """KovaLink listens on a port of its own beside the BEV app on 5770: the frames go to the port each hello came from."""
-  config = tmp_path / "bev.json"
   probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
   probe.bind(("127.0.0.1", 0))
   port = probe.getsockname()[1]
   probe.close()
-  config.write_text(json.dumps({"port": port}))
-  monkeypatch.setattr(bev_udp, "CONFIG_PATH", str(config))
+  monkeypatch.setattr(bev_udp, "read_config", lambda: {"enabled": True, "port": port, "targets": []})
   monkeypatch.setattr(bev_udp, "wifi_gateway", lambda: None)
   monkeypatch.setattr(bev_udp, "wifi_net", lambda: (bev_udp._ip_int("127.0.0.1"), 0xFF000000))
   bev = bev_udp.BevUdp()
