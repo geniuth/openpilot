@@ -53,8 +53,6 @@ TREE = {
                  ("engagement.auto_cruise_no_lead_speed", 121, None, "engagement.auto_cruise"),  # KOVA kova_lowspeedlead_1220: the new setting
                  # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): the new setting. KOVA: 새 설정
                  ("engagement.hill_rollback_hold", 125, None, None),
-                 # KOVA kova_caricons_1223c: the new settings, after the hill rollback hold (125): 126 and 127
-                 ("engagement.cluster_white_box_icon", 126, None, None), ("engagement.cluster_gray_box_icon", 127, None, None),
                  ("engagement.lane_departure_haptic", 130, None, None)],  # kova_ldwvib_1209: new setting
   "steering": [("steering.lane_centering", 100, None, None), ("steering.lane_centering_low", 101, None, None),
                ("steering.lane_change_mode", 110, None, None),
@@ -122,8 +120,7 @@ def test_1_the_tree_and_the_lfa_settings_as_they_were():
   # KOVA kova_lowspeedlead_1220: + engagement.auto_cruise_no_lead_speed (31). KOVA: 앞차 없이 켜는 속도 더해 31.
   # KOVA kova_lowspeedsteer_1222: + steering.low_speed_curvature (32). KOVA: 저속에서 필요한 만큼 꺾기 더해 32.
   # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): + engagement.hill_rollback_hold (32 + 1). KOVA: 오르막 밀림 잡기 더함(옛 32 그대로)
-  # KOVA kova_caricons_1223c: + the two cluster box pictures (+ 2 = 35). KOVA: 계기판 네모 그림 둘 더해 35.
-  assert sum(len(rows) for rows in TREE.values()) == len(CATALOG["settings"]) == 32 + 1 + 2
+  assert sum(len(rows) for rows in TREE.values()) == len(CATALOG["settings"]) == 32 + 1
   # the new parents: the lane change speed under the lane change 1 or 2 (its conditions as before), the one-touch hold under the
   # automatic turn signal 2 (no value condition any more), the diagnostics under the labs switch (then its two conditions)
   speed = BY_KEY["cruise.lane_change_speed"]["dependencies"]

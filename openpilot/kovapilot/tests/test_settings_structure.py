@@ -42,9 +42,6 @@ KEY_TEXT = {
   # kova_ldwvib_1209: the lane departure vibration (its module and the gateway session key)
   "engagement.lane_departure_haptic": {"openpilot/kovapilot/gateway/apply_states.py",
                                        "openpilot/kovapilot/lateral/lane_departure_haptic.py"},
-  # KOVA kova_caricons_1223c: the two cluster box pictures (their constants)
-  "engagement.cluster_white_box_icon": {"openpilot/kovapilot/vehicle/cluster_car_icons.py"},
-  "engagement.cluster_gray_box_icon": {"openpilot/kovapilot/vehicle/cluster_car_icons.py"},
   "navigation.speed_camera_profile": {"openpilot/kovapilot/config/kova_params.py", "openpilot/kovapilot/navigation/camera_profile.py"},
   "navigation.mobile_camera_slowdown": {"openpilot/kovapilot/config/kova_params.py"},  # KOVA kova_mobilecam_1215: the new key
   "navigation.road_speed_limit_lower": {"openpilot/kovapilot/config/kova_params.py"},  # KOVA kova_limitlower_1208: the new key
@@ -120,8 +117,7 @@ def test_t1_keys_are_unique_and_written_only_where_they_were():
   # KOVA kova_lowspeedlead_1220: + engagement.auto_cruise_no_lead_speed (31)
   # KOVA kova_lowspeedsteer_1222: + steering.low_speed_curvature (32)
   # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): + engagement.hill_rollback_hold (32 + 1). KOVA: 새 키 하나 더함(옛 32 그대로)
-  # KOVA kova_caricons_1223c: + engagement.cluster_white_box_icon and engagement.cluster_gray_box_icon (+ 2 = 35)
-  assert len(KEYS) == len(set(KEYS)) == 32 + 1 + 2
+  assert len(KEYS) == len(set(KEYS)) == 32 + 1
   assert not set(KEYS) & RETIRED_KEYS and not set(KEYS) & set(RENAMED_KEYS)
   found = defaultdict(set)
   for path, text in _sources():
@@ -183,7 +179,6 @@ def _readers():
   from openpilot.kovapilot.lateral.low_speed_curvature import read_low_speed_curvature  # KOVA kova_lowspeedsteer_1222
   # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): the new key's reader. KOVA: 새 키 읽기
   from openpilot.kovapilot.longitudinal.standstill_hold import read_hill_rollback
-  from openpilot.kovapilot.vehicle.cluster_car_icons import read_cluster_car_icons  # KOVA kova_caricons_1223c
 
   def store(params):
     from openpilot.kovapilot.config.kova_params import ParamsKovaParamsBackend
@@ -224,8 +219,6 @@ def _readers():
     "steering.low_speed_curvature": read_low_speed_curvature,  # KOVA kova_lowspeedsteer_1222: the new key
     # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): the new key. KOVA: 새 키
     "engagement.hill_rollback_hold": read_hill_rollback,
-    "engagement.cluster_white_box_icon": stored(lambda s: read_cluster_car_icons(s)[0]),  # KOVA kova_caricons_1223c: the new keys
-    "engagement.cluster_gray_box_icon": stored(lambda s: read_cluster_car_icons(s)[1]),  # KOVA kova_caricons_1223c: the new keys
     "navigation.road_speed_limit_lower": stored(read_road_limit_sync),  # KOVA kova_limitlower_1208: the new key
     "display.onroad_screen_mode": load_screen_mode,
     "display.onroad_brightness_mode": lambda p: load_display_brightness(p).mode,

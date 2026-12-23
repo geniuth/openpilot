@@ -99,8 +99,6 @@ def test_storage_initialization_saves_legacy_values_as_numbers_once():
     "steering.torque_limit": 255,  # KOVA kova_latdelay_1219: new key, default 255 (the stock limit)
     "steering.low_speed_gain": 100,  # KOVA kova_lowsteer_1219: new key, default 100 (the stock feedback)
     "engagement.auto_cruise_no_lead_speed": 25,  # KOVA kova_lowspeedlead_1220: new key, default 25
-    "engagement.cluster_white_box_icon": 4,  # KOVA kova_caricons_1223c: new key, default 4 (white car)
-    "engagement.cluster_gray_box_icon": 0,  # KOVA kova_caricons_1223c: new key, default 0 (keep the box)
     "steering.low_speed_curvature": 0,  # KOVA kova_lowspeedsteer_1222: new key, default 0 (off)
     # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): new key, default 0 (off). KOVA: 새 키(기본 끔)
     "engagement.hill_rollback_hold": 0,
@@ -176,8 +174,6 @@ def test_offroad_update_is_revisioned_and_persisted_synchronously():
       "steering.torque_limit": 255,  # KOVA kova_latdelay_1219: new key, default 255 (the stock limit)
       "steering.low_speed_gain": 100,  # KOVA kova_lowsteer_1219: new key, default 100 (the stock feedback)
       "engagement.auto_cruise_no_lead_speed": 25,  # KOVA kova_lowspeedlead_1220: new key, default 25
-      "engagement.cluster_white_box_icon": 4,  # KOVA kova_caricons_1223c: new key, default 4 (white car)
-      "engagement.cluster_gray_box_icon": 0,  # KOVA kova_caricons_1223c: new key, default 0 (keep the box)
       "steering.low_speed_curvature": 0,  # KOVA kova_lowspeedsteer_1222: new key, default 0 (off)
       # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): new key, default 0 (off). KOVA: 새 키(기본 끔)
       "engagement.hill_rollback_hold": 0,
@@ -339,7 +335,6 @@ def test_janpoo_comma_settings_need_no_write():
               "steering.torque_limit",  # KOVA kova_latdelay_1219: new key (255)
               "steering.low_speed_gain",  # KOVA kova_lowsteer_1219: new key (100)
               "engagement.auto_cruise_no_lead_speed",  # KOVA kova_lowspeedlead_1220: new key (25)
-              "engagement.cluster_white_box_icon", "engagement.cluster_gray_box_icon",  # KOVA kova_caricons_1223c: new keys (4, 0)
               "steering.low_speed_curvature",  # KOVA kova_lowspeedsteer_1222: new key (0)
               # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): new key (0). KOVA: 새 키(0)
               "engagement.hill_rollback_hold"}
@@ -362,7 +357,6 @@ def test_janpoo_comma_settings_need_no_write():
                                     "steering.torque_limit": 255,  # KOVA kova_latdelay_1219: new key (255)
                                     "steering.low_speed_gain": 100,  # KOVA kova_lowsteer_1219: new key (100)
                                     "engagement.auto_cruise_no_lead_speed": 25,  # KOVA kova_lowspeedlead_1220: new key (25)
-                                    "engagement.cluster_white_box_icon": 4, "engagement.cluster_gray_box_icon": 0,  # KOVA kova_caricons_1223c: new keys (4, 0)
                                     "steering.low_speed_curvature": 0,  # KOVA kova_lowspeedsteer_1222: new key (0)
                                     # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): new key (0). KOVA: 새 키(0)
                                     "engagement.hill_rollback_hold": 0}

@@ -70,21 +70,17 @@ def test_flag_bit_is_free_and_fits_uint16():
 
 def test_no_setting_and_no_condition():
   # janpoo 15:56:39 '사용자 설정없이': no KovaParams key, condition or session key for it - always on a supported car
-  # KOVA kova_caricons_1223c (janpoo 12/23 17:59:13 글 1585220225354178623, 18:11:40 글 1585223357798813769 'A'): the flag still has no
-  # switch or session key of its own (set every start); the two picture settings (applied at once) and their condition
-  # clusterCarIcons are new (test_cluster_car_icons_1223c.py). KOVA kova_caricons_1223c: 비트 스위치·세션 키 없음 그대로, 그림 설정 둘·조건 하나.
   catalog_text = (REPO / "openpilot/kovapilot/config/kova_params.json").read_text(encoding="utf-8")
-  for word in ("engagement.cluster_car_icons", "계기판 주변 차 그림"):  # the on/off switch of kova_caricons_1223 (never pushed)
+  for word in ("cluster_car_icons", "clusterCarIcons", "car_icons", "CarIcons", "계기판 주변 차 그림"):
     assert word not in catalog_text, word
   catalog = load_bundled_catalog()
-  assert [s["key"] for s in catalog["settings"] if "car_icons" in s["key"] or "box_icon" in s["key"]] == [
-    "engagement.cluster_white_box_icon", "engagement.cluster_gray_box_icon"]
-  assert [c["id"] for c in catalog["conditions"] if "CarIcons" in c["id"]] == ["clusterCarIcons"]
+  assert not [s["key"] for s in catalog["settings"] if "car_icons" in s["key"]]
+  assert not [c["id"] for c in catalog["conditions"] if "CarIcons" in c["id"]]
   states = sc.condition_states(sc.car_facts(_ioniq9_cp()), release_branch=False, longitudinal_saved=False, disengage_on_accelerator=False)
-  assert [k for k in states if "CarIcons" in k] == ["clusterCarIcons"]
-  assert [f.name for f in dataclasses.fields(sc.CarFacts) if "car_icons" in f.name] == ["cluster_car_icons"]
+  assert not [k for k in states if "CarIcons" in k]
+  assert not [f.name for f in dataclasses.fields(sc.CarFacts) if "car_icons" in f.name]
   from openpilot.kovapilot.gateway import apply_states
-  assert not [k for k in apply_states.SESSION_KEYS if "car_icons" in k or "box_icon" in k]
+  assert not [k for k in apply_states.SESSION_KEYS if "car_icons" in k]
 
 
 def test_janpoo_ioniq9_gets_the_bit_every_start():
@@ -152,6 +148,4 @@ def test_card_applies_it_once_per_session():
   hold = card.index("apply_adrv_blinker_hold(self.CP, read_adrv_blinker_hold(self.params, self.CP))")
   icons = card.index("apply_cluster_car_icons(self.CP)\n")
   assert hold < icons < card.index("apply_steer_torque_limit(self.CP, self.params)")
-  assert card.count("apply_cluster_car_icons(") == 1
-  # KOVA kova_caricons_1223c: the two pictures are read every 0.1 s (one line, _update_cluster_car_icons) (kova_caricons_1223b: none)
-  assert card.count("read_cluster_car_icons(") == 1
+  assert card.count("apply_cluster_car_icons(") == 1 and "read_cluster_car_icons" not in card

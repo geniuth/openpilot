@@ -24,7 +24,6 @@ from openpilot.kovapilot.vehicle.always_lateral import apply_always_on_lateral, 
 from openpilot.kovapilot.vehicle.can_main_steer import apply_can_main_steer  # KOVA kova_canmain_1209
 from openpilot.kovapilot.lateral.lane_departure_haptic import apply_lane_departure_haptic, read_lane_departure_haptic
 from openpilot.kovapilot.vehicle.cluster_car_icons import apply_cluster_car_icons  # KOVA kova_caricons_1223b
-from openpilot.kovapilot.vehicle.cluster_car_icons import read_cluster_car_icons  # KOVA kova_caricons_1223c
 from openpilot.kovapilot.vehicle.steer_stock_info import apply_steer_stock_info  # KOVA kova_stockinfo_1209
 from openpilot.kovapilot.vehicle.pedal_resume import apply_pedal_resume
 # KOVA kova_paramstree2_1208: no stock MAIN/LFA sync or HDA road class setting to read (always on).
@@ -309,16 +308,6 @@ class CarAddon:
         cloudlog.warning("Unable to report the applied cruise sync setting")
     self._read_road_limit_sync(store)
     self._update_stock_auto_cruise(store)
-    self._update_cluster_car_icons(store)  # KOVA kova_caricons_1223c
-
-  def _update_cluster_car_icons(self, store=None):
-    # KOVA kova_caricons_1223c (janpoo 12/23 17:59:13 글 1585220225354178623, 18:11:40 글 1585223357798813769 'A' = while driving): the
-    # two cluster box pictures (engagement.cluster_white_box_icon / cluster_gray_box_icon) to the controller that has them (Hyundai,
-    # every 0.1 s); it writes them into the CCNC_0x162 copy of the next camera frames. Other controllers are not touched.
-    # KOVA kova_caricons_1223c: 계기판 네모 그림 둘을 컨트롤러에(있는 차만, 0.1 s 마다) — 다음 카메라 0x162 장부터 사본에 실림.
-    controller = getattr(self.CI, "CC", None)
-    if controller is not None and hasattr(controller, "cluster_white_icon") and hasattr(controller, "cluster_gray_icon"):
-      controller.cluster_white_icon, controller.cluster_gray_icon = read_cluster_car_icons(self.kova_params if store is None else store)
 
   def _update_auto_cruise_entry(self):
     # KOVA kova_teslaautocruiseimpl_1211 (janpoo 12/11 21:58:21 '1. A 2. A 3. A', 22:02:10, plan 22:05:50): the Tesla HW4.5 automatic cruise presses the

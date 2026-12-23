@@ -358,12 +358,10 @@ NEW_1219 = ("steering.lateral_delay", "steering.torque_limit", "steering.low_spe
             "engagement.auto_cruise_no_lead_speed",  # KOVA kova_lowspeedlead_1220: + the speed to start without a lead
             "steering.low_speed_curvature",  # KOVA kova_lowspeedsteer_1222: + the labs low speed curvature
             # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): + the hill rollback brake. KOVA: + 오르막 밀림 잡기
-            "engagement.hill_rollback_hold",
-            "engagement.cluster_white_box_icon", "engagement.cluster_gray_box_icon")  # KOVA kova_caricons_1223c: + the two cluster box pictures
+            "engagement.hill_rollback_hold")
 NEW_1219_CONDITIONS = ("torqueSteering", "steerTorqueLimitRaisable", "angleSteering",  # KOVA kova_lowspeedsteer_1222: + angleSteering
                        # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): + hillRollbackHold. KOVA: + 오르막 밀림 잡기 차 조건
-                       "hillRollbackHold",
-                       "clusterCarIcons")  # KOVA kova_caricons_1223c: + clusterCarIcons
+                       "hillRollbackHold")
 
 
 def _without_new_1215(judged):

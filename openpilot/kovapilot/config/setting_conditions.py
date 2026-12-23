@@ -55,9 +55,6 @@ class CarFacts:
   # KOVA kova_ldwvib_1209 (janpoo 12/09 07:29·08:08 '1. A 2. 30 3. A'): laneDepartureHaptic (engagement.lane_departure_haptic).
   # KOVA kova_ldwvib_1209: 차선 이탈 진동 차 조건.
   lane_departure_haptic: bool | None = None
-  # KOVA kova_caricons_1223c (janpoo 12/23 17:59:13 글 1585220225354178623, 18:11:40 글 1585223357798813769 'A'): clusterCarIcons
-  # (engagement.cluster_white_box_icon, engagement.cluster_gray_box_icon). KOVA kova_caricons_1223c: 계기판 차 그림 차 조건.
-  cluster_car_icons: bool | None = None
   # KOVA kova_adrvhold2_1209 (janpoo 12/09 23:24 ㉠A·㉡A·㉢A): adrvBlinkerHold. KOVA kova_adrvonly2_1210 ('가' 2): the one-touch
   # hold, ① and the automatic turn signal 2 need it (the labs switch retired).
   # KOVA kova_adrvhold2_1209: 운전자 깜빡이 0x1EA 유지 차 조건.
@@ -131,15 +128,6 @@ def hands_off_clear_capable(cp) -> bool:
 def lane_departure_haptic_capable(cp) -> bool:
   from openpilot.kovapilot.lateral.lane_departure_haptic import lane_departure_haptic_available
   return lane_departure_haptic_available(cp)  # card apply_lane_departure_haptic
-
-
-# KOVA kova_caricons_1223c (janpoo 12/23 17:59:13 글 1585220225354178623, 18:11:40 글 1585223357798813769 'A'): the car takes the two
-# cluster box pictures - the car where kovapilot sets the panda flag CANFD_CCNC_CAR_ICONS every start (Hyundai/Kia CAN FD angle
-# steering with the camera CCNC_0x162, vehicle/cluster_car_icons.py cluster_car_icons_available, the Hyundai line of the lane
-# departure haptic judgement). KOVA kova_caricons_1223c: 계기판 차 그림 지원 차(비트 8192 를 세우는 차) — 판단은 이 한 곳.
-def cluster_car_icons_capable(cp) -> bool:
-  from openpilot.kovapilot.vehicle.cluster_car_icons import cluster_car_icons_available
-  return cluster_car_icons_available(cp)  # card apply_cluster_car_icons
 
 
 # KOVA kova_adrvhold2_1209 (janpoo 12/09 23:24 ㉠A·㉡A·㉢A): the car takes the driver's turn signal hold by the camera
@@ -234,7 +222,6 @@ def car_facts(cp) -> CarFacts:
                   radar=_guarded(radar_tracks, cp),
                   hands_off_clear=_guarded(hands_off_clear_capable, cp), auto_cruise=_guarded(auto_cruise_capable, cp),
                   lane_departure_haptic=_guarded(lane_departure_haptic_capable, cp),  # KOVA kova_ldwvib_1209
-                  cluster_car_icons=_guarded(cluster_car_icons_capable, cp),  # KOVA kova_caricons_1223c
                   adrv_blinker_hold=_guarded(adrv_blinker_hold_capable, cp),  # KOVA kova_adrvhold2_1209
                   road_limit_target=_guarded(road_limit_target_capable, cp),  # KOVA kova_teslanavlimitimpl_1211
                   torque_steering=_guarded(torque_steering, cp),  # KOVA kova_latdelay_1219
@@ -311,7 +298,6 @@ def condition_states(facts: CarFacts | None, *, release_branch: bool, longitudin
     "handsOffClearCapable": fact("hands_off_clear"),
     "autoCruiseCapable": fact("auto_cruise"),
     "laneDepartureHaptic": fact("lane_departure_haptic"),  # KOVA kova_ldwvib_1209. KOVA: 차선 이탈 진동 지원 차
-    "clusterCarIcons": fact("cluster_car_icons"),  # KOVA kova_caricons_1223c. KOVA: 계기판 차 그림 지원 차
     "adrvBlinkerHold": fact("adrv_blinker_hold"),  # KOVA kova_adrvhold2_1209. KOVA: 운전자 깜빡이 0x1EA 유지 지원 차
     "torqueSteering": fact("torque_steering"),  # KOVA kova_latdelay_1219. KOVA: 토크 조향 차
     "steerTorqueLimitRaisable": fact("steer_torque_raisable"),  # KOVA kova_latdelay_1219. KOVA: 조향 힘 한도 올림 차
