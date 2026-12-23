@@ -119,6 +119,26 @@
       }
     },
     {
+      "id": "engagement.cluster_white_box_icon",
+      "name": "계기판 차량 표시 모양 (앞차)",
+      "state": "unsupported",
+      "reason": "이 차에 없음: 계기판 차 그림 지원",
+      "guide": {
+        "ko": "'계기판 차량 표시 모양 (앞차)': 이 차는 지원 안 함(계기판 차 그림을 바꿀 수 없는 차(현대·기아 CAN FD 각도 조향 + 카메라 0x162 차만))",
+        "en": "'Cluster vehicle display shape (lead car)': not supported on this car (the cluster pictures cannot be changed on this car (Hyundai/Kia CAN FD angle steering with the camera frame 0x162 only))"
+      }
+    },
+    {
+      "id": "engagement.cluster_gray_box_icon",
+      "name": "계기판 차량 표시 모양 (주변 차)",
+      "state": "unsupported",
+      "reason": "이 차에 없음: 계기판 차 그림 지원",
+      "guide": {
+        "ko": "'계기판 차량 표시 모양 (주변 차)': 이 차는 지원 안 함(계기판 차 그림을 바꿀 수 없는 차(현대·기아 CAN FD 각도 조향 + 카메라 0x162 차만))",
+        "en": "'Cluster vehicle display shape (surrounding cars)': not supported on this car (the cluster pictures cannot be changed on this car (Hyundai/Kia CAN FD angle steering with the camera frame 0x162 only))"
+      }
+    },
+    {
       "id": "navigation.speed_camera_profile",
       "name": "카메라 감속 프로필",
       "state": "supported",

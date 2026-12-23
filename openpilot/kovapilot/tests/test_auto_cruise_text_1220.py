@@ -34,7 +34,10 @@ BASE_FILE_SHA256 = "75ce57ce4438c9a7ecbd849b54ddbdf78183c10c9e6fc47025b39bdc53af
 # KOVA kova_lowspeedsteer_1222: the labs setting steering.low_speed_curvature and the condition angleSteering were added whole after
 # 2f440d113 - (start, end, put back) of each block, taken out before the hash. KOVA: 새 설정·새 조건 덩이는 빼고 해시.
 LATER_BLOCKS = (("    {\n      \"key\": \"steering.low_speed_curvature\",", "    {\n      \"key\": \"power.auto_power_off_minutes\",", ""),
-                ("    },\n    {\n      \"id\": \"angleSteering\",", "\n  ],\n  \"settings\": [", "    }"))
+                ("    },\n    {\n      \"id\": \"angleSteering\",", "\n  ],\n  \"settings\": [", "    }"),
+                # KOVA kova_caricons_1223c: the two cluster box picture settings and the condition clusterCarIcons (added whole)
+                ("    {\n      \"key\": \"engagement.cluster_white_box_icon\",", "    {\n      \"key\": \"navigation.speed_camera_profile\",", ""),
+                ("    {\n      \"id\": \"clusterCarIcons\",", "    {\n      \"id\": \"adrvBlinkerHold\",", ""))
 # KOVA kova_lcgapab_1223 (janpoo 2026-12-23 16:40:30 '안1'): one sentence of the lane change speed description (ko, en) changed after
 # 2f440d113 - (the 2f440d113 words, the new words), put back before the hash. KOVA: 차선 변경 속도 설명 한 문장(옛 글, 새 글) 되돌리고 해시.
 LATER_TEXTS = (

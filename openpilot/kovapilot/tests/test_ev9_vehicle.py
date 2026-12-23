@@ -40,6 +40,7 @@ DASHCAM_FACTS = {
   # kova_paramstree2_1208: stockHdaSyncCapable and stockLfaGreenCapable (kova_lfagreen3_1208) retired
   # kova_ldwvib_1209: + the condition laneDepartureHaptic (lane departure vibration, Hyundai/Kia CAN FD angle steering + CCNC_0x162)
   "laneDepartureHaptic": "unsupported",
+  "clusterCarIcons": "unsupported",  # KOVA kova_caricons_1223c: + the condition clusterCarIcons (cluster box pictures)
   # kova_adrvhold2_1209: + the condition adrvBlinkerHold (the driver's turn signal hold by 0x1EA, Hyundai/Kia CAN FD angle steering)
   "adrvBlinkerHold": "unsupported",
   "torqueSteering": "unsupported",  # KOVA kova_latdelay_1219: + the condition torqueSteering (dashcam). KOVA: 새 조건 칸

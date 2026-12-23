@@ -158,6 +158,12 @@
       "unsupportedReason": {"ko": "핸들 진동을 낼 수 없는 차(현대·기아 CAN FD 각도 조향 + 카메라 0x162 차만)", "en": "the steering wheel cannot be vibrated on this car (Hyundai/Kia CAN FD angle steering with the camera frame 0x162 only)"}
     },
     {
+      "id": "clusterCarIcons",
+      "title": {"ko": "계기판 차 그림 지원(현대·기아 CAN FD 각도 조향)", "en": "Cluster car pictures support (Hyundai/Kia CAN FD angle steering)"},
+      "guide": {"ko": "카메라 계기판 신호(0x162)의 네모를 다른 그림으로 바꿀 수 있는 차", "en": "a car whose camera cluster frame (0x162) boxes can be shown as other pictures"},
+      "unsupportedReason": {"ko": "계기판 차 그림을 바꿀 수 없는 차(현대·기아 CAN FD 각도 조향 + 카메라 0x162 차만)", "en": "the cluster pictures cannot be changed on this car (Hyundai/Kia CAN FD angle steering with the camera frame 0x162 only)"}
+    },
+    {
       "id": "adrvBlinkerHold",
       "title": {"ko": "운전자 깜빡이 0x1EA 유지 지원(현대·기아 CAN FD 각도 조향)", "en": "Driver turn signal hold by 0x1EA support (Hyundai/Kia CAN FD angle steering)"},
       "guide": {"ko": "시동 때 카메라 신호 0x1EA 가 보인 차 — 운전자 깜빡이 유지를 그 신호로 알림", "en": "a car whose camera frame 0x1EA showed at the start - the driver's turn signal hold goes by that frame"},
@@ -590,6 +596,60 @@
       "risk": "control",
       "applyPolicy": "restart",
       "applyTiming": "reboot",
+      "savePolicy": "anytime",
+      "availability": "available"
+    },
+    {
+      "key": "engagement.cluster_white_box_icon",
+      "statusTitle": {"ko": "계기판 차량 표시 모양 (앞차)", "en": "Cluster vehicle display shape (lead car)"},
+      "offValue": 0,
+      "errorValue": 0,
+      "readers": ["openpilot.kovapilot.vehicle.cluster_car_icons"],
+      "dependencies": [
+        {"condition": "clusterCarIcons", "title": {"ko": "계기판 차 그림 지원", "en": "Cluster car pictures support"}}
+      ],
+      "groupId": "engagement",
+      "order": 126,
+      "type": "enum",
+      "options": [0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+      "optionTitles": {"0": {"ko": "네모 그대로", "en": "Keep the box"}, "3": {"ko": "회색 승용", "en": "Gray car"}, "4": {"ko": "흰 승용 (기본)", "en": "White car (default)"}, "5": {"ko": "회색 트럭", "en": "Gray truck"}, "6": {"ko": "흰 트럭", "en": "White truck"}, "7": {"ko": "회색 사람", "en": "Gray person"}, "8": {"ko": "흰 사람", "en": "White person"}, "9": {"ko": "회색 자전거", "en": "Gray bicycle"}, "10": {"ko": "흰 자전거", "en": "White bicycle"}, "11": {"ko": "회색 오토바이", "en": "Gray motorcycle"}, "12": {"ko": "흰 오토바이", "en": "White motorcycle"}},
+      "defaultValue": 4,
+      "title": {"ko": "계기판 차량 표시 모양 (앞차)", "en": "Cluster vehicle display shape (lead car)"},
+      "description": {
+        "ko": "크루즈가 따라가는 앞차(계기판 흰 네모). 카메라가 따라가는 앞차를 계기판이 흰 네모로 그릴 때 그 네모 대신 보일 그림입니다. 같은 자리·같은 때 나오고 모양만 바뀝니다. 바로 적용됩니다(주행 중에도). '네모 그대로'는 카메라가 보낸 그대로. 계기판이 그 그림을 그리는지는 차마다 다를 수 있습니다 — 안 나오면 다른 그림이나 '네모 그대로'를 고르세요. 지원 차량(현대·기아 CAN FD 각도 조향, 카메라 0x162 차)만.",
+        "en": "The car ahead the cruise follows (the cluster's white box). The picture the cluster shows instead of the white box it draws for the car the camera follows: same place, same time, only the shape changes. Applies at once (also while driving). 'Keep the box' shows what the camera sent. Whether the cluster draws that picture can differ by car - if it does not show, pick another picture or 'Keep the box'. Supported vehicles (Hyundai/Kia CAN FD angle steering with the camera frame 0x162) only."
+      },
+      "access": "readWrite",
+      "risk": "display",
+      "applyPolicy": "immediate",
+      "applyTiming": "immediate",
+      "savePolicy": "anytime",
+      "availability": "available"
+    },
+    {
+      "key": "engagement.cluster_gray_box_icon",
+      "statusTitle": {"ko": "계기판 차량 표시 모양 (주변 차)", "en": "Cluster vehicle display shape (surrounding cars)"},
+      "offValue": 0,
+      "errorValue": 0,
+      "readers": ["openpilot.kovapilot.vehicle.cluster_car_icons"],
+      "dependencies": [
+        {"condition": "clusterCarIcons", "title": {"ko": "계기판 차 그림 지원", "en": "Cluster car pictures support"}}
+      ],
+      "groupId": "engagement",
+      "order": 127,
+      "type": "enum",
+      "options": [0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+      "optionTitles": {"0": {"ko": "네모 그대로 (기본)", "en": "Keep the box (default)"}, "3": {"ko": "회색 승용", "en": "Gray car"}, "4": {"ko": "흰 승용", "en": "White car"}, "5": {"ko": "회색 트럭", "en": "Gray truck"}, "6": {"ko": "흰 트럭", "en": "White truck"}, "7": {"ko": "회색 사람", "en": "Gray person"}, "8": {"ko": "흰 사람", "en": "White person"}, "9": {"ko": "회색 자전거", "en": "Gray bicycle"}, "10": {"ko": "흰 자전거", "en": "White bicycle"}, "11": {"ko": "회색 오토바이", "en": "Gray motorcycle"}, "12": {"ko": "흰 오토바이", "en": "White motorcycle"}},
+      "defaultValue": 0,
+      "title": {"ko": "계기판 차량 표시 모양 (주변 차)", "en": "Cluster vehicle display shape (surrounding cars)"},
+      "description": {
+        "ko": "옆·뒤 차 등 따라가지 않는 차(계기판 회색 네모). 옆·뒤 차 등 계기판이 회색 네모로 그리는 차 대신 보일 그림입니다. 같은 자리·같은 때 나오고 모양만 바뀝니다(정차·서행 때 숨겨지는 옆·뒤 그림은 지금처럼 숨김). 바로 적용됩니다(주행 중에도). '네모 그대로'(기본)는 카메라가 보낸 그대로. 계기판이 그 그림을 그리는지는 차마다 다를 수 있습니다 — 안 나오면 다른 그림이나 '네모 그대로'를 고르세요. 지원 차량(현대·기아 CAN FD 각도 조향, 카메라 0x162 차)만.",
+        "en": "Cars beside and behind and other cars the cruise does not follow (the cluster's gray boxes). The picture the cluster shows instead of the gray boxes it draws for the cars beside and behind (and a car ahead the camera does not follow): same place, same time, only the shape changes (the side and rear pictures hidden at standstill and low speed stay hidden). Applies at once (also while driving). 'Keep the box' (default) shows what the camera sent. Whether the cluster draws that picture can differ by car - if it does not show, pick another picture or 'Keep the box'. Supported vehicles (Hyundai/Kia CAN FD angle steering with the camera frame 0x162) only."
+      },
+      "access": "readWrite",
+      "risk": "display",
+      "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
     },
