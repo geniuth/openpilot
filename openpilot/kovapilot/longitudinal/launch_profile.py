@@ -73,7 +73,7 @@ acceleration under 0.1 m/s^2) while the lead ahead drives off (log 000007ed 19:4
   (07:57:14·07:58:18) 안 켜짐.
 - the same number (kova_leadgob_1223, janpoo 2026-12-23 13:34:06 '1. B 2. A'): the alert's own evidence goes on over a new number
   at or beyond the last one (the radar renumbering the same car as it pulls away), following the lead off does not: its evidence on
-  the alert's thresholds starts over at any new number (lead_restart.LeadDeparture without follow_farther), and a new number that
+  the alert's thresholds starts over at any new number (lead_restart.LeadDeparture without follow_farther; the SCC point: below), and a new number that
   never stood still while we stood does not arm it again. The alert only keeps its evidence over the new number (its rule and once
   per stop as they were); the end (another number at once, the 1.0 s rule, 10 km/h, the blend) is as above. The reason
   (kova_leadgob_1223 RESULT, decision 1): on the alert's evidence alone the 12/16 19:19 scene (the lead leaving at 0.8 m/s while
@@ -97,6 +97,24 @@ acceleration under 0.1 m/s^2) while the lead ahead drives off (log 000007ed 19:4
   그 정차에서 셀 수 없는 앞차(알림 증거만 떠남을 봄)의 알림만은 바탕 d55e01d64 그대로 모델 10초 뒤 5 m/s 0.2초(따로 시계). 까닭: 부모
   13:28 B 설명 '번호가 바뀌는 앞차엔 지금처럼 알림 소리만' — 3 m/s 하나로는 그 앞차 + 모델 10초 뒤 3~5 m/s 에서 소리도 출발도 없었음
   (시험 ⑫). 따라 출발·따라갈 번호·끝·문턱 숫자 그대로.
+- the stock camera SCC point (kova_leadscc_1223, janpoo 2026-12-23 14:52:24 'B', the parent's decision of 14:51 'only the SCC number
+  becoming a radar number further on is the same lead'): following's same-number evidence (SameLeadDeparture) goes on when the last
+  number is SCC_TRACK_ID (opendbc hyundai radar_interface.py, 2130706848: radard leads with that point only while it stands or is slow,
+  stopped_scc_lead.py), the new one another and at most LEAD_GO_ALERT_SAME_LEAD_M nearer - the alert's rule for a new number
+  (lead_restart.LeadDeparture follow_farther), for that change alone. Every other change (radar numbers, a radar number to the SCC
+  one, a nearer new number) starts it over as above; a car without the SCC number is as before. The lead it goes on over counts as
+  followed (C: the 3 m/s path for its alert only); the thresholds, the end (another number at once, also the SCC point becoming a radar
+  number while following, '2. A') and once per stop are as above. The reason (kova_renumstat_1223 RESULT 4, log 084f 12/22): at the
+  stop of 18:31:50 the lead stood as the SCC point (6.7 m, 0 m/s) and became the radar number 1220 at 18:32:12.46 already leaving
+  (8.6 m, 1.0 m/s); the alert's evidence saw it go at 18:32:13.61 (10.1 m, 1.8 m/s, the model 10 s ahead 9.09 m/s) - neither following
+  nor a sound before this change; following on the alert's evidence (its A replay) let the brakes go at 18:32:14.16, the movement
+  estimate 3.3 s before the logged movement (18:32:18.66), and this change follows in the same frame (kova_leadscc_1223 RESULT 3).
+  KOVA: (kova_leadscc_1223, janpoo 12/23 14:52:24 'B') 따라 출발 같은 번호 증거는 앞 번호가 순정 카메라 SCC 고정 번호(0x7F0001A0)
+  이고 새 번호가 레이더 번호이며 0.5 m 넘게 가깝지 않을 때만 이어 봄('앞차 출발' 알림 증거의 더 먼 새 번호 규칙과 같은 거리 문).
+  그 밖 번호 바뀜(레이더끼리·레이더→SCC·더 가까운 새 번호)은 처음부터, SCC 번호가 없는 차는 그대로 · 이어 본 앞차는 C 의 '셈'
+  쪽(알림만 3 m/s 문) · 문턱·끝(② A, 따라 출발 중 SCC→레이더도 곧바로 끝)·정차마다 한 번 그대로. 까닭: 12/22 18:31:50 정차 — SCC
+  번호로 서 있던 앞차가 18:32:12.46 레이더 1220 으로 바뀌며 떠나 따라 출발·소리 0, 알림 증거로 따라 출발하면(A 재생) 18:32:13.61
+  켜짐·움직임 어림 3.3초 먼저 — 이 고침도 같은 장(재생 RESULT 3).
 Without `lead_go` (None) constrain is as it was.
 
 Standing release confirm (kova_standrelease_1208, janpoo 2026-12-08 10:43:14 decision 1 A, 11:17:09 approved): standing and
@@ -138,6 +156,7 @@ from typing import NamedTuple
 
 import numpy as np
 from opendbc.car.interfaces import ACCEL_MAX
+from opendbc.car.hyundai.radar_interface import SCC_TRACK_ID  # KOVA kova_leadscc_1223: 순정 카메라 SCC 점 고정 번호(stopped_scc_lead.py 처럼)
 
 from openpilot.cereal import log
 from openpilot.kovapilot.longitudinal.lead_restart import LEAD_GO_DEPARTURE_M, LEAD_GO_DEPARTURE_MPS, LeadDeparture, LeadObservation
@@ -258,6 +277,19 @@ def turn_entered(lat_accel: float, curvature: float) -> bool:
   return lat >= TURN_ENTER_LAT_ACCEL or curv >= TURN_ENTER_CURVATURE
 
 
+class SameLeadDeparture(LeadDeparture):
+  """kova_leadscc_1223 (janpoo 2026-12-23 14:52:24 'B'): following's evidence on the alert's thresholds for the same track number
+  (kova_leadgob_1223 '1. B': a new number starts it over) that goes on over one change only - the last number SCC_TRACK_ID (the stock
+  camera SCC point), the new one another and at most LEAD_GO_ALERT_SAME_LEAD_M nearer: the alert's rule for a new number
+  (follow_farther) for that observation alone. Without the SCC number it is LeadDeparture as it was (follow_farther off).
+  KOVA: 같은 번호 증거 — SCC 고정 번호 → 0.5 m 넘게 가깝지 않은 레이더 번호 바뀜 하나만 이어 봄(알림 증거 follow_farther 를 그 관찰에만)."""
+  def observe(self, lead: LeadObservation | None, standing: bool) -> None:
+    self.follow_farther = (lead is not None and self.track is not None and self.track.track_id == SCC_TRACK_ID and
+                           lead.track_id != SCC_TRACK_ID)
+    super().observe(lead, standing)
+    self.follow_farther = False
+
+
 class LaunchProfile:
   def __init__(self, reaction: LaunchReaction):
     self.reaction = reaction
@@ -268,7 +300,9 @@ class LaunchProfile:
     self.lead_go_alert_departure = LeadDeparture(LEAD_GO_DEPARTURE_M, LEAD_GO_ALERT_DEPARTURE_MPS, follow_farther=True)
     # KOVA kova_leadgob_1223 (janpoo 12/23 13:34:06 '1. B 2. A'): following's evidence on the alert's thresholds, the same number only
     # (no follow_farther: a new number starts it over). KOVA: 따라 출발은 알림 문턱을 같은 번호 앞차로만(번호가 바뀌면 처음부터).
-    self.lead_go_same_departure = LeadDeparture(LEAD_GO_DEPARTURE_M, LEAD_GO_ALERT_DEPARTURE_MPS)
+    # KOVA kova_leadscc_1223 (janpoo 12/23 14:52:24 'B'): but the SCC point becoming a radar number at most 0.5 m nearer goes on
+    # (SameLeadDeparture). KOVA: SCC 고정 번호 → 0.5 m 넘게 가깝지 않은 레이더 번호만 같은 앞차로 이어 봄.
+    self.lead_go_same_departure = SameLeadDeparture(LEAD_GO_DEPARTURE_M, LEAD_GO_ALERT_DEPARTURE_MPS)
     self.lead_go_alerted = self.lead_go_went = False
     self.reset()
 
@@ -522,7 +556,8 @@ class LaunchProfile:
           self._lead_go_end()
     if not self.lead_go_following and self.lead_go_blend_since is None and standing and inputs.model_should_stop:
       # KOVA kova_leadgob_1223 (janpoo 12/23 10:42:39 '2.B' · 13:34:06 '1. B 2. A'): following starts on the former evidence or the
-      # alert's thresholds for the same number (a new number: from the start), the lead it follows is the one that evidence saw; the
+      # alert's thresholds for the same number (a new number: from the start, the SCC point's: SameLeadDeparture), the lead it follows is
+      # the one that evidence saw; the
       # alert only takes the former or the alert's own (over a renumbered lead) as before. KOVA: 따라 출발 = 옛 증거 또는 같은 번호
       # 알림 문턱 증거, 알림만 = 옛 증거 또는 알림 증거(더 먼 새 번호 이어 봄) 그대로.
       departed = self.lead_go_departure.confirmed or self.lead_go_alert_departure.confirmed
