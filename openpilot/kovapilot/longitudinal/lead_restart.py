@@ -21,6 +21,12 @@ LEAD_GO_ALERT_DEPARTURE_MPS = 0.5
 LEAD_GO_ALERT_MAX_DISTANCE_M = 30.0
 LEAD_GO_ALERT_MAX_LATERAL_M = 1.8
 LEAD_GO_ALERT_SAME_LEAD_M = 0.5
+# KOVA kova_id4impalago_1223 (geniu 2026-12-23 'impala 모델 기준으로 출발 로직 수정해줘'): a crawling queue - the lead was already rolling
+# when we stopped and never stood LEAD_GO's 0.5 s (13 of the 32 stops of log 000001cf, 12/22 17:55-19:20). With LeadDeparture `crawl` a
+# lead first seen at this speed or less within this distance counts as one that stood: it left from its nearest point since then.
+# KOVA: 우리가 설 때 이미 기어가던 앞차(2 m/s 이하·15 m 안)도 '서 있던 앞차'로 봄 — 가장 가까웠던 거리에서 멀어진 만큼으로 판단.
+LEAD_GO_CRAWL_MAX_MPS = 2.0
+LEAD_GO_CRAWL_MAX_DISTANCE_M = 15.0
 
 
 
@@ -40,11 +46,15 @@ class LeadDeparture:
   The distance and speed are arguments (kova_leadgo_1207): MIN_DEPARTURE_M and MIN_DEPARTURE_MPS unless given, so the former
   use is as it was; following the lead off takes LEAD_GO_DEPARTURE_M and LEAD_GO_DEPARTURE_MPS.
   follow_farther (kova_drive10_1216, the 'lead departed' alert only): a new track number at most LEAD_GO_ALERT_SAME_LEAD_M nearer than
-  the last one seen (the radar renumbers the same car as it pulls away) keeps the evidence; False (every other use): from the start."""
-  def __init__(self, min_departure_m: float = MIN_DEPARTURE_M, min_departure_mps: float = MIN_DEPARTURE_MPS, follow_farther: bool = False):
+  the last one seen (the radar renumbers the same car as it pulls away) keeps the evidence; False (every other use): from the start.
+  crawl (kova_id4impalago_1223, VW MEB following the lead off): the distance counts from the nearest the same lead was while we stand,
+  once it stood (at any time) or was first seen crawling (LEAD_GO_CRAWL_MAX_MPS, LEAD_GO_CRAWL_MAX_DISTANCE_M); False: as above."""
+  def __init__(self, min_departure_m: float = MIN_DEPARTURE_M, min_departure_mps: float = MIN_DEPARTURE_MPS, follow_farther: bool = False,
+               crawl: bool = False):
     self.min_departure_m = min_departure_m
     self.min_departure_mps = min_departure_mps
     self.follow_farther = follow_farther
+    self.crawl = crawl
     self.reset()
 
   def reset(self) -> None:
@@ -66,7 +76,11 @@ class LeadDeparture:
         self.baseline_distance = None
     elif lead.sample_ns <= self.track.sample_ns:
       return
+    first_seen = self.track is None or lead.track_id != self.track.track_id
     self.track = lead
+    if self.crawl:
+      self._observe_crawl(lead, first_seen)
+      return
     if standing and abs(lead.speed_mps) <= MAX_STOPPED_LEAD_SPEED_MPS:
       if self.stopped_since is None:
         self.stopped_since = lead.sample_ns
@@ -82,6 +96,27 @@ class LeadDeparture:
           self.moving_since = lead.sample_ns
       else:
         self.moving_since = None
+
+  def _observe_crawl(self, lead: LeadObservation, first_seen: bool) -> None:
+    """kova_id4impalago_1223: baseline_distance is the nearest it was; None: a lead that came by fast or far has not stood yet."""
+    if self.baseline_distance is not None:
+      self.baseline_distance = min(self.baseline_distance, lead.distance_m)
+    elif (abs(lead.speed_mps) <= MAX_STOPPED_LEAD_SPEED_MPS or
+          (first_seen and lead.speed_mps <= LEAD_GO_CRAWL_MAX_MPS and lead.distance_m <= LEAD_GO_CRAWL_MAX_DISTANCE_M)):
+      self.baseline_distance = lead.distance_m
+      self.armed = True
+    left = (self.baseline_distance is not None and lead.distance_m - self.baseline_distance >= self.min_departure_m and
+            lead.speed_mps >= self.min_departure_mps)
+    if not left:
+      self.moving_since = None
+    elif self.moving_since is None:
+      self.moving_since = lead.sample_ns
+
+  def restart(self) -> None:
+    """kova_id4impalago_1223: the lead seen now has to leave again, from where it is; it still counts as one that stood (crawl)."""
+    self.moving_since = None
+    if self.baseline_distance is not None and self.track is not None:
+      self.baseline_distance = self.track.distance_m
 
   @property
   def moving(self) -> bool:

@@ -48,6 +48,9 @@ acceleration under 0.1 m/s^2) while the lead ahead drives off (log 000007ed 19:4
   its ends and the launch take the evidence above only, so the target and the stop are as before.
 Without `lead_go` (None) constrain is as it was.
 
+KOVA kova_id4impalago_1223 (geniu 2026-12-23): the values above are LeadGoRule's defaults; a VW MEB takes MEB_LEAD_GO_RULE (a shorter
+departure, also of a lead that was crawling when we stopped, the model path by its distance instead of its speed).
+
 Standing release confirm (kova_standrelease_1208, janpoo 2026-12-08 10:43:14 decision 1 A, 11:17:09 approved): standing and
 allowed, the stop that comes in (the planner's; while following the lead off the other candidates') must stay off for the
 reaction's stand_release_confirm_ns before the launch state lets the brakes go. Until then it gives the target as it comes in with
@@ -80,7 +83,7 @@ the stop request while the car creeps on.
 KOVA: (kova_creephold_1208) 시속 2 넘게 달리다 세우는 중 시속 2 밑에서 '서라'가 한 번 켜지면 0.5초 넘게 이어서 꺼져야 놓음(그동안
 목표 그대로·서라 참), 서 있을 때 0.5초와 같은 시계(굴러가다 서도 처음 꺼진 때부터), 출발하는 중·시속 2 이상·출발 상태 꺼짐은 그대로.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import IntEnum
 from math import isfinite, sqrt
 from typing import NamedTuple
@@ -119,6 +122,30 @@ LEAD_GO_MODEL_SPEED = 5.0
 LEAD_GO_MODEL_NS = 200_000_000
 LEAD_GO_END_SPEED = 10.0 / 3.6
 LEAD_GO_BLEND_NS = 500_000_000
+
+
+@dataclass(frozen=True)
+class LeadGoRule:
+  """When following the lead off starts and ends at once (kova_leadgo_1207); the default is every car's."""
+  departure_m: float = LEAD_GO_DEPARTURE_M
+  departure_mps: float = LEAD_GO_DEPARTURE_MPS
+  crawl: bool = False                # a lead already crawling when we stopped counts too (LeadDeparture)
+  # the model path goes: over this distance in its 10 s (m), and it goes on until at or under path_end_m; None: LEAD_GO_MODEL_SPEED
+  path_m: float | None = None
+  path_end_m: float = 0.0
+  release_confirm_ns: int | None = None  # instead of the reaction's stand_release_confirm_ns; None: the reaction's
+  again: bool = False                # ended by the model path before the car moved: a new departure in the same stop follows again
+
+
+# KOVA kova_id4impalago_1223 (geniu 2026-12-23 'impala 모델 기준으로 출발 로직 수정해줘 ... 실주행 기록으로 튜닝'): the VW MEB rule, from the
+# Impala drive 000001cf (12/22 evening, 32 engaged stops; the driver's accelerator came first at nearly all) and the jam of
+# 000001d2 replayed through Impala. Impala asks for 0.6-1.1 m/s^2 once the car rolls but holds its stop while it stands, with a
+# speed plan of 1-4 m/s in a crawling queue: under LEAD_GO_MODEL_SPEED. How far it plans to go in 10 s tells the two apart: over
+# 5 m in 86-90 % of the frames in which the lead was leaving, in 1-3 % of those in which it stood. Under path_end_m the model plans to
+# stay (a red light): its stop comes back at once.
+# KOVA: MEB(Impala) — 앞차가 1 m·0.7 m/s 로 떠나고 모델이 10초 안에 6 m 넘게 갈 계획이면 출발, 3 m 이하가 되면 바로 모델의 '서라'로.
+MEB_LEAD_GO_RULE = LeadGoRule(departure_m=1.0, departure_mps=0.7, crawl=True, path_m=6.0, path_end_m=3.0,
+                              release_confirm_ns=200_000_000, again=True)
 
 
 @dataclass(frozen=True)
@@ -178,6 +205,7 @@ class LeadGoInputs(NamedTuple):
   others_accel: float          # the lowest other candidate: lead MPC, cruise, speed caps, approach, E1, E1 release
   others_should_stop: bool     # any of them stops
   model_end_speed: float = float('nan')  # modelV2.velocity.x[-1], m/s 10 s ahead (launch_runtime fills it; nan: unusable)
+  model_end_distance: float = float('nan')  # kova_id4impalago_1223: modelV2.position.x[-1], m in 10 s (the same)
   # KOVA kova_drive10_1216: the lead seen for the 'lead departed' alert only (launch_runtime fills it; None: no alert evidence of its own)
   alert_lead: LeadObservation | None = None
 
@@ -196,18 +224,29 @@ def turn_entered(lat_accel: float, curvature: float) -> bool:
 
 
 class LaunchProfile:
-  def __init__(self, reaction: LaunchReaction):
-    self.reaction = reaction
+  def __init__(self, reaction: LaunchReaction, lead_go_rule: LeadGoRule = LeadGoRule()):  # noqa: B008  (frozen)
+    self.lead_go_rule = lead_go_rule  # KOVA kova_id4impalago_1223
+    self.set_reaction(reaction)
     self.departure = LeadDeparture()
     # kova_leadgo_1207: the lead leaving while the model says stop, and the marks that keep each alert to once per stop
-    self.lead_go_departure = LeadDeparture(LEAD_GO_DEPARTURE_M, LEAD_GO_DEPARTURE_MPS)
+    self.lead_go_departure = LeadDeparture(lead_go_rule.departure_m, lead_go_rule.departure_mps, crawl=lead_go_rule.crawl)
     # KOVA kova_drive10_1216 (janpoo 12/16 21:35:54 '2. A'): the alert's own evidence (slower, wider, further, over a renumbered lead)
     self.lead_go_alert_departure = LeadDeparture(LEAD_GO_DEPARTURE_M, LEAD_GO_ALERT_DEPARTURE_MPS, follow_farther=True)
     self.lead_go_alerted = self.lead_go_went = False
     self.reset()
 
   def set_reaction(self, reaction: LaunchReaction) -> None:
+    if self.lead_go_rule.release_confirm_ns is not None:  # KOVA kova_id4impalago_1223
+      reaction = replace(reaction, stand_release_confirm_ns=self.lead_go_rule.release_confirm_ns)
     self.reaction = reaction
+
+  def _model_path_goes(self, inputs: LeadGoInputs) -> bool:
+    """The model path goes in this frame (LeadGoRule); under way (following or coming back) down to path_end_m."""
+    rule = self.lead_go_rule
+    if rule.path_m is None:
+      return isfinite(inputs.model_end_speed) and inputs.model_end_speed > LEAD_GO_MODEL_SPEED
+    under_way = self.lead_go_following or self.lead_go_blend_since is not None
+    return isfinite(inputs.model_end_distance) and inputs.model_end_distance > (rule.path_end_m if under_way else rule.path_m)
 
   def reset(self) -> None:
     self.phase = LaunchPhase.idle
@@ -417,8 +456,7 @@ class LaunchProfile:
     if standing:
       self.lead_go_departure.observe(lead, standing)
       self.lead_go_alert_departure.observe(inputs.alert_lead, standing)  # KOVA kova_drive10_1216: 알림만의 관찰
-    end_speed = inputs.model_end_speed
-    path_goes_now = isfinite(end_speed) and end_speed > LEAD_GO_MODEL_SPEED
+    path_goes_now = self._model_path_goes(inputs)
     if not path_goes_now:
       self.lead_go_path_since = None
     elif self.lead_go_path_since is None:
@@ -427,6 +465,9 @@ class LaunchProfile:
     if ((self.lead_go_following or self.lead_go_blend_since is not None) and
         (not path_goes_now or (lead is not None and lead.track_id != self.lead_go_track))):
       self._lead_go_end()  # (3) the model path stops again or another car came in: the model as it is, at once
+      if self.lead_go_rule.again and standing:  # KOVA kova_id4impalago_1223: the queue stopped before we moved. KOVA: 다시 떠나면 또 출발.
+        self.lead_go_went = False
+        self.lead_go_departure.restart()
     if not self.lead_go_following and self.lead_go_blend_since is None and standing and inputs.model_should_stop:
       if path_goes and not self.lead_go_went and self.lead_go_departure.confirmed:
         self.lead_go_following, self.lead_go_went, self.lead_go_alert = True, True, False

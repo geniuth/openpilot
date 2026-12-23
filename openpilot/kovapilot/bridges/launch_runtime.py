@@ -2,7 +2,7 @@ from math import isfinite
 
 from openpilot.kovapilot.config.parked_setting import fresh_message
 from openpilot.kovapilot.config.personality_weights import LAUNCH_PROFILE, personality_value
-from openpilot.kovapilot.longitudinal.launch_profile import LaunchProfile, LeadGoInputs, turn_entered
+from openpilot.kovapilot.longitudinal.launch_profile import MEB_LEAD_GO_RULE, LaunchProfile, LeadGoInputs, LeadGoRule, turn_entered
 from openpilot.kovapilot.longitudinal.lead_restart import LeadObservation
 from openpilot.kovapilot.longitudinal.lead_restart import LEAD_GO_ALERT_MAX_DISTANCE_M, LEAD_GO_ALERT_MAX_LATERAL_M  # KOVA kova_drive10_1216
 from openpilot.selfdrive.modeld.constants import ModelConstants
@@ -25,6 +25,14 @@ def model_end_speed(sm) -> float:
   return float(speeds[ModelConstants.IDX_N - 1])
 
 
+def model_end_distance(sm) -> float:
+  """kova_id4impalago_1223: how far the model plans to go in its 10 s (modelV2.position.x[-1], m); nan unless the whole path is there."""
+  x = sm["modelV2"].position.x
+  if len(x) != ModelConstants.IDX_N or not isfinite(x[ModelConstants.IDX_N - 1]):
+    return float('nan')
+  return float(x[ModelConstants.IDX_N - 1])
+
+
 class LaunchRuntime:
   """The launch from a standstill and leaving a turn (kovapilot/longitudinal/launch_profile.py) in plannerd: follows the
   driving personality every frame, and is allowed only while openpilot longitudinal drives in Drive without driver pedals.
@@ -37,7 +45,8 @@ class LaunchRuntime:
 
   lead_go_only (kova_id4leadgo_1222, stock_plan.lead_go_only, VW MEB): the target and the stop change only while following the lead
   off; in every other frame the planner's own come back as they went in and no turn counts (the stock weights and limits stay).
-  KOVA: 앞차 따라 출발 중에만 바꾸고, 그 밖의 모든 프레임은 계획기 값 그대로(출발·회전 한도 0)."""
+  KOVA: 앞차 따라 출발 중에만 바꾸고, 그 밖의 모든 프레임은 계획기 값 그대로(출발·회전 한도 0).
+  It starts by launch_profile.MEB_LEAD_GO_RULE (kova_id4impalago_1223)."""
   def __init__(self, lead_go_only: bool = False):
     self.profile: LaunchProfile | None = None
     self.lead_go_only = lead_go_only
@@ -77,7 +86,7 @@ class LaunchRuntime:
   def select(self, personality) -> None:
     reaction = personality_value(LAUNCH_PROFILE, personality)
     if self.profile is None:
-      self.profile = LaunchProfile(reaction)
+      self.profile = LaunchProfile(reaction, MEB_LEAD_GO_RULE if self.lead_go_only else LeadGoRule())
     else:
       self.profile.set_reaction(reaction)
 
@@ -120,7 +129,7 @@ class LaunchRuntime:
     if lead_go is not None:
       # KOVA kova_drive10_1216 (janpoo 12/16 21:35:54 '2. A'): + the lead seen for the 'lead departed' alert only
       alert_lead = self._observation(sm, now_ns, LEAD_GO_ALERT_MAX_DISTANCE_M, LEAD_GO_ALERT_MAX_LATERAL_M) if allowed else None
-      lead_go = lead_go._replace(model_end_speed=model_end_speed(sm), alert_lead=alert_lead)
+      lead_go = lead_go._replace(model_end_speed=model_end_speed(sm), model_end_distance=model_end_distance(sm), alert_lead=alert_lead)
     out = self.profile.constrain(
       self._observation(sm, now_ns) if allowed else None, allowed=allowed, standing=standing, v_ego=state.vEgo,
       should_stop=should_stop, target_accel=target_accel, previous_accel=previous_accel, now_ns=now_ns, dt=dt,
