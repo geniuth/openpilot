@@ -38,9 +38,16 @@ acceleration under 0.1 m/s^2) while the lead ahead drives off (log 000007ed 19:4
   once, no departure; the model path going later in the same stop, with the lead still seen leaving, follows then.
 - it ends: (1) the model does not stop and asks for at least what we give: in that frame, the same value, no step; (2) at
   LEAD_GO_END_SPEED at the latest: the model candidate comes back over LEAD_GO_BLEND_NS, from what we gave towards it and
-  never under it, its stop from then on; (3) at once, the model as it is: its path 10 s ahead at or under LEAD_GO_MODEL_SPEED
-  in one frame, another observed lead (a car comes in), the launch state ending (not allowed) or standing again after moving.
-  Losing the lead after it left (20 m away, off to the side) does not end it.
+  never under it, its stop from then on; (3) the model as it is: its path 10 s ahead at or under LEAD_GO_MODEL_SPEED (or
+  unusable) for LEAD_GO_PATH_LOST_NS on end, in the frame that reaches it - until then following as it was (the other candidates
+  and their stop, the model candidate left out), the clock from the start once the path goes again (kova_leadgo1s_1223, janpoo
+  2026-12-23 09:26:26 '1.B': log 0851 08:00:23.70 following, 0.4 s later one frame at 4.95 m/s ended it before the brakes went,
+  the dip about 0.6 s, the driver's accelerator 7.7 s after the lead left); and at once another observed lead (a car comes in),
+  the launch state ending (not allowed) or standing again after moving. Losing the lead after it left (20 m away, off to the
+  side) does not end it.
+  KOVA: (kova_leadgo1s_1223, janpoo 12/23 09:26:26 '1.B') 따라 출발(섞는 중 포함) 중 모델 10초 뒤 속도 5 m/s 이하(못 씀 포함)가 1.0초
+  이어진 장에서 끝 — 그보다 짧은 흔들림은 이어 감(그동안 지금처럼 모델 후보만 빼고 다른 후보 값·서라), 다시 5 넘으면 시계 처음부터.
+  다른 차 번호·출발 상태 꺼짐·움직인 뒤 다시 섬은 지금처럼 곧바로 끝.
 - once per stop each, also over a reset (a short brake press); a stop is over once the car moves at MOVED_SPEED.
 - the alert only (kova_drive10_1216, janpoo 2026-12-16 21:35:54 '2. A'): LeadGoState.departed also comes from its own evidence -
   lead_go.alert_lead (the lead seen up to LEAD_GO_ALERT_MAX_DISTANCE_M, LEAD_GO_ALERT_MAX_LATERAL_M aside) leaving LEAD_GO_DEPARTURE_M at
@@ -119,6 +126,10 @@ LEAD_GO_MODEL_SPEED = 5.0
 LEAD_GO_MODEL_NS = 200_000_000
 LEAD_GO_END_SPEED = 10.0 / 3.6
 LEAD_GO_BLEND_NS = 500_000_000
+# KOVA kova_leadgo1s_1223 (janpoo 12/23 09:26:26 '1.B'): following the lead off (also coming back) ends once the model path 10 s ahead
+# has stayed at or under LEAD_GO_MODEL_SPEED (or unusable) this long, in the frame that reaches it; another car coming in: at once.
+# KOVA: 따라 출발 중 모델 10초 뒤 속도 5 m/s 이하가 이만큼 이어져야 끝(한 장 흔들림에 안 꺼짐) — 다른 차 번호는 곧바로.
+LEAD_GO_PATH_LOST_NS = 1_000_000_000
 
 
 @dataclass(frozen=True)
@@ -240,6 +251,9 @@ class LaunchProfile:
     self.lead_go_track: int | None = None
     self.lead_go_blend_since: int | None = None
     self.lead_go_blend_from: float | None = None
+    # KOVA kova_leadgo1s_1223: since when the model path has been at or under LEAD_GO_MODEL_SPEED while following (None: going).
+    # KOVA: 따라 출발 중 모델 10초 뒤 속도가 문턱 밑으로 언제부터(None = 넘음) — 끝·처음부터에서도 None.
+    self.lead_go_path_lost_since: int | None = None
 
   def _lead_go_reset(self) -> None:
     """kova_leadgo_1207: ended, the evidence forgotten; the once per stop marks stay (over a short brake press)."""
@@ -424,9 +438,18 @@ class LaunchProfile:
     elif self.lead_go_path_since is None:
       self.lead_go_path_since = now_ns
     path_goes = path_goes_now and now_ns - self.lead_go_path_since >= LEAD_GO_MODEL_NS
-    if ((self.lead_go_following or self.lead_go_blend_since is not None) and
-        (not path_goes_now or (lead is not None and lead.track_id != self.lead_go_track))):
-      self._lead_go_end()  # (3) the model path stops again or another car came in: the model as it is, at once
+    if self.lead_go_following or self.lead_go_blend_since is not None:
+      if lead is not None and lead.track_id != self.lead_go_track:
+        self._lead_go_end()  # (3) another car came in: the model as it is, at once
+      elif path_goes_now:
+        self.lead_go_path_lost_since = None
+      else:
+        # KOVA kova_leadgo1s_1223 (janpoo 12/23 09:26:26 '1.B'): (3) the model path stopped again for LEAD_GO_PATH_LOST_NS: the model as
+        # it is in that frame; a shorter dip goes on following. KOVA: 문턱 밑이 1.0초 이어진 장에서 끝, 그보다 짧으면 이어 감.
+        if self.lead_go_path_lost_since is None:
+          self.lead_go_path_lost_since = now_ns
+        if now_ns - self.lead_go_path_lost_since >= LEAD_GO_PATH_LOST_NS:
+          self._lead_go_end()
     if not self.lead_go_following and self.lead_go_blend_since is None and standing and inputs.model_should_stop:
       if path_goes and not self.lead_go_went and self.lead_go_departure.confirmed:
         self.lead_go_following, self.lead_go_went, self.lead_go_alert = True, True, False

@@ -293,13 +293,14 @@ def test_the_observed_lead_only(change):
 def test_path_stopping_again_ends_at_once_and_once_per_stop():
   k = first_confirmed_frame()
   t_end = (k + 10) * DT_MDL
-  rows = drive(model=lambda t, v: (True, 0.02, 4.0 if t_end - 1e-9 <= t < t_end + 0.05 - 1e-9 else scene_model(t)[2]))
-  assert all(r["lg"] == LeadGoState.following for r in rows[k:k + 10])
+  # kova_leadgo1s_1223 (janpoo 12/23 09:26:26 '1.B'): the path at or under 5 m/s ends it once that has lasted 1.0 s (k + 10 + 20 frames)
+  rows = drive(model=lambda t, v: (True, 0.02, 4.0 if t_end - 1e-9 <= t < t_end + 1.05 - 1e-9 else scene_model(t)[2]))
+  assert all(r["lg"] == LeadGoState.following for r in rows[k:k + 30])
   # that frame: the model as it is (stop, its source); the lead still leaving and the path not going, the alert (once), and no
   # second following in this stop when the path goes again
-  assert rows[k + 10]["stop"] and rows[k + 10]["src"] == LongitudinalPlanSource.e2e
-  assert all(r["stop"] for r in rows[k + 10:])
-  assert {r["lg"] for r in rows[k + 10:]} == {LeadGoState.departed}
+  assert rows[k + 30]["stop"] and rows[k + 30]["src"] == LongitudinalPlanSource.e2e
+  assert all(r["stop"] for r in rows[k + 30:])
+  assert {r["lg"] for r in rows[k + 30:]} == {LeadGoState.departed}
 
 
 def test_cut_in_ends_at_once():
