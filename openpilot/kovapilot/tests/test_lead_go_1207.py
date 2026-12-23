@@ -208,7 +208,7 @@ def test_alert_first_then_the_path_goes_follows():
 def test_path_going_too_short_or_at_5_mps_is_not_going():
   k = first_confirmed_frame()
   # exactly 5.0 m/s is not over it; 0.15 s over it is too short
-  rows = drive(model=lambda t, v: (True, 0.02, 5.0))
+  rows = drive(model=lambda t, v: (True, 0.02, 3.0))
   assert {r["lg"] for r in rows} == {LeadGoState.none, LeadGoState.departed}
   t_on = (k + 2) * DT_MDL
   rows = drive(model=lambda t, v: (True, 0.02, 6.0 if t_on - 1e-9 <= t < t_on + 0.15 - 1e-9 else 3.0), seconds=8.0)
@@ -276,11 +276,11 @@ def test_the_observed_lead_only(change):
       if change == "track":
         ld["track"] = 3016 + int(t * 20) % 2  # a new track every frame
       if change == "side":
-        ld["y"] = 1.05
+        ld["y"] = 1.85
       if change == "prob":
         ld["prob"] = 0.45
       if change == "far":
-        ld["x"] = 20.5
+        ld["x"] = 30.5
       if change == "vision":
         ld["radar"] = False
     return ld
@@ -294,7 +294,7 @@ def test_path_stopping_again_ends_at_once_and_once_per_stop():
   k = first_confirmed_frame()
   t_end = (k + 10) * DT_MDL
   # kova_leadgo1s_1223 (janpoo 12/23 09:26:26 '1.B'): the path at or under 5 m/s ends it once that has lasted 1.0 s (k + 10 + 20 frames)
-  rows = drive(model=lambda t, v: (True, 0.02, 4.0 if t_end - 1e-9 <= t < t_end + 1.05 - 1e-9 else scene_model(t)[2]))
+  rows = drive(model=lambda t, v: (True, 0.02, 2.0 if t_end - 1e-9 <= t < t_end + 1.05 - 1e-9 else scene_model(t)[2]))
   assert all(r["lg"] == LeadGoState.following for r in rows[k:k + 30])
   # that frame: the model as it is (stop, its source); the lead still leaving and the path not going, the alert (once), and no
   # second following in this stop when the path goes again
@@ -592,4 +592,4 @@ def test_runtime_passes_the_model_path():
     runtime.constrain(sm, now_ns=T0, reset_state=False, should_stop=True, target_accel=0.02, previous_accel=0.0, dt=DT_MDL,
                       lead_go=LeadGoInputs(0.02, True, 0.6, False))
   assert seen[0] is None and seen[1].model_end_speed == pytest.approx(6.4)
-  assert LEAD_GO_MODEL_SPEED == 5.0 and LEAD_GO_MODEL_NS == 200_000_000 and LEAD_GO_END_SPEED == pytest.approx(10 / 3.6)
+  assert LEAD_GO_MODEL_SPEED == 3.0 and LEAD_GO_MODEL_NS == 200_000_000 and LEAD_GO_END_SPEED == pytest.approx(10 / 3.6)

@@ -133,7 +133,7 @@ def test_a_lead_beyond_30_m_does_not_alert():
 @pytest.mark.parametrize("scene", ["slow", "aside", "renumbered"])
 def test_following_the_lead_off_keeps_the_former_evidence(scene):
   # the model path goes (scene_model): only the former evidence starts following; these leads never had it, so no departure
-  lead = {"slow": steady_lead(0.8), "aside": lambda t: {**base.scene_lead(t), "y": 1.3}, "renumbered": renumbered}[scene]
+  lead = {"slow": steady_lead(0.4), "aside": lambda t: {**base.scene_lead(t), "y": 1.85}, "renumbered": renumbered}[scene]
   rows = base.drive(lead=lead)
   assert LeadGoState.following not in states(rows)
   assert motion(rows) == motion(base.drive(lead=lead, old_call=True))

@@ -30,7 +30,7 @@ def frame(t):
   return int(round(t / DT_MDL))
 
 
-def dip_model(first, frames, low=4.0, path=None):
+def dip_model(first, frames, low=2.0, path=None):
   """The scene model of test_lead_go_1207 (stop, 0.02 m/s^2) with its path 10 s ahead at `low` for `frames` frames from `first`."""
   path = path or (lambda t: lg.scene_model(t)[2])
   return lambda t, v: (True, 0.02, low if first <= frame(t) < first + frames else path(t))
@@ -42,7 +42,7 @@ def motion(rows):
 
 def test_the_values():
   assert LEAD_GO_PATH_LOST_NS == 1_000_000_000 and LOST == 20
-  assert LEAD_GO_MODEL_SPEED == 5.0 and LEAD_GO_MODEL_NS == 200_000_000 and LEAD_GO_BLEND_NS == 500_000_000
+  assert LEAD_GO_MODEL_SPEED == 3.0 and LEAD_GO_MODEL_NS == 200_000_000 and LEAD_GO_BLEND_NS == 500_000_000
   assert LEAD_GO_END_SPEED == pytest.approx(10 / 3.6)
 
 
@@ -81,7 +81,7 @@ def test_the_clock_starts_over_once_the_path_goes_again(over):
   def model(t, v):
     i = frame(t) - first
     low = 0 <= i < 13 or 13 + over <= i < 26 + over
-    return True, 0.02, 4.0 if low else lg.scene_model(t)[2]
+    return True, 0.02, 2.0 if low else lg.scene_model(t)[2]
   rows = lg.drive(model=model)
   assert all(r["lg"] == FOLLOWING for r in rows[k:])
   assert motion(rows) == motion(lg.drive())
@@ -129,11 +129,11 @@ def test_within_the_second_the_others_and_their_stop():
   k = next(i for i, r in enumerate(base) if r[2] == FOLLOWING)
   assert k == 75  # 3.0 m beyond at 1.2 m/s (2.5 s after it left at frame 20), then 0.25 s
   first = k + 8
-  rows = profile_rows(lambda i: 4.0 if first <= i < first + LOST else 6.2, lambda i: GO)
+  rows = profile_rows(lambda i: 2.0 if first <= i < first + LOST else 6.2, lambda i: GO)
   assert rows == base  # the others' 0.6 m/s^2 through the stand release as without the dip
   assert all(r[2] == FOLLOWING and r[3] is False for r in rows[k:])
   # the others stop (a radar lead stops again ahead, MPC -0.8 m/s^2): their stop and deceleration within the dip
-  stops = profile_rows(lambda i: 4.0 if first <= i < first + LOST else 6.2, lambda i: (-0.8, True) if i >= first else GO)
+  stops = profile_rows(lambda i: 2.0 if first <= i < first + LOST else 6.2, lambda i: (-0.8, True) if i >= first else GO)
   assert all(r[:2] == (-0.8, True) and r[2] == FOLLOWING for r in stops[first:first + LOST])
   # an unusable path (nan) counts as under: 1.0 s ends it
   lost = profile_rows(lambda i: float("nan") if i >= first else 6.2, lambda i: GO)
@@ -165,10 +165,10 @@ def test_coming_back_goes_on_through_a_short_dip_and_a_second_ends_it():
   n = LEAD_GO_BLEND_NS // DT_NS
   assert all(r[2] == FOLLOWING for r in base[:n]) and base[n][2] == LeadGoState.none
   # a dip within the blend (0.45 s): the blend as without it
-  assert blend_rows(lambda j: 4.0 if 1 <= j < n else 7.0, at_end) == base
+  assert blend_rows(lambda j: 2.0 if 1 <= j < n else 7.0, at_end) == base
   # a dip since following (frame 0), the blend from frame 12: 1.0 s ends it at frame 20, before the blend's own end (frame 22)
   slow_then_end = lambda j: 1.0 if j < 12 else LEAD_GO_END_SPEED  # noqa: E731
-  rows = blend_rows(lambda j: 4.0, slow_then_end, frames=24)
+  rows = blend_rows(lambda j: 2.0, slow_then_end, frames=24)
   ref = blend_rows(lambda j: 7.0, slow_then_end, frames=24)
   assert all(r[2] == FOLLOWING for r in rows[:LOST]) and rows[LOST][2] == LeadGoState.none
   assert rows[:LOST] == ref[:LOST] and ref[LOST][2] == FOLLOWING and ref[12 + n][2] == LeadGoState.none

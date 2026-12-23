@@ -29,7 +29,8 @@ planner's model candidate and the other candidates apart): the driving model may
 acceleration under 0.1 m/s^2) while the lead ahead drives off (log 000007ed 19:49:38, 9.1 s until the driver's accelerator).
 - the lead left: standing and allowed, the observed lead (launch_runtime._observation) stood still and then went
   LEAD_GO_DEPARTURE_M beyond where it stood at LEAD_GO_DEPARTURE_MPS or more for 0.25 s (its own LeadDeparture; lost or
-  replaced: from the start), and the model candidate says stop.
+  replaced: from the start), and the model candidate says stop. Since kova_leadgob_1223 (below) also on the alert's thresholds for
+  the same track number: following the lead off starts on them, the 'lead departed' alert also over a renumbered lead.
 - the model path goes: its planned speed 10 s ahead (modelV2.velocity.x[-1]) over LEAD_GO_MODEL_SPEED for LEAD_GO_MODEL_NS
   (carrot's green light, carrot_functions.py, without its 'or now + 2').
 - both: the launch state takes the lowest other candidate and their stop (lead MPC, cruise, speed caps, approach, E1, its
@@ -45,14 +46,44 @@ acceleration under 0.1 m/s^2) while the lead ahead drives off (log 000007ed 19:4
   the dip about 0.6 s, the driver's accelerator 7.7 s after the lead left); and at once another observed lead (a car comes in),
   the launch state ending (not allowed) or standing again after moving. Losing the lead after it left (20 m away, off to the
   side) does not end it.
-  KOVA: (kova_leadgo1s_1223, janpoo 12/23 09:26:26 '1.B') 따라 출발(섞는 중 포함) 중 모델 10초 뒤 속도 5 m/s 이하(못 씀 포함)가 1.0초
-  이어진 장에서 끝 — 그보다 짧은 흔들림은 이어 감(그동안 지금처럼 모델 후보만 빼고 다른 후보 값·서라), 다시 5 넘으면 시계 처음부터.
+  KOVA: (kova_leadgo1s_1223, janpoo 12/23 09:26:26 '1.B') 따라 출발(섞는 중 포함) 중 모델 10초 뒤 속도 문턱(12/23 '2.B' 부터 3 m/s) 이하(못 씀 포함)가 1.0초
+  이어진 장에서 끝 — 그보다 짧은 흔들림은 이어 감(그동안 지금처럼 모델 후보만 빼고 다른 후보 값·서라), 다시 문턱(3) 넘으면 시계 처음부터.
   다른 차 번호·출발 상태 꺼짐·움직인 뒤 다시 섬은 지금처럼 곧바로 끝.
 - once per stop each, also over a reset (a short brake press); a stop is over once the car moves at MOVED_SPEED.
 - the alert only (kova_drive10_1216, janpoo 2026-12-16 21:35:54 '2. A'): LeadGoState.departed also comes from its own evidence -
   lead_go.alert_lead (the lead seen up to LEAD_GO_ALERT_MAX_DISTANCE_M, LEAD_GO_ALERT_MAX_LATERAL_M aside) leaving LEAD_GO_DEPARTURE_M at
   LEAD_GO_ALERT_DEPARTURE_MPS or more, over a new track number at or beyond the last one (lead_restart.py). Following the lead off,
-  its ends and the launch take the evidence above only, so the target and the stop are as before.
+  its ends and the launch took the evidence above only (the target and the stop as before) until kova_leadgob_1223 (next).
+- following on the alert's thresholds (kova_leadgob_1223, janpoo 2026-12-23 10:42:39 '2.B', 13:34:06 '1. B 2. A'): following the
+  lead off starts on the former evidence or on the alert's thresholds for the same track number (0.5 m/s, 30 m, 1.8 m aside; next),
+  with the model path 10 s ahead over LEAD_GO_MODEL_SPEED, now 3 m/s (11 km/h; carrot's green light 5 m/s before), for
+  LEAD_GO_MODEL_NS; the 1.0 s end (3) takes the same 3 m/s; another car (3) is a new number of the lead seen as far and wide
+  (lead_go.alert_lead; without it the observed lead, as before). Standing, the model saying stop and once per stop as they were; the
+  alert only is now the lead leaving with the path at or under 3 m/s. The reason (log 0851 12/23, kova_video_1223 RESULT 2): the
+  stops of 07:53:07 and 07:55:59 would have gone by themselves 1.1 s and 0.8 s before the driver's accelerator (the replay of this
+  change, kova_leadgob_1223 RESULT 3 and 10: the brakes going about 1.08 s and 0.64 s before the logged movement), the crawling queue
+  of 07:54:29-07:55:01 (stops 6, 7, 8) still not (the lead never stood first, the path under 3 m/s), no start in the two stops where
+  a car came in (07:57:14, 07:58:18).
+  KOVA: (kova_leadgob_1223, janpoo 12/23 10:42:39 '2.B' · 13:34:06 '1. B 2. A') 따라 출발을 켜는 문 = 옛 증거 또는 '앞차 출발' 알림
+  문턱(앞차 0.5 m/s 넘게 3 m·30 m·옆 1.8 m 안)을 같은 번호 앞차로 + 모델 10초 뒤 3 m/s(시속 11 km) 넘게 0.2초, 끄는 문 = 3 m/s
+  이하가 1.0초 이어진 장 · 다른 차 = 넓힌 관찰(30 m·옆 1.8 m) 안 앞차 번호가 바뀜(곧바로 끝) · 서 있음·모델 서라·정차마다 한 번은
+  그대로. 까닭(영상·기록 video_1223 RESULT 2절): 07:53:07·07:55:59 정차가 장푸님 악셀보다 1.1·0.8초 먼저 저절로(이 고침 재생: 브레이크
+  풀림 + 1.2초 움직임 어림이 기록 움직임보다 1.08·0.64초 먼저), 07:55 기어가는 정체 6·7·8번은 B 로도 안 켜짐, 끼어든 12·15번
+  (07:57:14·07:58:18) 안 켜짐.
+- the same number (kova_leadgob_1223, janpoo 2026-12-23 13:34:06 '1. B 2. A'): the alert's own evidence goes on over a new number
+  at or beyond the last one (the radar renumbering the same car as it pulls away), following the lead off does not: its evidence on
+  the alert's thresholds starts over at any new number (lead_restart.LeadDeparture without follow_farther), and a new number that
+  never stood still while we stood does not arm it again. The alert only keeps its evidence over the new number (its rule and once
+  per stop as they were); the end (another number at once, the 1.0 s rule, 10 km/h, the blend) is as above. The reason
+  (kova_leadgob_1223 RESULT, decision 1): on the alert's evidence alone the 12/16 19:19 scene (the lead leaving at 0.8 m/s while
+  drifting 0.2 -> 1.7 m aside, renumbered 6340 -> 6781 -> 6787) let the brakes go for 1.7 s and gripped them again at the next
+  number, and a number flickering every frame (test_lead_go_1207 'track') started it for one frame: a 'Departing After Lead Car'
+  sound without going.
+  KOVA: (kova_leadgob_1223, janpoo 12/23 10:42:39 '2.B' · 13:34:06 '1. B 2. A') 브레이크를 푸는 따라 출발은 같은 번호 앞차가 알림 문턱
+  (0.5 m/s 넘게 3 m·30 m·옆 1.8 m)을 넘을 때만 — 번호가 바뀌면 처음부터(새 번호가 우리가 선 동안 0.5초 서 있지 않았으면 다시 안 섬).
+  '앞차 출발' 알림만(소리)은 지금처럼 더 먼 새 번호를 이어 봄(식·정차마다 한 번 그대로) · 끝 쪽(다른 번호 곧바로·1초·시속 10 km·
+  0.5초 섞기) 그대로. 까닭: 알림 증거만으로는 12/16 19:19 꼴(0.8 m/s 로 옆 0.2→1.7 m 비켜 가며 6340→6781→6787)에 브레이크가 1.7초
+  풀렸다가 다음 번호에서 다시 잡히고, 번호가 한 장씩 흔들리면 '따라 출발' 소리만 나고 안 감.
 Without `lead_go` (None) constrain is as it was.
 
 Standing release confirm (kova_standrelease_1208, janpoo 2026-12-08 10:43:14 decision 1 A, 11:17:09 approved): standing and
@@ -121,14 +152,17 @@ TURN_STRAIGHT_CURVATURE = 1.0 / 100.0
 TURN_EXIT_NS = 500_000_000
 # Following the lead off (kova_leadgo_1207, see above): the model path goes from this planned speed 10 s ahead (m/s, over) for
 # this long; it ends by this speed at the latest, the model candidate coming back over this time.
-# KOVA: 앞차가 떠나고 모델 10초 뒤 속도 > 5 m/s 0.2초면 모델 후보만 빼고 출발, 늦어도 시속 10 km에 0.5초 걸쳐 모델로 돌아옴.
-LEAD_GO_MODEL_SPEED = 5.0
+# KOVA: 앞차가 떠나고 모델 10초 뒤 속도 > 3 m/s(12/23 '2.B', 전 5) 0.2초면 모델 후보만 빼고 출발, 늦어도 시속 10 km에 0.5초 걸쳐 모델로 돌아옴.
+# KOVA kova_leadgob_1223 (janpoo 12/23 10:42:39 '2.B'): 3.0 m/s (11 km/h), the speed of the decision; 5.0 (carrot's green light) before.
+# It is the one threshold of the path going: following's start and its 1.0 s end, and the alert only (the path not going).
+# KOVA: 따라 출발 켜는 문·끄는 문(1초)·알림만의 '모델 길 감' 문턱 하나 — 5 → 3 m/s(시속 11 km).
+LEAD_GO_MODEL_SPEED = 3.0
 LEAD_GO_MODEL_NS = 200_000_000
 LEAD_GO_END_SPEED = 10.0 / 3.6
 LEAD_GO_BLEND_NS = 500_000_000
 # KOVA kova_leadgo1s_1223 (janpoo 12/23 09:26:26 '1.B'): following the lead off (also coming back) ends once the model path 10 s ahead
 # has stayed at or under LEAD_GO_MODEL_SPEED (or unusable) this long, in the frame that reaches it; another car coming in: at once.
-# KOVA: 따라 출발 중 모델 10초 뒤 속도 5 m/s 이하가 이만큼 이어져야 끝(한 장 흔들림에 안 꺼짐) — 다른 차 번호는 곧바로.
+# KOVA: 따라 출발 중 모델 10초 뒤 속도 문턱(지금 3 m/s) 이하가 이만큼 이어져야 끝(한 장 흔들림에 안 꺼짐) — 다른 차 번호는 곧바로.
 LEAD_GO_PATH_LOST_NS = 1_000_000_000
 
 
@@ -214,6 +248,9 @@ class LaunchProfile:
     self.lead_go_departure = LeadDeparture(LEAD_GO_DEPARTURE_M, LEAD_GO_DEPARTURE_MPS)
     # KOVA kova_drive10_1216 (janpoo 12/16 21:35:54 '2. A'): the alert's own evidence (slower, wider, further, over a renumbered lead)
     self.lead_go_alert_departure = LeadDeparture(LEAD_GO_DEPARTURE_M, LEAD_GO_ALERT_DEPARTURE_MPS, follow_farther=True)
+    # KOVA kova_leadgob_1223 (janpoo 12/23 13:34:06 '1. B 2. A'): following's evidence on the alert's thresholds, the same number only
+    # (no follow_farther: a new number starts it over). KOVA: 따라 출발은 알림 문턱을 같은 번호 앞차로만(번호가 바뀌면 처음부터).
+    self.lead_go_same_departure = LeadDeparture(LEAD_GO_DEPARTURE_M, LEAD_GO_ALERT_DEPARTURE_MPS)
     self.lead_go_alerted = self.lead_go_went = False
     self.reset()
 
@@ -262,6 +299,7 @@ class LaunchProfile:
     self.lead_go_path_since: int | None = None
     self.lead_go_departure.reset()
     self.lead_go_alert_departure.reset()  # KOVA kova_drive10_1216
+    self.lead_go_same_departure.reset()  # KOVA kova_leadgob_1223 (13:34:06 '1. B')
     self.lead_go_state = LeadGoState.none
     self.lead_go_model_used: bool | None = None  # None: the planner's own target; else from the candidates apart, the model lowest
 
@@ -428,9 +466,11 @@ class LaunchProfile:
       self._lead_go_end()
       self.lead_go_departure.reset()
       self.lead_go_alert_departure.reset()  # KOVA kova_drive10_1216
+      self.lead_go_same_departure.reset()  # KOVA kova_leadgob_1223 (13:34:06 '1. B')
     if standing:
       self.lead_go_departure.observe(lead, standing)
       self.lead_go_alert_departure.observe(inputs.alert_lead, standing)  # KOVA kova_drive10_1216: 알림만의 관찰
+      self.lead_go_same_departure.observe(inputs.alert_lead, standing)  # KOVA kova_leadgob_1223 (13:34:06 '1. B'): 같은 번호만
     end_speed = inputs.model_end_speed
     path_goes_now = isfinite(end_speed) and end_speed > LEAD_GO_MODEL_SPEED
     if not path_goes_now:
@@ -438,8 +478,11 @@ class LaunchProfile:
     elif self.lead_go_path_since is None:
       self.lead_go_path_since = now_ns
     path_goes = path_goes_now and now_ns - self.lead_go_path_since >= LEAD_GO_MODEL_NS
+    # KOVA kova_leadgob_1223 (janpoo 12/23 10:42:39 '2.B'): another car = a new number of the lead seen as far and wide as the alert's
+    # (without it, the observed lead as before). KOVA: 다른 차 = 넓힌 관찰(30 m·옆 1.8 m) 안 앞차 번호(없으면 옛 관찰).
+    seen = inputs.alert_lead if inputs.alert_lead is not None else lead
     if self.lead_go_following or self.lead_go_blend_since is not None:
-      if lead is not None and lead.track_id != self.lead_go_track:
+      if seen is not None and seen.track_id != self.lead_go_track:
         self._lead_go_end()  # (3) another car came in: the model as it is, at once
       elif path_goes_now:
         self.lead_go_path_lost_since = None
@@ -451,12 +494,19 @@ class LaunchProfile:
         if now_ns - self.lead_go_path_lost_since >= LEAD_GO_PATH_LOST_NS:
           self._lead_go_end()
     if not self.lead_go_following and self.lead_go_blend_since is None and standing and inputs.model_should_stop:
-      if path_goes and not self.lead_go_went and self.lead_go_departure.confirmed:
+      # KOVA kova_leadgob_1223 (janpoo 12/23 10:42:39 '2.B' · 13:34:06 '1. B 2. A'): following starts on the former evidence or the
+      # alert's thresholds for the same number (a new number: from the start), the lead it follows is the one that evidence saw; the
+      # alert only takes the former or the alert's own (over a renumbered lead) as before. KOVA: 따라 출발 = 옛 증거 또는 같은 번호
+      # 알림 문턱 증거, 알림만 = 옛 증거 또는 알림 증거(더 먼 새 번호 이어 봄) 그대로.
+      departed = self.lead_go_departure.confirmed or self.lead_go_alert_departure.confirmed
+      follows = self.lead_go_departure.confirmed or self.lead_go_same_departure.confirmed
+      if path_goes and not self.lead_go_went and follows:
+        evidence = self.lead_go_same_departure if self.lead_go_same_departure.confirmed else self.lead_go_departure
         self.lead_go_following, self.lead_go_went, self.lead_go_alert = True, True, False
-        self.lead_go_track = self.lead_go_departure.track.track_id
+        self.lead_go_track = evidence.track.track_id
       # KOVA kova_drive10_1216 (janpoo 12/16 21:35:54 '2. A'): the alert only also from its own evidence (never a departure)
-      # KOVA: 알림만은 옛 증거 또는 알림 증거(0.5 m/s·옆 1.8 m·30 m·이어 봄)로 — 따라 출발은 위 옛 증거만
-      elif not path_goes and not self.lead_go_alerted and (self.lead_go_departure.confirmed or self.lead_go_alert_departure.confirmed):
+      # KOVA: 알림만은 옛 증거 또는 알림 증거(0.5 m/s·옆 1.8 m·30 m·이어 봄)로 — 12/23 '1. B' 부터 따라 출발은 같은 번호 증거
+      elif not path_goes and not self.lead_go_alerted and departed:
         self.lead_go_alerted = self.lead_go_alert = True
     if self.lead_go_following and v_ego >= LEAD_GO_END_SPEED:
       # (2) the model candidate comes back over LEAD_GO_BLEND_NS from what we gave in the frame before
