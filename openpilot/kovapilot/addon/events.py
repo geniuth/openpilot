@@ -148,8 +148,10 @@ def kova_events() -> dict:
 
     # KOVA kova_leadgo_1207 (janpoo 12/07 21:03:20 D, 21:15:15 승인): standing behind a lead that left (3 m, 1 m/s) while the model says
     # stop: the model path 10 s ahead does not go, so only this alert (no departure), or it goes, so the car follows the lead off without
-    # the model candidate (kovapilot/longitudinal/launch_profile.py); each once per stop (longitudinalPlan.kovaLeadGo, selfdrived).
-    # KOVA: 앞차 출발(알림만)·앞차 따라 출발 — 정차마다 한 번, 작은 알림·소리 한 번.
+    # the model candidate (kovapilot/longitudinal/launch_profile.py). Since kova_leadalert_1223 (janpoo 12/23 19:02:35, 19:21:14 'B')
+    # selfdrived gives only 'Lead Car Departed', once per stop, when either state (longitudinalPlan.kovaLeadGo 1 or 2) lasted 3.0 s with
+    # the car still standing (kovapilot/bridges/lead_go_alert.py); 'Departing After Lead Car' stays defined, unused.
+    # KOVA: 앞차 출발 — 떠남 칸(알림만·따라 출발)이 3초 이어지고 그동안 서 있을 때만 정차마다 한 번. 앞차 따라 출발은 안 띄움(정의만 남음).
     EventName.kovaLeadDeparted: {
       ET.WARNING: Alert(
         "Lead Car Departed",

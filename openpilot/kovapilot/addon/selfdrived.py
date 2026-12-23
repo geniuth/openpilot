@@ -24,6 +24,7 @@ from openpilot.kovapilot.bridges.auto_engage_runtime import (QUIET_BRAKE_ALERT_T
                                                              without_brake_sounds, without_engage_sound)
 from openpilot.kovapilot.bridges.driver_monitoring import monitoring_is_disabled
 from openpilot.kovapilot.bridges.steer_stop_warning import SteerStopWarning, end_stop_alerts  # KOVA kova_steerfix_1223, 1223c
+from openpilot.kovapilot.bridges.lead_go_alert import LeadDepartedAlert  # KOVA kova_leadalert_1223: '앞차 출발' 은 못 따라갔을 때만
 from openpilot.kovapilot.lateral.auto_lane_change import lane_change_blocked_alert
 from openpilot.kovapilot.longitudinal.launch_profile import LeadGoState, lead_go_event  # KOVA kova_leadgo_1207: 앞차 떠남 알림
 from openpilot.kovapilot.models.small_first import small_model_first_running  # KOVA kova_smallfirst_1217
@@ -124,6 +125,11 @@ class SelfdriveDAddon:
   # KOVA: 콤마 조향 멈춤 한 규칙(_kova_init 에서 만듦) · 이번 걸음 상태 기계 전 크루즈 상태
   steer_stop: SteerStopWarning | None = None
   kova_state_before = None
+  # KOVA kova_leadalert_1223 (janpoo 12/23 19:02:35 · 19:21:14 'B'): the 'Lead Car Departed' rule (made in _kova_init; a SelfdriveD made
+  # without __init__ has none = the alerts of lead_go_event as before) and the vEgo of this step's carState (data_sample, with its time)
+  # KOVA kova_leadalert_1223: '앞차 출발' 규칙(_kova_init 에서 만듦, 없으면 옛 알림 그대로) · 이번 걸음 carState 의 vEgo
+  lead_departed: LeadDepartedAlert | None = None
+  car_state_v_ego = 0.0
 
   def _kova_init(self) -> None:
     """Right after the stock StateMachine (as these were in SelfdriveD.__init__)."""
@@ -154,6 +160,10 @@ class SelfdriveDAddon:
     self.big_model_park_hold = BigModelParkHold()
     # KOVA kova_steerfix_1223: the comma steering stop rule (bridges/steer_stop_warning.py); a dashcam (passive) does not steer
     self.steer_stop = None if self.CP.passive else SteerStopWarning()
+    # KOVA kova_leadalert_1223 (janpoo 12/23 19:02:35 · 19:21:14 'B'): 'Lead Car Departed' only when the car did not start with the lead
+    # (bridges/lead_go_alert.py) / '앞차 출발' 은 떠남 칸이 3초 이어지고 그동안 서 있을 때만, '앞차 따라 출발' 은 안 띄움
+    self.lead_departed = LeadDepartedAlert()
+    self.car_state_v_ego = 0.0
 
   def _kova_small_first_loading(self, loading: bool) -> bool:
     """KOVA kova_smallfirst_1217 (janpoo 12/17 08:08:24 D1, D4): ChestnutLoading as update_events takes it. With the small model first
@@ -261,10 +271,17 @@ class SelfdriveDAddon:
 
   def _kova_lead_go(self) -> None:
     # KOVA kova_leadgo_1207 (janpoo 12/07 21:03:20 D, 21:15:15 승인): the planner's state for a lead that left while the model said
-    # stop (kovapilot/longitudinal/launch_profile.py) alerts once as it changes to 1 (the alert only) or to 2 (following it off);
-    # the planner gives each at most once per stop. KOVA: 앞차 떠남 칸이 1·2로 바뀌는 순간에만 알림 한 번.
+    # stop (kovapilot/longitudinal/launch_profile.py: 1 the alert only, 2 following it off; each at most once per stop); lead_go_event gives
+    # the moment it changes to 1 or 2.
+    # KOVA kova_leadalert_1223 (janpoo 12/23 19:02:35 · 19:21:14 'B'): following the lead off sounds nothing; 'Lead Car Departed' comes once
+    # per stop when that state stayed 1 or 2 for 3.0 s with the car under MOVED_SPEED (bridges/lead_go_alert.py: the moment it changes
+    # starts the clock over). A SelfdriveD made without __init__ (no rule) alerts as before, once as it changes to 1 or 2.
+    # KOVA: 따라 출발 소리 0 · '앞차 출발' 은 떠남 칸이 같은 1·2 로 3초 이어지고 그동안 초속 0.3 m 밑일 때 정차마다 한 번(바뀌는 순간 = 시계 새로).
     lead_go = self.sm['kovaLongitudinalPlan'].kovaLeadGo  # KOVA kova_up10_1215 5부 B
-    if (lead_go_alert := lead_go_event(self.lead_go_prev, lead_go)) is not None:
+    lead_go_alert = lead_go_event(self.lead_go_prev, lead_go)
+    if self.lead_departed is not None:
+      lead_go_alert = self.lead_departed.update(lead_go, lead_go_alert is not None, self.car_state_v_ego, self.car_state_mono)
+    if lead_go_alert is not None:
       self.events.add(lead_go_alert)
     self.lead_go_prev = lead_go
 
@@ -355,6 +372,7 @@ class SelfdriveDAddon:
   def _kova_car_state_mono(self, car_state_msg) -> None:
     if car_state_msg:
       self.car_state_mono = car_state_msg.logMonoTime
+      self.car_state_v_ego = car_state_msg.carState.vEgo  # KOVA kova_leadalert_1223: the same carState's speed (_kova_lead_go)
 
   def _kova_panda_steps(self, disallowed: bool) -> None:
     # KOVA kova_lcfix_1203 (PANDA_DISALLOWED_STEPS): only with our longitudinal active (not preEnabled) and a pandaStates
