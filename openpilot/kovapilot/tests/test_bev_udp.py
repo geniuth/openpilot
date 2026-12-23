@@ -383,7 +383,7 @@ def test_gps_needs_fresh_fix():
   assert bev_udp.gps_fields(msgs, 5_000_000_000, {"gpsLocationExternal": 1_000_000_000}) is None   # 4 s old
 
 
-def test_process_runs_only_on_a_volkswagen_onroad():
+def test_process_runs_on_any_car_onroad():
   from opendbc.car.structs import car
   try:
     from openpilot.system.manager.process_config import managed_processes
@@ -391,8 +391,19 @@ def test_process_runs_only_on_a_volkswagen_onroad():
     pytest.skip(str(e))
   for name in ("bev_udp", "bev_video"):
     proc = managed_processes[name]
-    CP = car.CarParams.new_message()
-    CP.brand = "volkswagen"
-    assert proc.should_run(True, None, CP) and not proc.should_run(False, None, CP)
-    CP.brand = "hyundai"
-    assert not proc.should_run(True, None, CP)
+    for brand in ("volkswagen", "hyundai", "toyota"):
+      CP = car.CarParams.new_message()
+      CP.brand = brand
+      assert proc.should_run(True, None, CP) and not proc.should_run(False, None, CP)
+
+
+def test_hyundai_rear_cells_become_side_objects():
+  def cell(detected, distance):
+    return SimpleNamespace(detected=detected, distance=distance)
+
+  cells = SimpleNamespace(available=True, fresh=True, hdaIcon=2, leftRear=cell(True, 5.4), rightRear=cell(False, 3.0))
+  # its front 5.4 m behind our rear bumper, 4.6 m long: its rear end 10 m behind, 40 units under level
+  assert bev_udp.rear_cell_side(SimpleNamespace(sideCells=cells)) == [["L", 0, 0, 200, bev_udp.SIDE_LEVEL - 40]]
+  cells.fresh = False
+  assert bev_udp.rear_cell_side(SimpleNamespace(sideCells=cells)) == []
+  assert bev_udp.rear_cell_side(SimpleNamespace()) == []  # other cars

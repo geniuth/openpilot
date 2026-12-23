@@ -77,10 +77,6 @@ def navigation(started: bool, params: Params, CP: car.CarParams) -> bool:
   # follow the KOVA switch (off: never started, no map tiles fetched). KOVA: navd·mapsd 는 KOVA 스위치를 따름(꺼 둠 — 안 띄움, 지도 받기 0).
   return started and navigation_enabled(params)
 
-def volkswagen_onroad(started: bool, params: Params, CP: car.CarParams) -> bool:
-  # KOVA VW MEB: the ID.4 BEV app / Navdy HUD feed (kovapilot/hud/bev_udp.py) runs only on a VW while onroad
-  return started and CP.brand == "volkswagen"
-
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
@@ -143,10 +139,11 @@ procs = [
   PythonProcess("pigeond", "openpilot.system.ubloxd.pigeond", ublox, enabled=COMMA_HARDWARE),
   PythonProcess("plannerd", "openpilot.selfdrive.controls.plannerd", not_long_maneuver),
   PythonProcess("navcamd", "openpilot.kovapilot.navigation.navcamd", only_onroad),
-  # KOVA VW MEB: ID.4 BEV app + Navdy HUD feed, UDP 5770 at the modelV2 rate; /data/bev_udp.json "enabled" turns it off
-  PythonProcess("bev_udp", "openpilot.kovapilot.hud.bev_udp", volkswagen_onroad, enabled=COMMA_HARDWARE),
-  # KOVA VW MEB: road camera video for the app's reality view, TCP 5773, idle without a phone; "video": false turns it off
-  PythonProcess("bev_video", "openpilot.kovapilot.hud.bev_video", volkswagen_onroad, enabled=COMMA_HARDWARE),
+  # KOVA: bird's-eye view feed for KovaLink, the ID.4 BEV app and the Navdy HUD, UDP 5770 at the modelV2 rate, and the CAN setup
+  # for it, UDP 5774 (hud/can_learn.py), any car; /data/bev_udp.json "enabled" turns it off
+  PythonProcess("bev_udp", "openpilot.kovapilot.hud.bev_udp", only_onroad, enabled=COMMA_HARDWARE),
+  # KOVA: road camera video for the phone's own recognition, TCP 5773, any car, idle without a phone; "video": false turns it off
+  PythonProcess("bev_video", "openpilot.kovapilot.hud.bev_video", only_onroad, enabled=COMMA_HARDWARE),
   PythonProcess("maneuversd", "openpilot.tools.longitudinal_maneuvers.maneuversd", long_maneuver),
   PythonProcess("lateral_maneuversd", "openpilot.tools.lateral_maneuvers.lateral_maneuversd", lat_maneuver),
   PythonProcess("radard", "openpilot.selfdrive.controls.radard", only_onroad),

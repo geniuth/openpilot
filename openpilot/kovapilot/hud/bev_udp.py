@@ -1,4 +1,4 @@
-"""ID.4 BEV app (kr.geniu.id4bev) live feed over UDP: the Navdy HUD and the BEV screen on the phone.
+"""Bird's-eye view live feed over UDP: KovaLink's driving screen, the ID.4 BEV app (kr.geniu.id4bev) and the Navdy HUD.
 
 Each new modelV2 frame (20 Hz) is sent as one datagram: b"B1" + zlib(JSON), the same JSON line the
 replay files hold (geniuth/id4-bev README, protocol v1). The phone app draws it and relays it to the
@@ -10,7 +10,11 @@ written by the same author. Carrot-only inputs are replaced with kovapilot servi
 - carrotMan -> kovaNavigation (road limit, section) + kovaCameraEvents (cameras, speed bumps);
 - carState.fuelGauge (not set by this carstate) -> Motor_16 MO_Energieinhalt_BMS / 77 kWh from raw CAN.
 - "rl" (radar objects by lane, with cut-ins) is made here (LaneLeads): this radarState has no per-lane lists.
+- "can" and the switches carState does not read come from the car's own CAN, found once per car (hud/can_learn.py).
 Display only: it reads, never sends CAN or changes control.
+
+Any car: carState, radar, model and navigation come from the common services. The fixed raw CAN decoders below (StockCan)
+are VW MEB and run on those cars only; Hyundai's rear cells (carState.sideCells) go out in the same "side" list.
 
 Where to send:
 - the Wi-Fi default gateway: with the comma on the phone's hotspot, that is the phone;
@@ -56,6 +60,8 @@ CAN_BUS_CAM = 2
 # b7 lateral (128 = center). Sent per object as [lane, b2, b7 - 128, b3, position raw].
 SIDE_ADDR = 589
 SIDE_BUS = CAN_BUS_CAM
+SIDE_LEVEL, SIDE_UNITS_PER_M = 418, 4.0
+REAR_CELL_CAR_LENGTH = 4.6  # m, assumed
 SIDE_SLOTS = ((16, "L"), (24, "L"), (32, "E"), (40, "E"), (48, "R"), (56, "R"))
 
 # MEB_Camera_01 (0x183 = 387, camera bus): Lane_Left_Type 376|8, Lane_Right_Type 504|8.
@@ -228,7 +234,7 @@ def build_frame(msgs, t, side, stock=None, nav=None, gps=None, lane_leads=None):
   aol = lat_active and not enabled
   if ss is not None:
     ego["eng"] = int(enabled)
-    ego["lon"] = int(enabled)   # VW MEB 는 openpilot 이 종방향을 맡으므로 작동 = 롱컨 작동
+    ego["lon"] = int(enabled)   # 작동 중이면 가감속도 맡는다(openpilot 롱컨이거나 순정 크루즈)
     ego["lat"] = int(bool(_get(ss, "active", False)) or lat_active)
   ego["aol"] = int(aol)
   f = {"t": round(t, 3), "ego": ego}
@@ -716,15 +722,31 @@ def gps_fields(msgs, now_mono_ns, mono_times):
   return None
 
 
-def _acc_bus(params):
-  """MEB_ACC_01 bus the same way carstate picks it: gateway harness -> camera bus, otherwise PT bus."""
+def _car_params(params):
   from opendbc.car.structs import car
   import openpilot.cereal.messaging as messaging
   raw = params.get("CarParams")
-  if not raw:
-    return None
-  cp = messaging.log_from_bytes(raw, car.CarParams)
+  return messaging.log_from_bytes(raw, car.CarParams) if raw else None
+
+
+def _acc_bus(cp):
+  """MEB_ACC_01 bus the same way carstate picks it: gateway harness -> camera bus, otherwise PT bus."""
   return CAN_BUS_CAM if str(cp.networkLocation) == "gateway" else CAN_BUS_PT
+
+
+def rear_cell_side(cs):
+  """Hyundai CAN-FD rear cells (carState.sideCells) as "side" rows, [] on cars without them or while they are not trusted.
+  The cell distance runs from our rear bumper back to the other car's front; the row holds where its rear end is."""
+  from openpilot.kovapilot.lateral.auto_lane_change import rear_cell, side_cells_trusted
+  if not side_cells_trusted(cs):
+    return []
+  out = []
+  for side, lane in ((0, "L"), (1, "R")):
+    cell = rear_cell(cs, side)
+    distance = _f(_get(cell, "distance", -1.0), -1.0)
+    if bool(_get(cell, "detected", False)) and 0.0 <= distance <= 25.0:
+      out.append([lane, 0, 0, 200, int(round(SIDE_LEVEL - (distance + REAR_CELL_CAR_LENGTH) * SIDE_UNITS_PER_M))])
+  return out
 
 
 def main():
@@ -733,14 +755,19 @@ def main():
   from openpilot.common.swaglog import cloudlog
   from openpilot.selfdrive.pandad import can_capnp_to_list
 
+  from openpilot.kovapilot.hud import can_learn
+
   params = Params()
   bev = BevUdp()
-  stock = StockCan()
+  stock = None  # VW only
+  learn = None  # once CarParams are known
+  server = None
+  next_server = 0.0
   cameras = CameraTracker()
   lane_leads = LaneLeads()
   sm = messaging.SubMaster(list(SERVICES))
   can_sock = messaging.sub_sock("can", conflate=False, timeout=0)
-  acc_bus_known = False
+  car_known = False
   next_params = 0.0
   last_model_frame = -1
   last_camera_frame = -1
@@ -750,29 +777,51 @@ def main():
     started = time.monotonic()
     try:
       bev.step(started)
-      if not acc_bus_known and started >= next_params:
+      if server is None and started >= next_server:
+        next_server = started + PARAMS_REFRESH_S
+        try:
+          server = can_learn.LearnServer(bev._on_wifi)
+        except OSError as e:
+          cloudlog.warning(f"bev_udp: CAN setup port: {e}")
+      if not car_known and started >= next_params:
         next_params = started + PARAMS_REFRESH_S
-        bus = _acc_bus(params)
-        if bus is not None:
-          stock.acc_bus = bus
-          acc_bus_known = True
+        cp = _car_params(params)
+        if cp is not None:
+          vw = cp.brand == "volkswagen"
+          stock = StockCan(_acc_bus(cp)) if vw else None
+          learn = can_learn.CanLearn(str(cp.carFingerprint), builtin=vw)
+          car_known = True
       sm.update(0)
       if sm.recv_frame["kovaCameraEvents"] > last_camera_frame:
         last_camera_frame = sm.recv_frame["kovaCameraEvents"]
         cameras.feed(sm["kovaCameraEvents"], started)
       cameras.step(_f(_get(sm["carState"], "vEgo", 0.0)) if sm.seen["carState"] else 0.0, started - last_step, started)
       last_step = started
+      if server is not None:
+        server.step(learn, started)
       if bev.enabled:
+        cs = sm["carState"] if sm.seen["carState"] else None
         strs = messaging.drain_sock_raw(can_sock, wait_for_one=False)
-        if strs:
-          stock.feed(can_capnp_to_list(strs), started)
+        if strs and (stock is not None or (learn is not None and (learn.listening or learn.reader.wanted))):
+          can_list = can_capnp_to_list(strs)
+          if stock is not None:
+            stock.feed(can_list, started)
+          if learn is not None:
+            learn.feed(can_list, started)
+        if learn is not None:
+          learn.step(started, cs, sm.seen["selfdriveState"] and sm["selfdriveState"].enabled)
         if sm.recv_frame["modelV2"] > last_model_frame and sm.seen["modelV2"] and sm.seen["carState"]:
           last_model_frame = sm.recv_frame["modelV2"]
           msgs = {name: sm[name] for name in SERVICES if sm.seen[name]}
           gps = gps_fields(msgs, time.monotonic_ns(), {n: sm.logMonoTime[n] for n in ("gpsLocationExternal", "gpsLocation")})
           rl = lane_leads.update(sm.logMonoTime["modelV2"] / 1e9, msgs, _f(_get(sm["carState"], "vEgo", 0.0)))
-          frame = build_frame(msgs, sm.logMonoTime["modelV2"] / 1e9, stock.side_now(started), stock.stock_now(started),
+          side = stock.side_now(started) if stock is not None else rear_cell_side(cs)
+          frame = build_frame(msgs, sm.logMonoTime["modelV2"] / 1e9, side, stock.stock_now(started) if stock is not None else None,
                               nav_fields(msgs.get("kovaNavigation"), cameras), gps, rl)
+          if learn is not None:
+            # changing lanes moves the lanes under the tracked cars: no blind-spot evidence then
+            learn.step(started, cs, sm["selfdriveState"].enabled, None if cs.leftBlinker or cs.rightBlinker else rl, fresh_leads=True)
+            can_learn.merge_into_frame(frame, learn.values(started), learn, bool(cs.doorOpen))
           motion = motion_fields(msgs, sm.logMonoTime["deviceMotion"])
           if motion is not None:
             frame["mo"] = motion
