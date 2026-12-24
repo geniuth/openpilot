@@ -386,7 +386,7 @@ def main(demo=False):
 
   DH = DesireHelper()
   ALC, NB, LCN = kova.lane_parts(CP, params, AutoLaneChange, NavBlinker, LaneCentering)  # KOVA
-  kova_curvature = kova.LaneCurvature()  # KOVA lane centering, curve assist, return, settle
+  kova_curvature = kova.LaneCurvature(CP)  # KOVA lane centering, lane guard, curve assist, return, settle
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame

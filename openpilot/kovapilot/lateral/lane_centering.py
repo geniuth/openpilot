@@ -886,16 +886,21 @@ class LaneCentering:
     self.poll_setting()
     if self.setting != SETTING_ON and not self.low_active():
       return self.step_off()
+    if len(model.laneLines) < 3 or len(model.laneLineProbs) < 3:
+      return self.step_off(lat_active=bool(sm["carControl"].latActive))
+    # steering.lane_centering_low: broken model output ramps it out over 3 s (as the prototype replay checked it)
+    self.shape_ok = model_shape_ok(model) if self.low_active() else True
+    return self.step(self.model_inputs(sm, model, CS, lane_change_state, alc, v_ego, kova_meta))
+
+  @staticmethod
+  def model_inputs(sm, model, CS, lane_change_state, alc, v_ego: float, kova_meta=None) -> Inputs:
+    """This frame's Inputs (update_modeld's arguments; kova_id4laneguard_1224: lane_guard reads the same)."""
     from openpilot.cereal import log
     meta = model.meta
     lines = model.laneLines
     probs = list(model.laneLineProbs)
     desire_state = list(meta.desireState)
-    if len(lines) < 3 or len(probs) < 3:
-      return self.step_off(lat_active=bool(sm["carControl"].latActive))
-    # steering.lane_centering_low: broken model output ramps it out over 3 s (as the prototype replay checked it)
-    self.shape_ok = model_shape_ok(model) if self.low_active() else True
-    i = Inputs(
+    return Inputs(
       lat_active=bool(sm["carControl"].latActive),
       v_ego=float(v_ego),
       steering_pressed=bool(CS.steeringPressed),
@@ -914,7 +919,6 @@ class LaneCentering:
       path_x=_arr(model.position.x), path_y=_arr(model.position.y),
       memo={},  # KOVA kova_cpuopt4_1207: one per model frame (Sample.memo)
     )
-    return self.step(i)
 
   def step_off(self, lat_active: bool = False) -> float:
     self.centering = Centering(self.dt)
