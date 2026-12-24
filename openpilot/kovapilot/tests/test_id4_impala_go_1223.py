@@ -18,6 +18,8 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import Longi
 from openpilot.selfdrive.modeld.constants import ModelConstants
 
 CONFIRM = 5  # frames, DEPARTURE_CONFIRM_NS
+# KOVA kova_id4jam_1224: 12.5 m planned: under the 15 m from which the lead has left sooner (test_id4_jam_follow_1224)
+SHORT_PATH = lambda t, v: (True, 0.0, 2.5)  # noqa: E731
 DIST = lambda end: end * 5.0  # noqa: E731  m the scene's speed plan goes in 10 s from a standstill (0 -> end m/s)
 
 
@@ -48,8 +50,8 @@ def following(rows):
 
 
 def test_the_values():
-  assert MEB_LEAD_GO_RULE == LeadGoRule(1.0, 0.7, True, 6.0, 3.0, 200_000_000, True)
-  assert LeadGoRule() == LeadGoRule(LEAD_GO_DEPARTURE_M, LEAD_GO_DEPARTURE_MPS, False, None, 0.0, None, False)
+  assert MEB_LEAD_GO_RULE == LeadGoRule(1.0, 0.7, True, 6.0, 3.0, 200_000_000, True, (15.0, 0.3, 0.5), 0.5, (25.0, 5.0))  # kova_id4jam_1224
+  assert LeadGoRule() == LeadGoRule(LEAD_GO_DEPARTURE_M, LEAD_GO_DEPARTURE_MPS, False, None, 0.0, None, False, None, None, None)
   reaction = LAUNCH_PROFILE[log.LongitudinalPersonality.standard]
   assert LaunchProfile(reaction).reaction is reaction
   p = LaunchProfile(reaction, MEB_LEAD_GO_RULE)
@@ -60,7 +62,7 @@ def test_the_values():
 
 @pytest.mark.parametrize("level", scene.LEVELS)
 def test_starts_a_metre_after_the_lead_left(meb, level):
-  rows = meb(level=level)
+  rows = meb(level=level, model=SHORT_PATH)
   k = following(rows)
   left = next(i for i in range(400) if (ld := scene.scene_lead(i * DT_MDL))["x"] - scene.STAND_D >= 1.0 and ld["v"] >= 0.7)
   assert k == left + CONFIRM
@@ -85,7 +87,7 @@ def test_a_crawling_queue(monkeypatch, meb):
   lambda t: queue(t, until=0.7),                                     # 0.84 m, then it stopped
 ])
 def test_not_a_queue_that_leaves(meb, lead):
-  rows = meb(lead=lead, model=lambda t, v: (True, 0.0, 9.0), seconds=6.0)
+  rows = meb(lead=lead, model=SHORT_PATH, seconds=6.0)
   assert following(rows) is None and all(r["stop"] for r in rows)
 
 
@@ -101,12 +103,12 @@ def test_the_model_stays_at_a_red_light(meb, end):
 
 
 def test_the_path_ends_it_at_once_and_a_new_departure_starts_again(meb):
-  k = following(meb())
+  k = following(meb(model=SHORT_PATH))
   t_end = (k + 10) * DT_MDL
   # down to 4 m it goes on, 2.5 m: the model's stop in that frame
-  rows = meb(model=lambda t, v: (True, 0.02, 0.8 if t >= t_end - 1e-9 else 6.0))
+  rows = meb(model=lambda t, v: (True, 0.02, 0.8 if t >= t_end - 1e-9 else 2.5))
   assert all(r["lg"] == LeadGoState.following for r in rows[k:])
-  rows = meb(model=lambda t, v: (True, 0.02, 0.5 if t_end - 1e-9 <= t < t_end + 0.05 - 1e-9 else 6.0))
+  rows = meb(model=lambda t, v: (True, 0.02, 0.5 if t_end - 1e-9 <= t < t_end + 0.05 - 1e-9 else 2.5))
   assert rows[k + 10]["stop"] and rows[k + 10]["src"] == LongitudinalPlanSource.e2e
   again = k + 11 + scene.first(rows[k + 11:], lambda r: r["lg"] == LeadGoState.following)
   assert rows[again]["d"] - rows[k + 10]["d"] >= 1.0 and again - (k + 10) >= CONFIRM

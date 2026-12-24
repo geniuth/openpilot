@@ -23,7 +23,9 @@ from openpilot.kovapilot.longitudinal.free_accel import FreeRoadRaise, hold_reas
 from openpilot.kovapilot.longitudinal.follow_boost import FollowBoost
 # KOVA kova_leadgo_1207 (janpoo 12/07 21:03:20 D, 21:15:15 승인): the candidates apart for following the lead off (launch.constrain)
 # KOVA: 앞차 따라 출발에 모델 후보와 나머지 후보를 따로 넘김
-from openpilot.kovapilot.longitudinal.launch_profile import LeadGoInputs
+from openpilot.kovapilot.longitudinal.launch_profile import MOVED_SPEED, LeadGoInputs
+from openpilot.kovapilot.longitudinal.jam_follow import JamFollow  # KOVA kova_id4jam_1224: MEB 정체 따라가기
+from openpilot.kovapilot.longitudinal.stock_plan import jam_follow  # KOVA kova_id4jam_1224
 from openpilot.kovapilot.longitudinal.stopped_scc_lead import BrakeRelease, StoppedLeadBrake
 from openpilot.kovapilot.longitudinal.stock_plan import stock_plan_only  # KOVA kova_teslalongimpl_1210: 테슬라는 순정 계획기만
 from openpilot.kovapilot.longitudinal.stock_plan import official_plan  # KOVA kova_id4official_1222: MEB 는 공식 1.0 + 감속 목표만
@@ -133,6 +135,19 @@ class PlannerAddon:
     # KOVA: 감속 쪽(상한·성향 감속 한도·E1·먼 앞차)은 콤마 종방향 차 전부 — 테슬라도 MPC 무게·가속 한도 순정·빈 길 가속 0 은 그대로.
     self.kova_stock_decel = self.kova_stock_plan and not decel_targets(CP)
     self.kova_stock_slowing = self.kova_stock_decel or self.kova_official_plan  # KOVA kova_id4official_1222: all of the slowing side but the caps
+
+    self.kova_jam = JamFollow(dt) if jam_follow(CP) else None  # KOVA kova_id4jam_1224: None = 그대로(MEB 아님)
+
+  def _kova_jam_follow(self, sm, personality):
+    """KOVA kova_id4jam_1224 (geniu 12/24 '막히는 구간에서는 앞차를 7~8m 간격으로 잘 따라가게 해줘'): the lead MPC's following time in a traffic jam
+    (longitudinal/jam_follow.py) as its keyword, {}: the personality's. Once a frame, before the MPC. KOVA: 정체에서만 앞차 MPC 시간 간격을 줄임."""
+    if self.kova_jam is None:
+      return {}
+    path = sm['modelV2'].position.x
+    self.kova_jam.update(sm['radarState'].leadOne, sm['carState'].vEgo, float(path[-1]) if len(path) else float('nan'),
+                         enabled=not sm['controlsState'].forceDecel)
+    t_follow = self.kova_jam.t_follow(get_T_FOLLOW(self._kova_gap_personality(personality)))
+    return {} if t_follow is None else {'t_follow': t_follow}
 
   def _kova_lane_change_plan(self, sm, lane_change_speed, now_ns, v_cruise, personality, reset_state):
     # KOVA: fit the speed to the gap in the target lane while the turn signal waits (kovapilot/longitudinal/lane_change_speed.py)
@@ -369,10 +384,24 @@ class PlannerAddon:
     # of the others apart, the launch state follows a lead that left while the model says stop once the model path 10 s ahead goes
     # too, without the model candidate (the others win as they are), and the plan source is theirs then (launch_profile.py).
     # KOVA: 앞차가 떠나고 모델 10초 길도 가면 모델 후보만 빼고 출발(다른 후보의 서라·감속은 그대로), 출처도 그 후보 것.
+    # KOVA kova_id4jam_1224: in a traffic jam a mild slowing down of the model goes up to the lead MPC's (jam_follow.py). A stop of the
+    # model on a standing car stays: following the lead off decides there, with the model as it is until the car rolls.
+    # KOVA: 정체에서 모델의 약한 감속만 앞차 MPC 값까지. 서 있을 때 모델의 '서라'는 그대로(출발 판단은 앞차 따라 출발이).
+    model = candidates[2]
+    if self.kova_jam is not None:
+      standstill = sm['carState'].standstill
+      accel, stop = self.kova_jam.lift(model[0], model[2], candidates[0][0], standstill)
+      if (accel, stop) != (model[0], model[2]):
+        candidates[2] = (accel, model[1], stop)
+        output_a_target = min(c[0] for c in candidates)
+        self.output_should_stop = any(c[2] for c in candidates)
+        if not standstill and sm['carState'].vEgo >= MOVED_SPEED:
+          model = candidates[2]
+        self.mpc.source = min(candidates, key=lambda c: c[0])[1]
     if launch_runs:
       others = candidates[:2] + candidates[3:]
       others_low = min(others, key=lambda c: c[0])
-      lead_go = LeadGoInputs(candidates[2][0], candidates[2][2], others_low[0], any(c[2] for c in others))
+      lead_go = LeadGoInputs(model[0], model[2], others_low[0], any(c[2] for c in others))
       output_a_target, self.output_should_stop = launch.constrain(
         sm, now_ns=now_ns, reset_state=reset_state, should_stop=self.output_should_stop,
         target_accel=output_a_target, previous_accel=a_prev, dt=self.dt, lead_go=lead_go,
@@ -380,6 +409,8 @@ class PlannerAddon:
       if launch.lead_go_model_used is not None:
         self.mpc.source = LongitudinalPlanSource.e2e if launch.lead_go_model_used else others_low[1]
       self.kova_lead_go = launch.lead_go_state
+      if self.kova_jam is not None:  # KOVA kova_id4jam_1224: the model candidate comes back without a step. KOVA: 출발이 끝날 때 계단 없이
+        output_a_target = self.kova_jam.hand_over(output_a_target, others_low[0], a_prev, launch.lead_go_model_used is not None, now_ns)
     else:
       self.kova_lead_go = 0
     return output_a_target

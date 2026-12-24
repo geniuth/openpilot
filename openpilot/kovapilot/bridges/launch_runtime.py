@@ -33,6 +33,17 @@ def model_end_distance(sm) -> float:
   return float(x[ModelConstants.IDX_N - 1])
 
 
+# KOVA kova_id4jam_1224: first in line at a light: no lead (radar or camera) within this far
+FIRST_IN_LINE_M = 25.0
+
+
+def first_in_line(sm, now_ns: int) -> bool:
+  """kova_id4jam_1224: radard sees no lead ahead within FIRST_IN_LINE_M; not with a stale or faulty radarState."""
+  if not fresh_message(sm, now_ns, "radarState") or any(sm["radarState"].radarErrors.to_dict().values()):
+    return False
+  return not any(lead.present and not lead.dRel > FIRST_IN_LINE_M for lead in (sm["radarState"].leadOne, sm["radarState"].leadTwo))
+
+
 class LaunchRuntime:
   """The launch from a standstill and leaving a turn (kovapilot/longitudinal/launch_profile.py) in plannerd: follows the
   driving personality every frame, and is allowed only while openpilot longitudinal drives in Drive without driver pedals.
@@ -129,7 +140,8 @@ class LaunchRuntime:
     if lead_go is not None:
       # KOVA kova_drive10_1216 (janpoo 12/16 21:35:54 '2. A'): + the lead seen for the 'lead departed' alert only
       alert_lead = self._observation(sm, now_ns, LEAD_GO_ALERT_MAX_DISTANCE_M, LEAD_GO_ALERT_MAX_LATERAL_M) if allowed else None
-      lead_go = lead_go._replace(model_end_speed=model_end_speed(sm), model_end_distance=model_end_distance(sm), alert_lead=alert_lead)
+      lead_go = lead_go._replace(model_end_speed=model_end_speed(sm), model_end_distance=model_end_distance(sm), alert_lead=alert_lead,
+                                 first_in_line=allowed and self.lead_go_only and first_in_line(sm, now_ns))
     out = self.profile.constrain(
       self._observation(sm, now_ns) if allowed else None, allowed=allowed, standing=standing, v_ego=state.vEgo,
       should_stop=should_stop, target_accel=target_accel, previous_accel=previous_accel, now_ns=now_ns, dt=dt,
