@@ -65,6 +65,14 @@ CLOCKTZ_TEXTS_1225 = (
   ("시계는 comma의 시간대를 따릅니다.", "시계는 '시계 시간대' 설정을 따릅니다."),
   ("The clock follows the comma's time zone.", "The clock follows the Clock time zone setting."),
 )
+# KOVA kova_minspeed_1227 (janpoo 12/27 14:47:03 '1. A 2. A'): the choices of '앞차 없이 켜는 속도' up to 60 - (the old words, the new words) of its options and option titles,
+# put back before the hash. KOVA: '앞차 없이 켜는 속도' 고를 값 60 까지 — 옛 글·새 글 되돌리고 해시.
+MINSPEED_TEXTS_1227 = (
+  ('"options": [0, 5, 10, 15, 20, 25, 30, 35, 40],', '"options": [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60],'),
+  ('"40": {"ko": "시속 40 km", "en": "40 km/h"}},',
+   '"40": {"ko": "시속 40 km", "en": "40 km/h"}, "45": {"ko": "시속 45 km", "en": "45 km/h"}, "50": {"ko": "시속 50 km", "en": "50 km/h"}, '
+   '"55": {"ko": "시속 55 km", "en": "55 km/h"}, "60": {"ko": "시속 60 km", "en": "60 km/h"}},'),
+)
 
 
 def _sha(data: bytes) -> str:
@@ -123,6 +131,9 @@ def test_3_undoing_the_spots_in_the_file_gives_the_2f440d113_file():
     assert raw.count(new) == 1 and raw.count(old) == 0, new
     raw = raw.replace(new, old)
   for old, new in CLOCKTZ_TEXTS_1225:  # KOVA kova_clocktzpush_1225: the onroad screen clock sentence put back / 한 문장 되돌림
+    assert raw.count(new) == 1 and raw.count(old) == 0, new
+    raw = raw.replace(new, old)
+  for old, new in MINSPEED_TEXTS_1227:  # KOVA kova_minspeed_1227 (janpoo 12/27 14:47:03 '1. A 2. A'): the choices up to 60 put back / 고를 값 되돌림
     assert raw.count(new) == 1 and raw.count(old) == 0, new
     raw = raw.replace(new, old)
   assert _sha(raw.encode("utf-8")) == BASE_FILE_SHA256

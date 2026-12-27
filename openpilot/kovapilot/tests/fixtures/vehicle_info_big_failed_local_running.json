@@ -11,6 +11,13 @@
       "guide": null
     },
     {
+      "id": "steering.always_on_min_speed",
+      "name": "항시 조향 최저 속도",
+      "state": "supported",
+      "reason": null,
+      "guide": null
+    },
+    {
       "id": "steering.stock_hands_off_clear",
       "name": "조향 중 순정 손 놓음 경고 끄기",
       "state": "supported",
@@ -106,6 +113,16 @@
       "guide": {
         "ko": "'앞차 없이 켜는 속도' 설정이 보이려면: ① '자동 크루즈' 설정을 '켬' 값으로 하기",
         "en": "To show 'Speed to start without a lead': 1. set 'Automatic cruise' to 'On'"
+      }
+    },
+    {
+      "id": "engagement.auto_cruise_min_speed_lead",
+      "name": "앞차 있어도 최저 속도 지킴",
+      "state": "supported",
+      "reason": null,
+      "guide": {
+        "ko": "'앞차 있어도 최저 속도 지킴' 설정이 보이려면: ① '자동 크루즈' 설정을 '켬' 값으로 하기",
+        "en": "To show 'Keep the minimum speed with a lead': 1. set 'Automatic cruise' to 'On'"
       }
     },
     {

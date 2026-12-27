@@ -70,6 +70,9 @@ KEY_TEXT = {
   "engagement.hill_rollback_hold": {"openpilot/kovapilot/longitudinal/standstill_hold.py"},
   # KOVA kova_clocktzpush_1225 (janpoo 12/25 22:59:29 '시간대 설정도 올려줘'): the new key (its constant). KOVA: 새 키(그 모듈 상수)
   "display.clock_timezone": {"openpilot/kovapilot/display/screen_mode.py"},
+  # KOVA kova_minspeed_1227 (janpoo 12/27 14:47:03 '1. A 2. A'): the two new keys (their constants). KOVA: 새 키 둘(그 모듈 상수)
+  "steering.always_on_min_speed": {"openpilot/kovapilot/vehicle/always_lateral.py"},
+  "engagement.auto_cruise_min_speed_lead": {"openpilot/kovapilot/config/auto_engage_settings.py"},
 }
 
 
@@ -120,7 +123,8 @@ def test_t1_keys_are_unique_and_written_only_where_they_were():
   # KOVA kova_lowspeedsteer_1222: + steering.low_speed_curvature (32)
   # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): + engagement.hill_rollback_hold (32 + 1). KOVA: 새 키 하나 더함(옛 32 그대로)
   # KOVA kova_clocktzpush_1225 (janpoo 12/25 22:59:29 '시간대 설정도 올려줘'): + display.clock_timezone (32 + 2). KOVA: 새 키 하나 더함
-  assert len(KEYS) == len(set(KEYS)) == 32 + 2
+  # KOVA kova_minspeed_1227 (janpoo 12/27 14:47:03 '1. A 2. A'): + steering.always_on_min_speed, engagement.auto_cruise_min_speed_lead (32 + 4). KOVA: 새 키 둘 더함
+  assert len(KEYS) == len(set(KEYS)) == 32 + 4
   assert not set(KEYS) & RETIRED_KEYS and not set(KEYS) & set(RENAMED_KEYS)
   found = defaultdict(set)
   for path, text in _sources():
@@ -184,6 +188,9 @@ def _readers():
   from openpilot.kovapilot.longitudinal.standstill_hold import read_hill_rollback
   # KOVA kova_clocktzpush_1225 (janpoo 12/25 22:59:29 '시간대 설정도 올려줘'): the new key's reader. KOVA: 새 키 읽기
   from openpilot.kovapilot.display.screen_mode import load_clock_timezone
+  # KOVA kova_minspeed_1227 (janpoo 12/27 14:47:03 '1. A 2. A'): the new keys' readers. KOVA: 새 키 읽기 둘
+  from openpilot.kovapilot.vehicle.always_lateral import read_always_on_min_speed
+  from openpilot.kovapilot.config.auto_engage_settings import read_auto_cruise_min_speed_lead
 
   def store(params):
     from openpilot.kovapilot.config.kova_params import ParamsKovaParamsBackend
@@ -226,6 +233,9 @@ def _readers():
     "engagement.hill_rollback_hold": read_hill_rollback,
     # KOVA kova_clocktzpush_1225 (janpoo 12/25 22:59:29 '시간대 설정도 올려줘'): the new key. KOVA: 새 키
     "display.clock_timezone": load_clock_timezone,
+    # KOVA kova_minspeed_1227 (janpoo 12/27 14:47:03 '1. A 2. A'): the new keys. KOVA: 새 키 둘
+    "steering.always_on_min_speed": stored(read_always_on_min_speed),
+    "engagement.auto_cruise_min_speed_lead": read_auto_cruise_min_speed_lead,
     "navigation.road_speed_limit_lower": stored(read_road_limit_sync),  # KOVA kova_limitlower_1208: the new key
     "display.onroad_screen_mode": load_screen_mode,
     "display.onroad_brightness_mode": lambda p: load_display_brightness(p).mode,
