@@ -18,7 +18,7 @@ from opendbc.car.interfaces import ACCEL_MIN, ACCEL_MAX
 from openpilot.kovapilot.config.personality_weights import (cruise_accel_limits, mpc_jerk_factor, received_personality,
                                                             turn_cruise_accel_limits, turn_mpc_jerk_factor)
 from openpilot.kovapilot.longitudinal import lane_change_speed as lcs
-from openpilot.kovapilot.longitudinal.free_accel import FreeRoadRaise, hold_reasons
+from openpilot.kovapilot.longitudinal.free_accel import FreeRoadRaise, curve_ahead, hold_reasons
 # KOVA kova_drive10_1216 (janpoo 12/16 20:03:52): a little more acceleration at every gap level while a lead pulls away. KOVA: 앞차 멀어질 때 추종 가속
 from openpilot.kovapilot.longitudinal.follow_boost import FollowBoost
 # KOVA kova_leadgo_1207 (janpoo 12/07 21:03:20 D, 21:15:15 승인): the candidates apart for following the lead off (launch.constrain)
@@ -26,6 +26,7 @@ from openpilot.kovapilot.longitudinal.follow_boost import FollowBoost
 from openpilot.kovapilot.longitudinal.launch_profile import MOVED_SPEED, LeadGoInputs
 from openpilot.kovapilot.longitudinal.jam_follow import JamFollow  # KOVA kova_id4jam_1224: MEB 정체 따라가기
 from openpilot.kovapilot.longitudinal.stock_plan import jam_follow  # KOVA kova_id4jam_1224
+from openpilot.kovapilot.longitudinal.stock_plan import small_free_raise  # KOVA kova_id4smallraise_1227
 from openpilot.kovapilot.longitudinal.stopped_scc_lead import BrakeRelease, StoppedLeadBrake
 from openpilot.kovapilot.longitudinal.stock_plan import stock_plan_only  # KOVA kova_teslalongimpl_1210: 테슬라는 순정 계획기만
 from openpilot.kovapilot.longitudinal.stock_plan import official_plan  # KOVA kova_id4official_1222: MEB 는 공식 1.0 + 감속 목표만
@@ -136,6 +137,8 @@ class PlannerAddon:
     self.kova_stock_decel = self.kova_stock_plan and not decel_targets(CP)
     self.kova_stock_slowing = self.kova_stock_decel or self.kova_official_plan  # KOVA kova_id4official_1222: all of the slowing side but the caps
 
+    # KOVA kova_id4smallraise_1227: MEB 는 작은 모델이 몰 때만 빈 길 가속
+    self.kova_small_raise = small_free_raise(CP)
     self.kova_jam = JamFollow(dt) if jam_follow(CP) else None  # KOVA kova_id4jam_1224: None = 그대로(MEB 아님)
 
   def _kova_jam_follow(self, sm, personality):
@@ -323,7 +326,7 @@ class PlannerAddon:
     return caps_enabled
 
   def _kova_free_raise(self, sm, candidates, caps_enabled, curve_offset, a_e2e_model, output_a_target_e2e, output_should_stop_e2e,
-                       turn_ahead_m, v_ego, v_cruise, personality, nav_known):
+                       turn_ahead_m, v_ego, v_cruise, personality, nav_known, small_model=False):
     # KOVA: free road raise (kovapilot/longitudinal/free_accel.py, janpoo 2026-12-02): with no lead and the model only holding
     # its speed, lift the model candidate towards the set speed after 3 s, the same with or without navigation guidance
     # (kova_accelup_push_1207, janpoo 2026-12-07 decision 5 = A: nav_known is passed on but does not change the raise);
@@ -340,7 +343,12 @@ class PlannerAddon:
                            standstill=sm['carState'].standstill)
     # KOVA kova_tesladecelimpl_1211 (janpoo 12/11 09:13:08 '2.A'): the free road raise (the acceleration side) stays off on Tesla.
     # KOVA: 빈 길 가속(가속 쪽)은 테슬라 0 그대로.
-    raise_enabled = caps_enabled and not self.kova_stock_plan and not upstream_v10.ACCEL_BOOST
+    # KOVA kova_id4smallraise_1227 (geniu 12/27): on a VW MEB while the small model drives, with AccelBoost too (0 there: the small
+    # model's plan never runs ahead). KOVA: MEB 는 작은 모델이 몰 때만 켬(빅모델은 공식 그대로).
+    raise_enabled = caps_enabled and ((not self.kova_stock_plan and not upstream_v10.ACCEL_BOOST) or
+                                      (self.kova_small_raise and small_model))
+    if self.kova_small_raise and small_model and curve_ahead(sm['modelV2'], v_ego, v_cruise):
+      reasons += ("curve",)
     a_e2e_raised = self.free_raise.update(enabled=raise_enabled, reasons=reasons, a_e2e=output_a_target_e2e, v_ego=v_ego,
                                           v_cruise=v_cruise, personality=personality, nav_known=nav_known)
     if a_e2e_raised != output_a_target_e2e:
