@@ -5,6 +5,9 @@ the small model first too) and is dropped at the next start or save, the setting
 eGPU, as before (no eGPU: nothing changes). What it does (the hand-over rule, the child process, the way back) is as 12/17-12/24.
 The other labs settings and labs.enabled are untouched. Memory store only (no file, no comma).
 KOVA kova_smallfirst2_1227: 작은 모델 먼저 = 설정 없음·늘 켬 — 정의에 키 없음(은퇴), 옛 저장값 0 이 있어도 작은 모델 먼저, eGPU 없으면 그대로.
+KOVA kova_smallfirst3_1227 (janpoo 12/27 20:22:51 글 1586705921793331243 '시험을 다시 정리해야지'): the old switch test
+test_small_model_first_switch_1217 is merged here (its definition, read, broken store, eGPU and link row cases are 1, 2, 3, 7;
+its 'read once at the start' is 8). KOVA: 옛 스위치 시험 파일을 여기에 합침.
 """
 from copy import deepcopy
 from pathlib import Path
@@ -151,8 +154,13 @@ def test_8_modeld_and_selfdrived_ask_the_same_one_place():
   modeld = (OP / "selfdrive/modeld/modeld.py").read_text(encoding="utf-8")
   main = modeld[modeld.index("def main(demo=False):"):]
   assert main.count("kova_small_first.SmallFirst.from_params(") == 1 and "small_model_first" not in main
+  # KOVA kova_smallfirst3_1227 (from test_small_model_first_switch_1217.test_read_once_at_the_start): once, at the start
+  assert (main.index('  cloudlog.warning("loading model")') < main.index("SmallFirst.from_params(") <
+          main.index("  if CHESTNUT:\n    big_model = None") < main.index("  config_realtime_process(7, 54)"))
   selfdrived = (OP / "kovapilot/addon/selfdrived.py").read_text(encoding="utf-8")
   assert selfdrived.count("small_model_first_running(") == 1 and KEY not in selfdrived
+  init = selfdrived[selfdrived.index("  def _kova_init(self) -> None:"):selfdrived.index("  def _kova_small_first_loading(")]
+  assert "self.small_first_on = small_model_first_running(self.params)" in init  # not in the 100 Hz step
   source = (OP / "kovapilot/models/small_first.py").read_text(encoding="utf-8")
   assert source.count("small_model_first_running(") == 2  # its def and from_params only
   assert "bool(chestnut) and small_model_first_running(params)" in source
