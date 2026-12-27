@@ -233,8 +233,8 @@
       "defaultValue": 0,
       "title": {"ko": "항시 조향 최저 속도", "en": "Always-on steering minimum speed"},
       "description": {
-        "ko": "크루즈가 꺼진 채 항시 조향만 켜져 있을 때, 이 속도 밑에서는 콤마가 조향을 조용히 쉬고(경고·끔 없음) 이 속도보다 시속 3 km 넘게 빨라지면 다시 잡습니다(짧은 켜짐 소리). 예: 30이면 시속 30 밑에서 쉬고 시속 33부터 다시 잡습니다. 크루즈가 켜져 있는 동안의 조향은 이 설정과 상관없이 그대로입니다. 0이면 지금처럼 속도와 상관없이 조향합니다. 주행 중에도 바꿀 수 있고 1초 안에 적용됩니다.",
-        "en": "With cruise off and only always-on steering on, below this speed comma quietly pauses the steering (no warning, it does not turn off) and takes the wheel again once the car is more than 3 km/h faster than it (a short engage sound). For example 30: it pauses below 30 km/h and steers again from 33 km/h. Steering with cruise engaged stays as it is, whatever this setting. 0: steers at any speed, as now. It can be changed while driving and applies within 1 s."
+        "ko": "크루즈가 꺼진 채 항시 조향만 켜져 있을 때, 이 속도 밑에서는 콤마가 조향을 조용히 쉬고(경고·끔 없음) 이 속도보다 시속 3 km 넘게 빨라지면 다시 잡습니다(짧은 켜짐 소리). 예: 30이면 시속 30 밑에서 쉬고 시속 33부터 다시 잡습니다. 크루즈가 켜져 있는 동안의 조향은 이 설정과 상관없이 그대로입니다. 0이면 지금처럼 속도와 상관없이 조향합니다. 브레이크로 크루즈를 끈 때는 설 때까지 이어 가고, 그 뒤 출발부터 최저 속도를 봅니다. 주행 중에도 바꿀 수 있고 1초 안에 적용됩니다.",
+        "en": "With cruise off and only always-on steering on, below this speed comma quietly pauses the steering (no warning, it does not turn off) and takes the wheel again once the car is more than 3 km/h faster than it (a short engage sound). For example 30: it pauses below 30 km/h and steers again from 33 km/h. Steering with cruise engaged stays as it is, whatever this setting. 0: steers at any speed, as now. When the brake turns cruise off, it keeps steering until the car stops and looks at the minimum speed from the start after that. It can be changed while driving and applies within 1 s."
       },
       "access": "readWrite",
       "risk": "control",

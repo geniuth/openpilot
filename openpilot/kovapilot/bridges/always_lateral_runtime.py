@@ -107,6 +107,13 @@ This runtime owns the openpilot side, which must stay within that permission:
   kova_auto_cruise_speed.py. The same path on every car of this runtime (Hyundai/Kia/Genesis CAN and CAN FD, Tesla HW4.5).
   KOVA kova_minspeed_1227: 크루즈 꺼진 항시 조향만 — 설정(vEgo) 밑이면 기어 쉼처럼 조용히 쉼(풀림·경고 0), 설정+3 km/h 부터 다시 잡음(짧은
   켜짐 소리 규칙 그대로), 0 = 지금처럼, 크루즈 켜진 동안은 안 봄.
+- KOVA kova_minspeed2_1227 (janpoo 12/27 16:20:38 글 1586644964694167596 '2. B'): cruise ending (the brake, CANCEL or anything else) below
+  the setting while always-on lateral steers on carries the steering on (min_speed_carry): no speed pause until the car stops (stopped:
+  P, R, N or standing, the standstill pause rule) or vEgo reaches the setting + 3 km/h; after that the rule above (so the start after the
+  stop pauses below the setting). The gear, door, belt, fault and off rules are as before - the carry only holds back the speed pause.
+  Cruise engaged again clears it, every start begins without it.
+  KOVA kova_minspeed2_1227: 브레이크 등으로 크루즈가 꺼진 순간 설정 밑이면 '이어 감' — 설 때(P·R·N·정차)까지 또는 설정+3 km/h 까지 속도 쉼 0,
+  그 뒤(정차 뒤 출발)부터 최저 속도 봄. 기어·문·띠·고장·끔 규칙 그대로, 크루즈 다시 켜면 지움, 시동마다 꺼짐.
   끝(TACC 다시 켤 때까지): 핸들 세게·두 페달 몸짓·메뉴 오토스티어 켬 = 작은 'Always-on Steering Off', 달리며 문·벨트·시속 9 km 넘어 N·P =
   곧바로 'TAKE CONTROL'(bfayers 3초 경고 길 없음). 쉼 그대로(N·P·R·정차 중 문·벨트), 브레이크 홀드·주차 브레이크 칸 없음.
 """
@@ -350,6 +357,9 @@ class AlwaysLateralRuntime:
     self.min_speed_read_ns: int | None = None
     self.min_speed_low = False
     self.min_speed_paused = False
+    # KOVA kova_minspeed2_1227 (janpoo 12/27 16:20:38 '2. B'): cruise ended below the setting - steering carried on until the car stops (or
+    # setting + 3 km/h); off at every start. KOVA kova_minspeed2_1227: 크루즈가 설정 밑에서 꺼짐 — 설 때까지 이어 감(시동마다 꺼짐)
+    self.min_speed_carry = False
 
   @property
   def engaged(self) -> bool:
@@ -416,15 +426,27 @@ class AlwaysLateralRuntime:
     except Exception:
       self.min_speed_kph = 0  # unreadable: as before (no pause)
 
-  def _min_speed_pause(self, CS, enabled: bool) -> bool:
+  def _min_speed_pause(self, CS, enabled: bool, was_enabled: bool = False) -> bool:
     """KOVA kova_minspeed_1227 (janpoo 12/27 14:47:03 '1. A'): always-on lateral alone (engaged, cruise not) below the setting pauses;
     paused, it waits until vEgo reaches the setting + ALWAYS_ON_MIN_SPEED_RESUME_KPH. Cruise engaged, not engaged or the setting 0 start
-    the band over. KOVA: 크루즈 꺼진 항시 조향만, 설정 밑이면 쉼, 쉬는 중엔 설정+3 km/h 까지 기다림."""
+    the band over. KOVA: 크루즈 꺼진 항시 조향만, 설정 밑이면 쉼, 쉬는 중엔 설정+3 km/h 까지 기다림.
+    KOVA kova_minspeed2_1227 (janpoo 12/27 16:20:38 '2. B'): was_enabled - cruise was engaged in the last step; ending below the setting
+    carries the steering on (no speed pause) until stopped(CS) or the setting + 3 km/h. KOVA: 설정 밑에서 크루즈가 꺼지면 설 때까지 이어 감."""
     limit = self.min_speed_kph
     if limit <= 0 or enabled or not self.engaged:
       self.min_speed_low = False
+      self.min_speed_carry = False  # KOVA kova_minspeed2_1227: cruise engaged again (or nothing to carry) clears it
       return False
     kph = CS.vEgo * 3.6
+    # KOVA kova_minspeed2_1227 (janpoo 12/27 16:20:38 '2. B'): the step cruise ended, below the setting - carry on
+    if was_enabled and kph < limit:
+      self.min_speed_carry = True
+    if self.min_speed_carry:
+      if stopped(CS) or kph >= limit + ALWAYS_ON_MIN_SPEED_RESUME_KPH:
+        self.min_speed_carry = False  # stopped (the standstill pause rule) or fast again: the rule above from now on
+      else:
+        self.min_speed_low = False
+        return False
     self.min_speed_low = kph < (limit + ALWAYS_ON_MIN_SPEED_RESUME_KPH if self.min_speed_low else limit)
     return self.min_speed_low
 
@@ -529,7 +551,7 @@ class AlwaysLateralRuntime:
     gear_change = CS.gearShifter in GEAR_CHANGE_GEARS or 0 < self.gear_unknown_steps * STEP_NS <= GEAR_UNKNOWN_PAUSE_NS
     # KOVA kova_minspeed_1227 (janpoo 12/27 14:47:03 '1. A'): below '항시 조향 최저 속도' with cruise not engaged is a pause too (as the gear)
     # KOVA kova_minspeed_1227: 크루즈 꺼진 항시 조향이 최저 속도 밑이면 기어처럼 쉼
-    speed_low = self._min_speed_pause(CS, enabled)
+    speed_low = self._min_speed_pause(CS, enabled, was_enabled)  # KOVA kova_minspeed2_1227: was_enabled (the cruise end)
     pause_only = not other_fault and (gear_change or (driver_condition and stopped(CS)) or speed_low)
     # paused: steering waits, resumes by itself
     # KOVA kova_canmain_1209: the CAN MAIN off ends a pause too. KOVA: 쉬는 중에도 MAIN 꺼짐 = 끔

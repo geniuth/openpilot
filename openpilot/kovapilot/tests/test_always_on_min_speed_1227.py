@@ -117,8 +117,10 @@ def test_cruise_engaged_does_not_look_at_it():
   assert d.step(n=50) == []
   assert d.rt.engaged and d.rt.active and not d.rt.paused  # steering with cruise below 60: as it is
   d.enabled = False
-  assert d.step() == []  # cruise ended below 60: always-on lateral alone pauses at once, no alert
-  assert d.rt.engaged and d.rt.paused and not d.rt.active
+  # KOVA kova_minspeed2_1227 (janpoo 12/27 16:20:38 '2. B'): cruise ended below 60 - it steers on until the car stops, with the usual
+  # notice of always-on lateral taking over (was '1. A': quiet and paused at once). KOVA: 설 때까지 이어 감(옛 1. A: 곧바로 쉼)
+  assert d.step() == [EventName.alwaysLateralEngaged]
+  assert d.rt.engaged and not d.rt.paused and d.rt.active and d.rt.min_speed_carry
   d.enabled = True
   assert d.step() == [] and d.rt.active and not d.rt.paused  # cruise again: steers, the setting not looked at
   d.enabled = False
