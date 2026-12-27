@@ -175,6 +175,7 @@ const helpOpen = new Set();  // the settings whose ⓘ box is open (kept through
 // here). Every number is the code's (RESULT.md 4 table: file:line). A setting without a line shows no example.
 const HELP_EXAMPLE = {
   "steering.always_on": "켬: 크루즈로 달리다 브레이크를 밟아 크루즈가 꺼져도 핸들은 콤마가 계속 잡습니다. 현대·기아 CAN 순정 크루즈 차는 시동 뒤 D에서 20초 지나고 첫 가속 페달부터 조향합니다.",
+  "steering.always_on_min_speed": "30: 크루즈가 꺼진 채 항시 조향만 켜져 있으면 시속 30 밑에서 조향을 조용히 쉬고(경고 없음), 시속 33부터 다시 잡습니다(짧은 소리). 크루즈가 켜져 있으면 속도와 상관없이 그대로 조향합니다.",
   "steering.stock_hands_off_clear": "켬: 콤마가 조향하는 동안에는 계기판의 순정 손 놓음 경고(소리·표시)가 나오지 않습니다. 콤마 화면의 운전자 감시 경고는 그대로 나옵니다.",
   "steering.lane_centering": "켬: 시속 60 곧은 길에서 차가 차로 한쪽으로 치우쳐 달리면, 1초에 걸쳐 가운데 쪽으로 살짝(옆 가속 최대 0.15 m/s²) 당깁니다. 핸들을 직접 돌리면 그동안과 놓은 뒤 1초는 쉽니다.",
   "steering.lane_centering_low": "켬: 시속 20으로 막히는 길에서 차가 늘 가운데보다 10 cm 오른쪽에 있으면, 그만큼을 천천히 배워 목표를 1초에 1 cm씩 가운데로 옮깁니다(최대 30 cm). 시속 25~30에서 줄어 시속 30부터는 0입니다.",
@@ -186,6 +187,7 @@ const HELP_EXAMPLE = {
   "steering.low_speed_gain": "75%를 고르면 시속 30까지는 차로를 되잡는 힘이 75%, 시속 40에서는 약 85%, 시속 55부터는 100%입니다.",
   "engagement.auto_cruise": "켬: D에서 가속 페달을 밟으면 크루즈가 저절로 켜지고, 브레이크로 꺼진 뒤 다시 밟으면 다시 켜집니다. 테슬라 모델 Y HW4.5는 가속 페달을 뗄 때와 달리다 브레이크를 뗄 때 켜집니다('앞차 없이 켜는 속도' 이상이거나 앞차가 보일 때).",
   "engagement.auto_cruise_no_lead_speed": "25(기본): 시속 25 밑에서는 콤마가 앞차를 볼 때만 크루즈를 켭니다(서 있어도 앞차가 보이면 켬). 시속 25부터는 앞차가 없어도 지금처럼 켭니다. 0이면 속도·앞차와 상관없이 켭니다. 서서 0.6초 넘게 밟았다 뗀 언덕 멈춤은 그대로입니다.",
+  "engagement.auto_cruise_min_speed_lead": "켬 + '앞차 없이 켜는 속도' 25: 시속 15에서 앞차가 보여도 크루즈를 스스로 켜지 않고, 시속 25부터 켭니다. 서서 0.6초 넘게 밟았다 뗀 언덕 멈춤은 그대로 켜집니다.",
   "engagement.lane_departure_haptic": "켬: 시속 60에서 방향지시등 없이 선을 넘으려 하면 핸들이 1초 떨리고, 3초 쉰 뒤에도 계속 넘으려 하면 다시 떨립니다. 방향지시등을 끈 뒤 5초 동안은 떨리지 않습니다.",
   "navigation.speed_camera_profile": "목표 60 km/h 카메라 안내를 600 m 앞에서 받으면 여유는 450 m 앞, 균형은 300 m 앞, 근접은 100 m 앞에서 60이 됩니다(늦어도 100 m 앞). 지난 뒤 빨라지는 세기는 여유 0.35·균형 0.55·근접 0.8 m/s²입니다.",
   "navigation.mobile_camera_slowdown": "켬(카메라 감속 프로필 균형): TMAP이 이동식 카메라를 알려 주면 고정식 카메라와 같은 지점에서 줄입니다. 끔: 이동식 카메라에서는 속도를 줄이지 않습니다.",

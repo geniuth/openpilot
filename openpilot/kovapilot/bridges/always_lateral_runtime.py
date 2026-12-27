@@ -98,6 +98,15 @@ This runtime owns the openpilot side, which must stay within that permission:
   end it as above. The pauses are the ones above (N, P, R, the door or belt while stopped); the car has no brake hold or parking
   brake field. While the Autosteer setting is on nothing arms it, and panda tesla.h drops its arming at the stock Autosteer.
   KOVA kova_teslaaolimpl_1210: 테슬라 HW4.5(Gen2) 켬 = bfayers 유지 뜻(우리 코드). 크루즈 켜짐 = 켬, 브레이크·휠 TACC 끔 = 조향 계속(취소 0).
+- KOVA kova_minspeed_1227 (janpoo 12/27 14:43:18 글 1586620470906589246 '상시조향과 자동크루즈의 최저 활성 속도를 사용자 설정으로', 14:47:03 글
+  1586621414859870249 '1. A'): the setting steering.always_on_min_speed ('항시 조향 최저 속도', km/h, read once a second, 0 = as before):
+  with cruise not engaged (always-on lateral alone; with cruise engaged it is not looked at), below it the steering pauses like the gear
+  change (quietly, nothing released, no 'TAKE CONTROL'; a fault at that moment is a fault as before), and it steers again once vEgo
+  reaches the setting plus ALWAYS_ON_MIN_SPEED_RESUME_KPH (3 km/h) - with the short engage sound kovaSteeringResumed by its rule
+  (steering at once, not standing, above the steering speed). The speed is vEgo, as the automatic cruise speed rule of opendbc
+  kova_auto_cruise_speed.py. The same path on every car of this runtime (Hyundai/Kia/Genesis CAN and CAN FD, Tesla HW4.5).
+  KOVA kova_minspeed_1227: 크루즈 꺼진 항시 조향만 — 설정(vEgo) 밑이면 기어 쉼처럼 조용히 쉼(풀림·경고 0), 설정+3 km/h 부터 다시 잡음(짧은
+  켜짐 소리 규칙 그대로), 0 = 지금처럼, 크루즈 켜진 동안은 안 봄.
   끝(TACC 다시 켤 때까지): 핸들 세게·두 페달 몸짓·메뉴 오토스티어 켬 = 작은 'Always-on Steering Off', 달리며 문·벨트·시속 9 km 넘어 N·P =
   곧바로 'TAKE CONTROL'(bfayers 3초 경고 길 없음). 쉼 그대로(N·P·R·정차 중 문·벨트), 브레이크 홀드·주차 브레이크 칸 없음.
 """
@@ -113,6 +122,7 @@ from openpilot.kovapilot.vehicle.always_lateral import always_on_lateral_enabled
 from openpilot.kovapilot.vehicle.can_main_steer import can_lfa_button_engages, can_main_steer_enabled  # KOVA kova_canmain_1209
 from openpilot.kovapilot.vehicle.can_main_steer import can_oplong_main_enabled  # KOVA kova_canmain2_1210
 from openpilot.kovapilot.vehicle.always_lateral import tesla_always_on_lateral  # KOVA kova_teslaaolimpl_1210
+from openpilot.kovapilot.vehicle.always_lateral import ALWAYS_ON_MIN_SPEED_RESUME_KPH, read_always_on_min_speed  # KOVA kova_minspeed_1227
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from openpilot.kovapilot.bridges.auto_engage_runtime import StepReads, panda_safety_ready
 from openpilot.kovapilot.config.parked_setting import fresh_message, stopped_in_park
@@ -208,6 +218,8 @@ TESLA_GEAR_END_SPEED = 2.5  # m/s
 # KOVA kova_kovaweb_1216_fix3b (janpoo 12/16 D9 A): a boot whose reserved settings were not applied (selfdrived adds it every step) - nothing
 # here turns steering on. KOVA kova_kovaweb_1216_fix3b: 설정 반영 실패 부팅 — 여기서 조향을 켜는 길 모두 거절
 SETTINGS_NOT_APPLIED = EventName.kovaSettingsNotApplied
+# KOVA kova_minspeed_1227: how often the runtime reads '항시 조향 최저 속도' (as the automatic cruise runtime its settings). KOVA: 1초마다
+MIN_SPEED_POLL_NS = 1_000_000_000
 
 
 def steering_requested(ss, kss=None) -> bool:
@@ -276,7 +288,7 @@ class PedalGesture:
 
 
 class AlwaysLateralRuntime:
-  def __init__(self, CP):
+  def __init__(self, CP, params=None):
     # KOVA kova_canmain_1209 (janpoo 12/09 20:40 'can 은 main 을 켜는 것 자체가 조향', 21:01 승인 ①B·②A): a Hyundai/Kia CAN car with
     # stock longitudinal (HYUNDAI_CAN_MAIN_STEER): the cruise MAIN is the steering switch, also with the setting off; the LFA (LDW)
     # button where the car has it. KOVA kova_canmain_1209: CAN 차 MAIN = 조향 스위치(설정 끔에도), LFA(LDW) 버튼 있는 차는 LFA 도.
@@ -331,6 +343,13 @@ class AlwaysLateralRuntime:
     # KOVA kova_steerfix_1223c (janpoo 12/23 10:30:22 '12. C'): turned on again by itself in this step (FAULT_REARM_NS) and by nothing else -
     # selfdrived ends our 'TAKE CONTROL' alerts still on the screen. KOVA kova_steerfix_1223c: 이번 걸음 저절로만 다시 켬
     self.rearmed = False
+    # KOVA kova_minspeed_1227: '항시 조향 최저 속도' (km/h, 0 = as before; read from params once a second, None = not read: tests set it),
+    # below it now (vEgo, the 3 km/h up-down band) and the pause of the last step was that speed. KOVA: 최저 속도·밑인지·지난 걸음 속도 쉼
+    self.params = params
+    self.min_speed_kph = 0
+    self.min_speed_read_ns: int | None = None
+    self.min_speed_low = False
+    self.min_speed_paused = False
 
   @property
   def engaged(self) -> bool:
@@ -386,6 +405,29 @@ class AlwaysLateralRuntime:
       return True, False
     return self.main_pending == "comma" and not drive_wait and gas_moment, False
 
+  def _read_min_speed(self, now_ns: int) -> None:
+    """KOVA kova_minspeed_1227: steering.always_on_min_speed from the Params once every MIN_SPEED_POLL_NS (0 when it cannot be read)."""
+    if self.params is None or (self.min_speed_read_ns is not None and 0 <= now_ns - self.min_speed_read_ns < MIN_SPEED_POLL_NS):
+      return
+    self.min_speed_read_ns = now_ns
+    try:
+      from openpilot.kovapilot.config.kova_params_cache import cached_values
+      self.min_speed_kph = read_always_on_min_speed(cached_values(self.params))
+    except Exception:
+      self.min_speed_kph = 0  # unreadable: as before (no pause)
+
+  def _min_speed_pause(self, CS, enabled: bool) -> bool:
+    """KOVA kova_minspeed_1227 (janpoo 12/27 14:47:03 '1. A'): always-on lateral alone (engaged, cruise not) below the setting pauses;
+    paused, it waits until vEgo reaches the setting + ALWAYS_ON_MIN_SPEED_RESUME_KPH. Cruise engaged, not engaged or the setting 0 start
+    the band over. KOVA: 크루즈 꺼진 항시 조향만, 설정 밑이면 쉼, 쉬는 중엔 설정+3 km/h 까지 기다림."""
+    limit = self.min_speed_kph
+    if limit <= 0 or enabled or not self.engaged:
+      self.min_speed_low = False
+      return False
+    kph = CS.vEgo * 3.6
+    self.min_speed_low = kph < (limit + ALWAYS_ON_MIN_SPEED_RESUME_KPH if self.min_speed_low else limit)
+    return self.min_speed_low
+
   def _tesla_step(self, CS, events) -> tuple[bool, bool]:
     """KOVA kova_teslaaolimpl_1210: (the driver turns always-on lateral off, it ends with "TAKE CONTROL") in this step on the Tesla
     HW4.5. Off: hard steering (steerDisengage), the two-pedal gesture, the car's Autosteer setting on (also keeps it from arming).
@@ -428,8 +470,10 @@ class AlwaysLateralRuntime:
     self.refused_press = False  # KOVA kova_kovaweb_1216_fix3b
     self.driver_ended = False  # KOVA kova_steerfix_1223
     self.rearmed = False  # KOVA kova_steerfix_1223c
+    speed_paused_prev, self.min_speed_paused = self.min_speed_paused, False  # KOVA kova_minspeed_1227
     if not self.available:
       return
+    self._read_min_speed(now_ns)  # KOVA kova_minspeed_1227
 
     lfa_pressed = self.lfa_button and any(be.type == ButtonType.lkas and be.pressed for be in CS.buttonEvents)
     cruise_engaged = enabled and not self.enabled_prev
@@ -483,7 +527,10 @@ class AlwaysLateralRuntime:
     # like the CAN MAIN clock (one per carState); a known gear starts it over. KOVA kova_sorrev_1219: 짧은 기어 모름도 기어 바꾸는 중(걸음으로 셈)
     self.gear_unknown_steps = self.gear_unknown_steps + 1 if CS.gearShifter == GearShifter.unknown else 0
     gear_change = CS.gearShifter in GEAR_CHANGE_GEARS or 0 < self.gear_unknown_steps * STEP_NS <= GEAR_UNKNOWN_PAUSE_NS
-    pause_only = not other_fault and (gear_change or (driver_condition and stopped(CS)))
+    # KOVA kova_minspeed_1227 (janpoo 12/27 14:47:03 '1. A'): below '항시 조향 최저 속도' with cruise not engaged is a pause too (as the gear)
+    # KOVA kova_minspeed_1227: 크루즈 꺼진 항시 조향이 최저 속도 밑이면 기어처럼 쉼
+    speed_low = self._min_speed_pause(CS, enabled)
+    pause_only = not other_fault and (gear_change or (driver_condition and stopped(CS)) or speed_low)
     # paused: steering waits, resumes by itself
     # KOVA kova_canmain_1209: the CAN MAIN off ends a pause too. KOVA: 쉬는 중에도 MAIN 꺼짐 = 끔
     # KOVA kova_teslaaolimpl_1210: a Tesla end is not a pause. KOVA: 테슬라 끝은 쉼이 아님
@@ -491,6 +538,7 @@ class AlwaysLateralRuntime:
       self.paused = True
       self.active = False
       self.owner_prev = self.engaged and not enabled
+      self.min_speed_paused = speed_low  # KOVA kova_minspeed_1227
       return
     self.paused = False
 
@@ -582,4 +630,10 @@ class AlwaysLateralRuntime:
     elif enabled and (lfa_pressed or rearm) and self.engaged and not was_engaged:
       # steering on again with cruise engaged (KOVA kova_steerfix_1223: also by itself after a SOFT fault release, the same event)
       events.add(EventName.alwaysLateralEngaged)
+    # KOVA kova_minspeed_1227 (janpoo 12/27 14:47:03 '1. A'): out of the '항시 조향 최저 속도' pause (the last step paused for the speed) with
+    # cruise off and comma steering again at once - the short engage sound, by the rule of kovaSteeringResumed above (not standing, above
+    # the steering speed); a gear pause ending stays quiet as before. KOVA kova_minspeed_1227: 속도 쉼에서 다시 잡으면 짧은 켜짐 소리(규칙 그대로)
+    if (speed_paused_prev and owner and self.owner_prev and self.active and not gear_change and not stopped(CS) and
+        abs(CS.vEgo) > max(self.cp.minSteerSpeed, 0.3) and EventName.kovaSteeringResumed not in events.names):
+      events.add(EventName.kovaSteeringResumed)
     self.owner_prev = owner

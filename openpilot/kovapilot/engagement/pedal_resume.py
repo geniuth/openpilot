@@ -46,6 +46,7 @@ KOVA kova_lowspeedlead_1220: 악셀 밟음·뗌·달리며 브레이크 뗌(B)�
 from dataclasses import dataclass
 
 from opendbc.car.kova_auto_cruise_speed import no_lead_start_allowed  # KOVA kova_lowspeedlead_1220
+from opendbc.car.kova_auto_cruise_speed import lead_counts  # KOVA kova_minspeed_1227
 
 GAS_TOK_NS = 400_000_000              # carrot _gas_tok_timer: accelerator held longer than 0.4 s
 AUTO_GAS_TOK_SPEED_KPH = 0            # carrot AutoGasTokSpeed default
@@ -95,6 +96,10 @@ class PedalResumeInputs:
   # when unread or odd); not given = 0 = as before, for the callers that build the inputs themselves (tests, the base comparisons)
   # KOVA kova_lowspeedlead_1220: runtime 은 늘 읽은 설정(못 읽으면 25)을 넘김, 안 주면 0(= 옛 동작)
   no_lead_min_kph: float = 0.0
+  # KOVA kova_minspeed_1227 (janpoo 12/27 14:47:03 '2. A'): '앞차 있어도 최저 속도 지킴' (True: the lead does not count in the rule; the soft
+  # hold and the standing brake release next to a close lead stay as they are). Not given = False = as before.
+  # KOVA kova_minspeed_1227: 지킴 켬이면 규칙에서 앞차 0(언덕 멈춤·서서 앞차 가까이 뗌은 그대로), 안 주면 끔(옛 동작)
+  min_speed_lead: bool = False
 
 
 class DriveStartWait:
@@ -204,7 +209,8 @@ class PedalResume:
   def _starts(i: PedalResumeInputs, brake_released: bool, accelerator: bool, soft_hold: bool = False) -> bool:
     v_kph = int(i.v_ego_cluster * 3.6 + 0.5)
     # KOVA kova_lowspeedlead_1220: the one rule (at or above the setting, or a lead; 0 any speed) on vEgo like the stock paths / 한 규칙(vEgo)
-    no_lead_ok = no_lead_start_allowed(i.v_ego * 3.6, i.lead_distance > 0, i.no_lead_min_kph)
+    # KOVA kova_minspeed_1227: the lead through lead_counts ('앞차 있어도 최저 속도 지킴'). KOVA: 지킴 켬이면 앞차 0
+    no_lead_ok = no_lead_start_allowed(i.v_ego * 3.6, lead_counts(i.lead_distance > 0, i.min_speed_lead), i.no_lead_min_kph)
     if accelerator:
       # the accelerator press or release, at any speed (no AutoGasCancelSpeed floor, janpoo 11/28), also with a turn
       # signal on (kova_blinkerresume_1204); the brake release below too (kova_brakeblinker_1204)

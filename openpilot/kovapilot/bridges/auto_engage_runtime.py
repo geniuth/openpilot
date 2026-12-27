@@ -6,6 +6,8 @@ from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.kovapilot.config.auto_engage_settings import publish_auto_engage_status, read_auto_cruise, read_auto_engage_status
 from openpilot.kovapilot.config.auto_engage_settings import read_auto_cruise_no_lead_speed  # KOVA kova_lowspeedlead_1220
+from openpilot.kovapilot.config.auto_engage_settings import read_auto_cruise_min_speed_lead  # KOVA kova_minspeed_1227
+from opendbc.car.kova_auto_cruise_speed import lead_counts  # KOVA kova_minspeed_1227
 from openpilot.kovapilot.config.kova_params_cache import OnceValues, cached_values  # KOVA kova_lowspeedlead_1220
 from opendbc.car.kova_auto_cruise_speed import DEFAULT_KPH as NO_LEAD_DEFAULT_KPH, no_lead_start_allowed  # KOVA kova_lowspeedlead_1220
 from openpilot.kovapilot.config.parked_setting import fresh_message, stopped_in_park
@@ -267,6 +269,7 @@ class AutoEngageRuntime:
     # KOVA kova_lowspeedlead_1220: the setting '앞차 없이 켜는 속도' (km/h), read with the automatic cruise setting
     # KOVA kova_lowspeedlead_1220: 자동 크루즈 설정과 같이 읽음(시동마다·1초마다)
     self.no_lead_min_kph = NO_LEAD_DEFAULT_KPH
+    self.min_speed_lead = False  # KOVA kova_minspeed_1227: '앞차 있어도 최저 속도 지킴', read with it (off = as before)
     # KOVA kova_engagesound_1220 (janpoo 12/20 14:14:39): the Tesla stock automatic cruise path (CarParams brand), and the alert
     # types each path leaves the sound out of. KOVA: 테슬라 순정 자동 크루즈 길 · 길마다 소리 뺄 알림 목록.
     self.tesla_stock = self.stock and cp.brand == "tesla"
@@ -339,6 +342,7 @@ class AutoEngageRuntime:
       store = None
     self.requested = read_auto_cruise(self.params, store)
     self.no_lead_min_kph = read_auto_cruise_no_lead_speed(self.params, store)
+    self.min_speed_lead = read_auto_cruise_min_speed_lead(self.params, store)  # KOVA kova_minspeed_1227
 
   def _start_session(self, session: int, now_ns: int) -> None:
     self.session = session
@@ -428,6 +432,7 @@ class AutoEngageRuntime:
       # after the end of "Getting Ready" (janpoo 11/30 09:01) and after the first 20 s in Drive (janpoo 12/07 19:13 A)
       comma_ready=self.startup.ready, drive_wait=self.drive_wait,
       no_lead_min_kph=self.no_lead_min_kph,  # KOVA kova_lowspeedlead_1220
+      min_speed_lead=self.min_speed_lead,  # KOVA kova_minspeed_1227
     ))
 
   def _update_main(self, cs, sm, events, initialized: bool, enabled: bool, now_ns: int) -> bool:
@@ -509,7 +514,8 @@ class AutoEngageRuntime:
       accelerator_start_ok=accelerator_start_allowed(v_ego=cs.vEgo, v_ego_cluster=cs.vEgoCluster,
                                                      lead_distance=reads.lead_distance(),
                                                      blinker=cs.leftBlinker or cs.rightBlinker) and
-                           no_lead_start_allowed(cs.vEgo * 3.6, reads.lead_distance() > 0, self.no_lead_min_kph),
+                           no_lead_start_allowed(cs.vEgo * 3.6, lead_counts(reads.lead_distance() > 0, self.min_speed_lead),
+                                                 self.no_lead_min_kph),  # KOVA kova_minspeed_1227: the lead through lead_counts
       steering_ok=not steering_blocks(cs.steeringAngleDeg), drive_wait=self.drive_wait,
     ))
     status = (("manualRequired", "manualRequired") if hard_stop else

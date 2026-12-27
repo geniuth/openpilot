@@ -218,6 +218,33 @@
       "requiredCapabilities": ["alwaysSteering"]
     },
     {
+      "key": "steering.always_on_min_speed",
+      "statusTitle": {"ko": "항시 조향 최저 속도", "en": "Always-on steering minimum speed"},
+      "offValue": 0,
+      "readers": ["openpilot.kovapilot.vehicle.always_lateral"],
+      "dependencies": [
+        {"condition": "independentLateralControl", "title": {"ko": "독립 횡제어 지원 및 연동", "en": "Independent lateral control support and integration"}}
+      ],
+      "groupId": "engagement",
+      "order": 111,
+      "type": "enum",
+      "options": [0, 10, 20, 30, 40, 50, 60],
+      "optionTitles": {"0": {"ko": "0 (지금처럼, 속도 상관없이)", "en": "0 (as now, any speed)"}, "10": {"ko": "시속 10 km", "en": "10 km/h"}, "20": {"ko": "시속 20 km", "en": "20 km/h"}, "30": {"ko": "시속 30 km", "en": "30 km/h"}, "40": {"ko": "시속 40 km", "en": "40 km/h"}, "50": {"ko": "시속 50 km", "en": "50 km/h"}, "60": {"ko": "시속 60 km", "en": "60 km/h"}},
+      "defaultValue": 0,
+      "title": {"ko": "항시 조향 최저 속도", "en": "Always-on steering minimum speed"},
+      "description": {
+        "ko": "크루즈가 꺼진 채 항시 조향만 켜져 있을 때, 이 속도 밑에서는 콤마가 조향을 조용히 쉬고(경고·끔 없음) 이 속도보다 시속 3 km 넘게 빨라지면 다시 잡습니다(짧은 켜짐 소리). 예: 30이면 시속 30 밑에서 쉬고 시속 33부터 다시 잡습니다. 크루즈가 켜져 있는 동안의 조향은 이 설정과 상관없이 그대로입니다. 0이면 지금처럼 속도와 상관없이 조향합니다. 주행 중에도 바꿀 수 있고 1초 안에 적용됩니다.",
+        "en": "With cruise off and only always-on steering on, below this speed comma quietly pauses the steering (no warning, it does not turn off) and takes the wheel again once the car is more than 3 km/h faster than it (a short engage sound). For example 30: it pauses below 30 km/h and steers again from 33 km/h. Steering with cruise engaged stays as it is, whatever this setting. 0: steers at any speed, as now. It can be changed while driving and applies within 1 s."
+      },
+      "access": "readWrite",
+      "risk": "control",
+      "applyPolicy": "immediate",
+      "applyTiming": "immediate",
+      "savePolicy": "anytime",
+      "availability": "available",
+      "requiredCapabilities": ["alwaysSteering"]
+    },
+    {
       "key": "steering.stock_hands_off_clear",
       "statusTitle": {"ko": "손 놓음 경고 끄기", "en": "Hands-off warning off"},
       "offValue": 0,
@@ -550,13 +577,41 @@
       "groupId": "engagement",
       "order": 121,
       "type": "enum",
-      "options": [0, 5, 10, 15, 20, 25, 30, 35, 40],
-      "optionTitles": {"0": {"ko": "0 (속도·앞차 상관없이)", "en": "0 (any speed, lead or not)"}, "5": {"ko": "시속 5 km", "en": "5 km/h"}, "10": {"ko": "시속 10 km", "en": "10 km/h"}, "15": {"ko": "시속 15 km", "en": "15 km/h"}, "20": {"ko": "시속 20 km", "en": "20 km/h"}, "25": {"ko": "시속 25 km (기본)", "en": "25 km/h (default)"}, "30": {"ko": "시속 30 km", "en": "30 km/h"}, "35": {"ko": "시속 35 km", "en": "35 km/h"}, "40": {"ko": "시속 40 km", "en": "40 km/h"}},
+      "options": [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60],
+      "optionTitles": {"0": {"ko": "0 (속도·앞차 상관없이)", "en": "0 (any speed, lead or not)"}, "5": {"ko": "시속 5 km", "en": "5 km/h"}, "10": {"ko": "시속 10 km", "en": "10 km/h"}, "15": {"ko": "시속 15 km", "en": "15 km/h"}, "20": {"ko": "시속 20 km", "en": "20 km/h"}, "25": {"ko": "시속 25 km (기본)", "en": "25 km/h (default)"}, "30": {"ko": "시속 30 km", "en": "30 km/h"}, "35": {"ko": "시속 35 km", "en": "35 km/h"}, "40": {"ko": "시속 40 km", "en": "40 km/h"}, "45": {"ko": "시속 45 km", "en": "45 km/h"}, "50": {"ko": "시속 50 km", "en": "50 km/h"}, "55": {"ko": "시속 55 km", "en": "55 km/h"}, "60": {"ko": "시속 60 km", "en": "60 km/h"}},
       "defaultValue": 25,
       "title": {"ko": "앞차 없이 켜는 속도", "en": "Speed to start without a lead"},
       "description": {
         "ko": "이 속도 밑에서는 콤마가 앞차를 볼 때만 자동 크루즈를 켭니다. 0이면 속도·앞차와 상관없이 켭니다. 서서 0.6초 넘게 밟았다 뗀 언덕 멈춤은 그대로.",
         "en": "Below this speed comma turns the automatic cruise on by itself only while it sees a car ahead. 0: whatever the speed and the car ahead. The hill hold after standing with the brake held longer than 0.6 s stays as it is."
+      },
+      "access": "readWrite",
+      "risk": "control",
+      "applyPolicy": "immediate",
+      "applyTiming": "immediate",
+      "savePolicy": "anytime",
+      "availability": "available"
+    },
+    {
+      "key": "engagement.auto_cruise_min_speed_lead",
+      "statusTitle": {"ko": "앞차 있어도 최저 속도 지킴", "en": "Keep the minimum speed with a lead"},
+      "offValue": 0,
+      "readers": ["openpilot.kovapilot.config.auto_engage_settings"],
+      "dependencies": [
+        {"condition": "autoCruiseCapable", "title": {"ko": "자동 크루즈 지원", "en": "Automatic cruise support"}},
+        {"setting": "engagement.auto_cruise", "equals": 1, "title": {"ko": "자동 크루즈 '켬'", "en": "Automatic cruise 'On'"}}
+      ],
+      "groupId": "engagement",
+      "order": 122,
+      "type": "enum",
+      "control": "switch",
+      "options": [0, 1],
+      "optionTitles": {"0": {"ko": "끔", "en": "Off"}, "1": {"ko": "켬", "en": "On"}},
+      "defaultValue": 0,
+      "title": {"ko": "앞차 있어도 최저 속도 지킴", "en": "Keep the minimum speed with a lead"},
+      "description": {
+        "ko": "켜면 '앞차 없이 켜는 속도' 밑에서는 콤마가 앞차를 봐도 자동 크루즈를 스스로 켜지 않습니다(서 있을 때 가속 페달로 켜는 것 포함). 서서 0.6초 넘게 밟았다 뗀 언덕 멈춤과 서서 앞차 가까이 브레이크를 짧게 뗀 출발은 그대로 켜집니다. 끄면(기본) 지금처럼 앞차가 보이면 속도와 상관없이 켭니다. '앞차 없이 켜는 속도'가 0이면 바뀌는 것이 없습니다.",
+        "en": "On: below 'Speed to start without a lead' comma does not turn the automatic cruise on by itself even while it sees a car ahead (also the accelerator start while standing). The hill hold after standing with the brake held longer than 0.6 s and the short brake release next to a close car ahead while standing still turn it on as before. Off (default): as now, a car ahead turns it on at any speed. Nothing changes while 'Speed to start without a lead' is 0."
       },
       "access": "readWrite",
       "risk": "control",

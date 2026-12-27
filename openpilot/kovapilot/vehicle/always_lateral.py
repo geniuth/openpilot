@@ -25,6 +25,13 @@ from opendbc.car.kova_flags import KovaFlags, kova_flags  # KOVA kova_adrvonly2_
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
 ALWAYS_ON_STEERING_KEY = "steering.always_on"
+# KOVA kova_minspeed_1227 (janpoo 12/27 14:43:18 글 1586620470906589246 '상시조향과 자동크루즈의 최저 활성 속도를 사용자 설정으로', 14:47:03 글
+# 1586621414859870249 '1. A'): '항시 조향 최저 속도' (km/h) - below it always-on lateral alone (cruise off) pauses quietly, from
+# ALWAYS_ON_MIN_SPEED_RESUME_KPH above it it steers again (bridges/always_lateral_runtime.py). 0 = as before.
+# KOVA kova_minspeed_1227: 항시 조향 최저 속도 — 크루즈 꺼진 항시 조향만, 밑이면 조용히 쉼·+3 km/h 넘으면 다시 잡음, 0 = 지금처럼
+ALWAYS_ON_MIN_SPEED_KEY = "steering.always_on_min_speed"
+ALWAYS_ON_MIN_SPEED_CHOICES = (0, 10, 20, 30, 40, 50, 60)
+ALWAYS_ON_MIN_SPEED_RESUME_KPH = 3.0
 # Panda safety modes whose steering checks and engagement (cruise, CAN FD LFA button) are covered
 # by the always-on lateral safety tests.
 SUPPORTED_SAFETY_MODELS = ("hyundai", "hyundaiLegacy", "hyundaiCanfd")
@@ -86,6 +93,19 @@ def read_always_on_steering(store) -> bool:
     return store.values()[ALWAYS_ON_STEERING_KEY] == 1
   except (KovaParamsError, RuntimeError, KeyError):
     return False
+
+
+def read_always_on_min_speed(store) -> int:
+  """KOVA kova_minspeed_1227: steering.always_on_min_speed (km/h), one of ALWAYS_ON_MIN_SPEED_CHOICES; 0 (= as before, no pause) when it
+  cannot be read or is not one of them. KOVA: 못 읽거나 고를 값이 아니면 0(지금처럼)."""
+  from openpilot.kovapilot.config.kova_params import KovaParamsError
+  try:
+    value = store.values()[ALWAYS_ON_MIN_SPEED_KEY]
+  except (KovaParamsError, RuntimeError, KeyError, OSError):
+    return 0
+  if type(value) is not int or value not in ALWAYS_ON_MIN_SPEED_CHOICES:
+    return 0
+  return value
 
 
 def apply_always_on_lateral(CP, requested: bool) -> bool:

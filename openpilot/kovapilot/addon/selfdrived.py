@@ -146,7 +146,8 @@ class SelfdriveDAddon:
     self.personality = clamp_personality(get_longitudinal_personality(self.params), self.gap_levels.levels)
     self.dm_disabled_prev = False
     self.auto_engage = None if REPLAY or SIMULATION else AutoEngageRuntime(self.CP, self.params)
-    self.always_lateral = None if self.CP.passive else AlwaysLateralRuntime(self.CP)
+    # KOVA kova_minspeed_1227: + the Params for '항시 조향 최저 속도' (the runtime reads it once a second). KOVA: 1초마다 읽음
+    self.always_lateral = None if self.CP.passive else AlwaysLateralRuntime(self.CP, self.params)
     # KOVA kova_cancel5sfix_1204: the dashcam mode this session started with (card read the same value) and its hold
     self.dashcam_mode = self.params.get_bool(DASHCAM_MODE_PARAM)
     self.dashcam_mode_saved = False
