@@ -111,12 +111,16 @@ from openpilot.kovapilot.longitudinal.stopped_scc_lead import RADAR_TO_CAMERA  #
 Personality = log.LongitudinalPersonality
 
 # KOVA kova_jamfix_1223 (janpoo 12/23 20:38:21 '가까움 2m 보통 2.5m 멂 3m 더멂 3.5m'): the stop distance behind a stopped lead after
-# creeping, by gap level (the keys of gap_scale.GAP_SCALE). KOVA: 다가가 서는 거리 — 가까움 2.0·보통 2.5·멂 3.0·더 멂 3.5 m
+# creeping, by gap level (the keys of gap_scale.GAP_SCALE). KOVA kova_gapstop_1228 (janpoo 12/28 20:04:28 message 1587063685174661181
+# '차간 간격에 따른 정차시 앞차와의 간격을 조금 더 벌려야', 21:27:51 message 1587084666740154371 '1. A'): each level 1.0 m farther (2.0 / 2.5 /
+# 3.0 / 3.5 -> 3.0 / 3.5 / 4.0 / 4.5) - the glide's start door and aim, the creep's start and end doors and the stand's stop distance
+# move with it (creep_target); the MPC's stop distance while driving (longitudinal_planner kova_stop_distance) is not this.
+# KOVA: 다가가 서는 거리 — 단마다 +1.0 m(가까움 3.0·보통 3.5·멂 4.0·더 멂 4.5 m, 옛 2.0·2.5·3.0·3.5), 달리다 서는 MPC 멈춤 거리는 그대로
 STAND_CREEP_TARGET_M = {
-  Personality.aggressive: 2.0,
-  Personality.standard: 2.5,
-  Personality.relaxed: 3.0,
-  Personality.moreRelaxed: 3.5,
+  Personality.aggressive: 3.0,
+  Personality.standard: 3.5,
+  Personality.relaxed: 4.0,
+  Personality.moreRelaxed: 4.5,
 }
 # KOVA kova_jamfix_1223 (janpoo 12/23 20:17:07 '2.A'): the numbers of the approved plan (parent 19:59 G-A). KOVA: 승인된 계획의 숫자
 CREEP_SPEED = 3.0 / 3.6          # m/s: under it to creep, at most this while creeping. KOVA: 시속 3 km
