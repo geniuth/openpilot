@@ -182,7 +182,10 @@ def car_params(name="HYUNDAI_IONIQ_9", *, long=True, radar=True):
 
 
 def test_targets_by_gap_level():
-  assert {k: sc.creep_target(k) for k in LEVELS} == {P.aggressive: 2.0, P.standard: 2.5, P.relaxed: 3.0, P.moreRelaxed: 3.5}
+  # KOVA kova_gapstop_1228 (janpoo 12/28 21:27:51 message 1587084666740154371 '1. A', 22:00:09 message 1587092796739948676 'A'):
+  # each level 1.0 m farther - the old pin {2.0, 2.5, 3.0, 3.5} becomes {3.0, 3.5, 4.0, 4.5}. KOVA: 옛 기대 단별 2.0·2.5·3.0·3.5 →
+  # 새 기대 3.0·3.5·4.0·4.5 m(고정값 핀)
+  assert {k: sc.creep_target(k) for k in LEVELS} == {P.aggressive: 3.0, P.standard: 3.5, P.relaxed: 4.0, P.moreRelaxed: 4.5}
   assert set(sc.STAND_CREEP_TARGET_M) == set(GAP_SCALE)
   assert sc.RADAR_TO_CAMERA == radard.RADAR_TO_CAMERA == 1.52
   assert (sc.CREEP_SPEED, sc.CREEP_ACCEL, sc.START_MARGIN_M, sc.END_MARGIN_M, sc.MAX_PER_STOP) == (3.0 / 3.6, 0.3, 1.0, 0.3, 2)
