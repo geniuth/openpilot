@@ -94,6 +94,9 @@ KOVA: (kova_startsoft_1228, 장푸님 12/28 14:39:27 글 1586981891133808651 '1.
 끝 램프 동안은 시속 6 km 까지 정차가 이어짐(MPC 멈춤 거리 목표 그대로) · 시속 3 km 밑·굴러 켬·A·다른 차 바이트 같음.
 KOVA: (kova_startsoft_1228 ⓐ, 같은 글) 선 뒤 다가감 출발 두 단 — 바퀴가 구를 때까지(시속 0.3 km) +0.15 까지만, 구르거나 요청이 0 위로 간 뒤
 1초면 그 뒤 지금처럼 0.5 m/s³ 로 +0.3 까지(launch_profile.py 출발 묶음 두 단과 같은 숫자) · 굴러 켬·A·다른 차 바이트 같음.
+KOVA: (kova_startsoft_1228 ⓑ, 같은 글) 선 뒤 다가감 끝 '앞차 움직임' = 같은 번호 앞차 자리(앞차 거리 + 켠 뒤 우리가 간 거리)가 켤 때보다
+0.5 m 넘게(앞뒤) 움직임 — 레이더 속도로는 안 끝냄(튈 때 레이더 속도 흔들림) · 번호 바뀜·레이더 놓침·모델 앞차 떨어짐 등 다른 끝 문·굴러 켬·A·
+다른 차 바이트 같음.
 KOVA: (kova_stoptakeover2_1228, 장푸님 12/28 14:52:30 글 1586985174930034771 '3번은 얘기한데로 해줘') 정2(되돌림 중 A 이어 받기)·ⓓ(이어 받은 A 의
 '앞차 움직임' 0.5초) 위 ⓔ — 이어 받은 A 의 끝만: 같은 번호 앞차 자리 1초 평균·바로 서는 감속 이상·확인 중 덜 밟지 않음·단 목표 겨냥·끝 최소
 감속 0.075 · 이어 받지 않은 A·굴러 켬·다가감·다른 차 그대로.
@@ -207,6 +210,12 @@ GLIDE_LEFT_MIN_M = 0.05         # m: the distance left counts at least this (as 
 # 거리면 다가감 안에서 끝 램프처럼 줄여 목표 + 0.3 m 에서 끝
 # · 6 km [셈]: 기록 튐 4.0~4.2 km(끝 램프로 1.65 m)보다 위, 6 km 면 3.19 m — 그 위는 곧바로 MPC·모델에 넘김
 CREEP_SAFE_SPEED = 6.0 / 3.6    # m/s: the creep after a stand ends by speed at it. KOVA: 선 뒤 다가감 안전 속도 문 시속 6 km
+# KOVA kova_startsoft_1228 ⓑ (the same message): the creep after a stand ended as the radar read the standing lead at 0.26-0.34 m/s
+# while we went (log 00000869 #7 / #12 / #13; the lead moved -0.16 to +0.16 m, kova_stoptwitch_1228 RESULT 3 and 5) and at -0.28 m/s as the
+# car jumped (#10 07:48:45.41, aEgo +1.85). Its 'lead moves' is the same number's place moved over CREEP_LEAD_MOVE_M either way (dRel +
+# our travel since it started - dRel then), not the radar speed; rolling in, gliding and the other doors as they are.
+# KOVA: ⓑ 선 뒤 다가감 끝 '앞차 움직임' = 같은 번호 앞차 자리 0.5 m 넘게(앞뒤) — 레이더 속도로는 안 끝냄
+CREEP_LEAD_MOVE_M = 0.5         # m: the lead's place moved this much ends the creep after a stand. KOVA: 앞차 자리 0.5 m
 # KOVA kova_startsoft_1228 ⓒ: a jump that would pass CREEP_SAFE_SPEED within CREEP_JUMP_LOOK_S at its acceleration (carState.aEgo) ends
 # at the old door as before (the simulated jump to 6 km/h in 0.2 s passed the old door two frames before the safe door: 0.2-0.4 m nearer
 # than before). KOVA: 지금 가속으로 0.1초 안에 시속 6 km 를 넘을 튐은 옛 문(시속 3 km)에서 지금처럼 끝
@@ -353,6 +362,9 @@ class StandCreep:
     # request over 0 (since: its first frame). KOVA: 선 뒤 다가감 두 단 — 구를 때까지 +0.15(요청이 0 위로 간 때부터 1초까지)
     self.soft = False
     self.soft_since: int | None = None
+    # KOVA kova_startsoft_1228 ⓑ: the creep after a stand - dRel as it started and our travel since. KOVA: 켤 때 앞차 거리·켠 뒤 간 거리
+    self.creep_d0: float | None = None
+    self.creep_x = 0.0
     # KOVA kova_startsoft_1228 ⓒ: the creep after a stand ramping down as the end ramp (its cap). KOVA: 다가감 안 끝 램프(그 값)
     self.ramp, self.ramp_cap, self.over = False, 0.0, False
     # KOVA kova_stopsmooth_1228 (정2): the glide took over while the restore held (the restore does not end it). KOVA: 되돌림 중 이어 받은 A
@@ -362,6 +374,12 @@ class StandCreep:
     self.taken_travel = 0.0
     self.taken_pos: list[tuple[int, float]] = []
     self.reason = "off"
+
+  def _lead_in_place(self, lead) -> bool:
+    """KOVA kova_startsoft_1228 ⓑ: the creep after a stand - the same number's place (dRel + our travel since it started) within
+    CREEP_LEAD_MOVE_M of where it was then. KOVA: 선 뒤 다가감 — 앞차 자리(앞차 거리 + 켠 뒤 간 거리)가 켤 때 자리에서 0.5 m 안."""
+    d = float(lead.dRel)
+    return self.creep_d0 is not None and isfinite(d) and abs(d + self.creep_x - self.creep_d0) <= CREEP_LEAD_MOVE_M
 
   def _lead_standing(self, lead, now_ns: int) -> bool:
     if not (lead.present and lead.radar and isfinite(lead.vLead) and abs(lead.vLead) < LEAD_STOPPED_SPEED):
@@ -435,9 +453,11 @@ class StandCreep:
 
   def _lead_moves(self, lead, a_ego: float, now_ns: int) -> bool:
     """The 'lead moves' end door: out of the standing band (rolled in, its share out too). KOVA kova_stoptakeover_1228 (정2 ⓓ): a glide
-    taken over in the restore, out of the band TAKEN_MOVE_NS on end. KOVA: 앞차 움직임 끝 — 이어 받은 A 만 띠 밖 0.5초 이어지면."""
+    taken over in the restore, out of the band TAKEN_MOVE_NS on end. KOVA: 앞차 움직임 끝 — 이어 받은 A 만 띠 밖 0.5초 이어지면.
+    KOVA kova_startsoft_1228 ⓑ (kova_startsoftb_1228, janpoo 12/28 17:18:28 '추천대로진행해'): after a stand, the same number's place
+    moved over CREEP_LEAD_MOVE_M (_lead_in_place), not the radar speed. KOVA: 선 뒤 다가감은 같은 번호 앞차 자리 0.5 m."""
     moving = not (roll_lead_standing(float(lead.vLead), a_ego) if self.rolled else
-                  (isfinite(lead.vLead) and abs(lead.vLead) < LEAD_STOPPED_SPEED))
+                  self._lead_in_place(lead))  # KOVA kova_startsoft_1228 ⓑ: after a stand the same number's place. KOVA: 선 뒤는 앞차 자리
     if not (self.glide and self.glide_taken):
       return moving
     if not moving:
@@ -526,6 +546,7 @@ class StandCreep:
         self.reason = "gliding"
       elif why is None:
         self.moved = self.moved or v_ego >= 0.3
+        self.creep_x += max(v_ego, 0.0) * self.dt  # KOVA kova_startsoft_1228 ⓑ: our travel since it started. KOVA: 켠 뒤 간 거리
         left = float(lead.dRel) - (self.target + CREEP_AIM_M) - max(v_ego, 0.0) * CREEP_LOOKAHEAD_S
         v_aim = min(CREEP_SPEED_AIM, sqrt(2.0 * CREEP_DECEL * max(left, 0.0)))
         want = (v_aim - v_ego) / CREEP_SPEED_TAU
@@ -631,6 +652,7 @@ class StandCreep:
           self.cap = float(min(a_prev, CREEP_ACCEL))
         self.release = rolling and self.cap < 0.0
         self.track, self.target = int(lead.radarTrackId), float(target)
+        self.creep_d0, self.creep_x = float(lead.dRel), 0.0  # KOVA kova_startsoft_1228 ⓑ: where the lead was. KOVA: 켤 때 앞차 거리
         self.ramp, self.ramp_cap, self.over = False, 0.0, False  # KOVA kova_startsoft_1228 ⓒ
         self.count += 1
         first_start = not self.in_stop or self.back_since is not None  # a new crept stop (the last one's speed passed 3 km/h)
