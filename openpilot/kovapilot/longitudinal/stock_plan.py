@@ -42,6 +42,16 @@ def lead_go_only(CP) -> bool:
   return bool(MEB_LEAD_GO and decel_targets(CP) and official_plan(CP))
 
 
+# KOVA kova_id4jam_1224 (geniu 2026-12-24 '막히는 구간에서는 앞차를 7~8m 간격으로 잘 따라가게 해줘'): an official_plan car also follows the lead
+# through a traffic jam by longitudinal/jam_follow.py. False: comma 1.0's gap and model there too. KOVA: MEB 정체 따라가기. False = 공식 1.0 그대로.
+MEB_JAM_FOLLOW = True
+
+
+def jam_follow(CP) -> bool:
+  """the traffic jam following runs (an official_plan car with openpilot longitudinal)."""
+  return bool(MEB_JAM_FOLLOW and decel_targets(CP) and official_plan(CP))
+
+
 def longitudinal_addons(CP) -> bool:
   """our longitudinal additions run: openpilot longitudinal, not dashcam only, and not stock_plan_only or official_plan."""
   return bool(CP.openpilotLongitudinalControl and not CP.dashcamOnly and not stock_plan_only(CP) and not official_plan(CP))
