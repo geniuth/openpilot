@@ -295,7 +295,8 @@ def test_twice_per_stop_at_most():
 def test_ends_in_that_frame(why):
   """Creeping from 6.2 m, at 3.0 s: a nearer car (4.0 m, another number) / the model lead 2 m off / the lead leaves at 1 m/s /
   the radar and the model lose the lead / the gas pedal: the creep ends in that frame; but the pedal, to the stopping side and
-  never towards the set speed (the plan at most what it was, the stop on until we stand)."""
+  never towards the set speed (the plan at most what it was, the stop on until we stand). KOVA kova_startsoftb_1228: the lead
+  leaving ends it in the frame its place moved over 0.5 m (at 1 m/s 0.5 s later), not in that frame."""
   t_x = 3.0
 
   def lead(t):
@@ -317,6 +318,15 @@ def test_ends_in_that_frame(why):
       sm["carState"].gasPressed = True
   rows = creep_drive(stand=6.2, lead=lead, model_sees=sees, event=event, seconds=12.0)
   k = int(round(t_x / DT_MDL))
+  if why == "lead_moves":
+    # KOVA kova_startsoftb_1228 (janpoo 12/28 17:18:28 message 1587021906769481833 '추천대로진행해' = the parent's 16:51 message
+    # 1587015275318878382 1. A): the creep after a stand ends 'lead moves' by the same number's place moved over
+    # sc.CREEP_LEAD_MOVE_M (0.5 m: at 1 m/s 0.5 s later, a frame either way), no longer in the frame the radar read 1 m/s; from that
+    # frame to the stopping side as before. KOVA: 옛 기대 '앞차가 1 m/s 로 떠나면 그 장에 끝' → 새 기대 '같은 번호 앞차 자리가 0.5 m
+    # 움직인 장에 끝(약 0.5초 뒤)' — 그 장부터 서는 쪽 단언은 그대로
+    k = next(i for i in range(k, len(rows)) if not rows[i]["creep"])
+    assert t_x + 0.5 - DT_MDL - 1e-9 <= rows[k]["t"] <= t_x + 0.5 + DT_MDL + 1e-9, (rows[k]["t"], rows[k]["why"])
+    assert rows[k]["why"] == "end: lead moves" and rows[k]["end"], (rows[k]["t"], rows[k]["why"])
   assert rows[k - 1]["creep"] and not rows[k]["creep"], [(r["t"], r["why"]) for r in rows[k - 2:k + 2]]
   if why == "pedal":
     assert rows[k]["why"] == "not allowed" and not rows[k]["end"]
