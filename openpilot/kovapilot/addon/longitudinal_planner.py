@@ -30,7 +30,7 @@ from openpilot.kovapilot.longitudinal.gap_scale import GapScale, gap_scale_car, 
 # KOVA: 앞차 따라 출발에 모델 후보와 나머지 후보를 따로 넘김
 from openpilot.kovapilot.longitudinal.launch_profile import LeadGoInputs
 # KOVA kova_jamfix_1223 (janpoo 12/23 20:17:07 '2.A', 20:38:21): creeping closer to a stopped lead. KOVA: 서 있는 앞차 뒤 슬금 다가감
-from openpilot.kovapilot.longitudinal.stand_creep import StandCreep
+from openpilot.kovapilot.longitudinal.stand_creep import GLIDE_EARLY_DECEL, StandCreep  # KOVA kova_gapstop3_1228: GLIDE_EARLY_DECEL
 from openpilot.kovapilot.longitudinal.stopped_scc_lead import BrakeRelease, StoppedLeadBrake
 from openpilot.kovapilot.longitudinal.stock_plan import stock_plan_only  # KOVA kova_teslalongimpl_1210: 테슬라는 순정 계획기만
 from openpilot.kovapilot.longitudinal.stock_plan import decel_targets  # KOVA kova_tesladecelimpl_1211: 감속 쪽은 콤마 종방향 차 전부
@@ -433,6 +433,11 @@ class PlannerAddon:
       for i in (0, 2) if i_approach is None else (0, 2, i_approach):
         a_i, source_i, _ = candidates[i]
         candidates[i] = (max(a_i, creep.cap), source_i, False)
+      if creep.glide_short:
+        # KOVA kova_gapstop3_1228 (janpoo 12/28 23:01:38 '그럼 더 일찍 조절하면 안되?', 23:16:07 '그냥 바로 하면 안되?'): a short glide started under
+        # 12 km/h brakes as its cap while the others brake less, down to GLIDE_EARLY_DECEL at most (stand_creep.py). KOVA: 짧은 자리 A —
+        # 앞 계획이 덜 밟는 동안 A 만큼 더(1.0 m/s² 까지)
+        candidates.append((max(creep.cap, -GLIDE_EARLY_DECEL), LongitudinalPlanSource.lead0, False))
     elif creep.active:
       self.kova_creep_model = candidates[2]
       candidates[2] = (creep.cap, LongitudinalPlanSource.lead0, False)

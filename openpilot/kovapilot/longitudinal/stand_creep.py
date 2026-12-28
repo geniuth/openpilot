@@ -100,6 +100,10 @@ KOVA: (kova_startsoft_1228 ⓑ, 같은 글) 선 뒤 다가감 끝 '앞차 움직
 KOVA: (kova_stoptakeover2_1228, 장푸님 12/28 14:52:30 글 1586985174930034771 '3번은 얘기한데로 해줘') 정2(되돌림 중 A 이어 받기)·ⓓ(이어 받은 A 의
 '앞차 움직임' 0.5초) 위 ⓔ — 이어 받은 A 의 끝만: 같은 번호 앞차 자리 1초 평균·바로 서는 감속 이상·확인 중 덜 밟지 않음·단 목표 겨냥·끝 최소
 감속 0.075 · 이어 받지 않은 A·굴러 켬·다가감·다른 차 그대로.
+KOVA: (kova_gapstop3_1228, 장푸님 12/28 23:01:38 글 1587108269057380353 '그럼 더 일찍 조절하면 안되?' · 23:16:07 글 1587111913332940954 '그냥 바로
+하면 안되? 아침에 쓸수있게') 일찍 조절 — 시속 12 km 밑에서 켠 A 가 켤 때부터 앞 계획보다 더 밟길 바라면(짧은 자리): ① MPC·모델·먼 앞차가 A 보다
+덜 밟는 동안 A 상한만큼 더 밟음(1.0 m/s² 까지 — 그보다 세게는 0, 그들이 더 밟으면 그대로) ② 켤 때 차가 계획보다 0.5 m/s² 넘게 덜 줄이고 있으면
+(늦은 차) 그 A 동안 0.3초 앞 거리·속도를 지금 감속으로 봄(이미 줄이는 몫을 두 번 안 셈) · 그 밖 A·굴러 켬·다가감·이어 받은 A·다른 차 바이트 같음.
 """
 from math import isfinite, sqrt
 
@@ -263,6 +267,22 @@ TAKEN_POS_MAX_M = 0.15          # m: the mean at most this farther than the fram
 # (0.05 면 끝에 시속 0.5 km 밑으로 1~2초 기어 그 사이 레이더 번호 바뀜이 끝 램프를 부름 · 0.05~0.10 중 기록 닫힌 고리 24칸으로)
 TAKEN_AIM_M = 0.0               # m behind the target it aims, taken over. KOVA: 이어 받은 A 겨냥 = 단 목표
 TAKEN_TAIL_MIN = 0.075          # m/s^2 at least, taken over. KOVA: 이어 받은 A 끝 최소 감속
+# KOVA kova_gapstop3_1228 (janpoo 12/28 23:01:38 message 1587108269057380353 '그럼 더 일찍 조절하면 안되?', 23:16:07 message 1587111913332940954
+# '그냥 바로 하면 안되? 아침에 쓸수있게'): with each target 1.0 m farther (kova_gapstop_1228) a glide started at about 10 km/h on the farthest
+# level has 1 m less room than before (it starts where it did: the lead standing 0.5 s) and asks more than the plan it starts from
+# (the closed loop of log 00000869 #9 07:47:04 and test_creepgo4's 10 km/h scene, kova_gapstop3_1228 RESULT3 1-0): (1) the lead MPC let
+# go (-0.86 -> -0.33) and the glide, never braking more than the others, could not hold it - we reached the target at 1.95 km/h and the
+# end ramp's stop (-0.5) stood us 0.28 m past it; (2) behind a model braking hard already a late car (0.45 s) made the glide go down to
+# -1.65 and its release (GLIDE_RELEASE_JERK) came too late - the car stood 0.9 m short at -0.49.
+# A glide started under GLIDE_EARLY_SPEED asking more than the last plan (short - glide_short): (1) while the lead MPC, the model and the
+# approach brake less than the glide cap, the plan brakes as the cap down to GLIDE_EARLY_DECEL (never more; when they brake more, as they
+# are); (2) with the car still braking GLIDE_LATE_CAR_GAP less than the last plan at the start (a late car - glide_late) the distance and
+# the speed left are seen GLIDE_LOOKAHEAD_S ahead at our acceleration (aEgo): the braking under way is not counted twice. Every other
+# glide, the rolled creep, the creep after a stand and every other car as they are. KOVA: 일찍 조절 — 시속 12 km 밑에서 켠 A 가 짧은 자리면
+# ① 앞 계획이 A 보다 덜 밟는 동안 A 만큼 더(1.0 m/s² 까지) ② 늦은 차(켤 때 계획보다 0.5 넘게 덜 줄임)면 0.3초 앞을 지금 감속으로
+GLIDE_EARLY_SPEED = 12.0 / 3.6  # m/s: glides started under it (janpoo's '시속 10 km 쯤'). KOVA: 시속 12 km 밑에서 켠 A 만
+GLIDE_EARLY_DECEL = 1.0         # m/s^2: the glide brakes more than the others down to this at most. KOVA: 더 밟는 몫 바닥
+GLIDE_LATE_CAR_GAP = 0.5        # m/s^2: at the start the car braking this much less than the plan (a late car). KOVA: 늦은 차 문
 
 
 def roll_lead_standing(v_lead: float, a_ego: float) -> bool:
@@ -362,6 +382,8 @@ class StandCreep:
     self.stood = True
     self.glide = False  # KOVA kova_creepgo4_1224 (A): gliding in to the target. KOVA: 처음부터 단 목표에 섬(켜진 동안)
     self.glide_still = 0
+    # KOVA kova_gapstop3_1228: a short glide started under GLIDE_EARLY_SPEED, a late car. KOVA: 시속 12 km 밑 짧은 자리 A · 늦은 차
+    self.glide_short = self.glide_late = False
     # KOVA kova_startsoft_1228 ⓐ: the creep after a stand asks at most GO_SOFT_ACCEL until the wheels roll or GO_SOFT_WAIT_NS of a
     # request over 0 (since: its first frame). KOVA: 선 뒤 다가감 두 단 — 구를 때까지 +0.15(요청이 0 위로 간 때부터 1초까지)
     self.soft = False
@@ -540,8 +562,19 @@ class StandCreep:
         # KOVA kova_stoptakeover2_1228 (정2 ⓔ): taken over, the lead's averaged place, at least the direct deceleration and no letting
         # go while the lead's moving is pending. KOVA: 이어 받은 A 만 — 앞차 자리 1초 평균·바로 서는 감속 이상·확인 중 덜 밟지 않음
         d_glide = self._taken_d(lead, v_ego, now_ns) if self.glide_taken else float(lead.dRel)
-        left = d_glide - (self.target + (TAKEN_AIM_M if self.glide_taken else GLIDE_AIM_M)) - max(v_ego, 0.0) * GLIDE_LOOKAHEAD_S
-        want = glide_accel(left, v_ego)
+        if self.glide_late:
+          # KOVA kova_gapstop3_1228 (2): a late car - the distance and the speed left GLIDE_LOOKAHEAD_S ahead at our acceleration (aEgo).
+          # KOVA: 늦은 차 — 0.3초 앞 남은 거리·속도를 지금 감속으로
+          a_now, v_now, look = (min(a_ego, 0.0) if isfinite(a_ego) else 0.0), max(v_ego, 0.0), GLIDE_LOOKAHEAD_S
+          if a_now < 0.0 and v_now + a_now * look <= 0.0:
+            v_look, travel = 0.0, v_now * v_now / (-2.0 * a_now)
+          else:
+            v_look, travel = v_now + a_now * look, v_now * look + 0.5 * a_now * look * look
+          left = d_glide - (self.target + GLIDE_AIM_M) - travel
+          want = glide_accel(left, v_look)
+        else:
+          left = d_glide - (self.target + (TAKEN_AIM_M if self.glide_taken else GLIDE_AIM_M)) - max(v_ego, 0.0) * GLIDE_LOOKAHEAD_S
+          want = glide_accel(left, v_ego)
         rise = self.cap + GLIDE_RELEASE_JERK * self.dt
         if self.glide_taken:
           want = min(want, -max(max(v_ego, 0.0) ** 2 / (2.0 * max(left, GLIDE_LEFT_MIN_M)), TAKEN_TAIL_MIN))
@@ -600,6 +633,7 @@ class StandCreep:
           self.in_stop, self.travel, self.back_since, self.stood = True, 0.0, None, False
           self.held_track, self.held_d, self.held_lost_since = int(lead.radarTrackId), float(lead.dRel), None
         self.glide = False
+        self.glide_short = self.glide_late = False  # KOVA kova_gapstop3_1228
         self.glide_taken = False
         self.taken_moving_since = None  # KOVA kova_stoptakeover_1228 (정2 ⓓ)
         self.taken_travel, self.taken_pos = 0.0, []  # KOVA kova_stoptakeover2_1228 (정2 ⓔ)
@@ -621,6 +655,12 @@ class StandCreep:
       self.taken_moving_since = None  # KOVA kova_stoptakeover_1228 (정2 ⓓ)
       self.taken_travel, self.taken_pos = 0.0, []  # KOVA kova_stoptakeover2_1228 (정2 ⓔ)
       self.reason = "start gliding"
+      # KOVA kova_gapstop3_1228: short - started under GLIDE_EARLY_SPEED (not taken over), the last plan braking and the glide asking more
+      # than it; late - the car braking GLIDE_LATE_CAR_GAP less than that plan. KOVA: 짧은 자리(시속 12 km 밑·켤 때 A 감속 > 앞 계획) · 늦은 차
+      left0 = float(lead.dRel) - (self.target + GLIDE_AIM_M) - max(v_ego, 0.0) * GLIDE_LOOKAHEAD_S
+      self.glide_short = (v_ego < GLIDE_EARLY_SPEED and not self.glide_taken and isfinite(a_prev) and a_prev < 0.0 and
+                          glide_accel(left0, v_ego) < self.cap - 1e-9)
+      self.glide_late = self.glide_short and isfinite(a_ego) and a_ego - self.cap > GLIDE_LATE_CAR_GAP
     if not self.active and not self.ending:
       why = None
       # KOVA kova_creepgo_1224 (B): or rolling in to stop near the lead, the other gates as they are. KOVA: 또는 굴러 켬(나머지 문 그대로)
