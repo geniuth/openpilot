@@ -83,6 +83,10 @@ v²/(2 x 0.8) 안이면 켬 · 감속 = 남은 거리(앞차 거리 - 목표 - 0
 내림 1.0 m/s³ · 계획은 MPC·모델·먼 앞차 후보를 이 값까지만 덜 밟음(더 밟지 않음, 밟는 동안 0 위로 안 감, 서라 끔) · MPC 멈춤 거리·
 FCW 는 진짜 앞차 그대로 · 서면 끝(시속 0 또는 0.25초 섬 — 그 뒤 굴러 켠 정차와 같음), 끝 문·램프는 굴러 켬과
 같음(속도 문만 시속 20 km) · 시속 3 km 밑에서는 안 켬(굴러 켬·선 뒤 다가감 바이트 같음) · 다른 차 바이트 같음.
+KOVA: (kova_stopsmooth_1228, 장푸님 12/28 09:47:08 글 1586908326292099213 '정1 B 에 C 더해서' → 부모 계획 09:51:21 글 1586909389728518346,
+승인 10:48:37 글 1586923801562583114 '일단 계획대로 하자') 정1 B: A 서기 상한 오름(풀림) 3.0 → 1.0 m/s³(A 켜는 순간부터, 굴러 켬·다가감
+그대로) · 정1 C: 남은 거리 0.7→0.3 m 사이 '고른 감속(바로의 2배까지)'에서 '바로'로 곧게 섞음(바닥 0.05 m 그대로) · 다른 차
+바이트 같음.
 """
 from math import isfinite, sqrt
 
@@ -157,6 +161,25 @@ END_ACCEL = -0.5                 # m/s^2: the end ramp goes down to this. KOVA: 
 STOP_DISTANCE_BACK_NS = 2_000_000_000  # once our speed passes CREEP_SPEED the MPC stop distance goes back over this. KOVA: 2초에 되돌림
 HELD_LOST_NS = 1_000_000_000  # the crept stop keeps its lead through a radar dropout this short. KOVA: 레이더 놓침 1초까지 같은 앞차
 HELD_SAME_PLACE_M = 0.5       # m: a new track number this near the last distance is the same lead. KOVA: 번호 바뀜도 0.5 m 안이면 같은 앞차
+# KOVA kova_stopsmooth_1228 (janpoo 12/28 09:47:08 message 1586908326292099213 '정1 B 에 C 더해서', the parent's plan 09:51:21 message
+# 1586909389728518346, approved 10:48:37 message 1586923801562583114): gliding in, the plan let go of 0.25-0.46 m/s^2 in a few frames and
+# braked again before the stand (log 00000869 07:41:56.9-59.2: -0.61 -> -0.15 -> -0.55 m/s^2 in 1.5 s, kova_stoptwitch_1228 RESULT 2-1).
+# B: the glide's cap rises (lets go) at most GLIDE_RELEASE_JERK - also from its start (the last plan); the rolled creep's release
+# (CREEP_RELEASE_JERK) and the creep after a stand (CREEP_JERK) stay. 1.0 of 0.5-1.0 by the closed loop (test_creepgo_1224 stop_drive,
+# 72 scenes 30 / 20 / 10 km/h x four levels x the car's lag 0.15 / 0.35 / 0.45 s x the radar's 0 / 0.25 s, also on the radar's 0.1 m
+# steps): the plan let go and braked again at most 0.11 / 0.15 m/s^2 (0.75: 0.16 / 0.19, 0.5: 1.13 - its slow release over-brakes and
+# lets go late; 3.0 as before: 0.15 / 0.17), every scene at the target +0.11 to +0.15 m. KOVA: 정1 B — A 서기 상한 오름(풀림) 한도
+# (A 켜는 순간부터) 1.0 m/s³ — 모의 72장면에서 풀렸다 다시 밟힘 가장 작음(0.75·0.5 는 더 큼), 굴러 켬·다가감은 그대로
+GLIDE_RELEASE_JERK = 1.0        # m/s^3: gliding, the cap rises at most this. KOVA: A 풀림 1.0 m/s³(옛 3.0)
+# C: glide_accel() blends the even deceleration (at most twice the direct one) into the direct one between GLIDE_BLEND_HIGH_M and
+# GLIDE_BLEND_LOW_M left (it switched at the tail's distance, 0.506 m, halving it in a frame). The distance left counts at least
+# GLIDE_LEFT_MIN_M as before: 0.2 m (the plan's) stood the closed loop's car of 0.15 s 0.0005-0.004 m past the target in 24 of the 72
+# scenes and stopped it at -0.27 m/s^2 (-0.42 on the radar's steps) instead of -0.05 (test_creepgo4_1224) - the parent asks.
+# KOVA: 정1 C — 남은 거리 0.7→0.3 m 사이 '2x바로'에서 '바로'로 고르게 섞음 · 남은 거리 바닥은 0.05 m 그대로(0.2 는 옛 시험
+# 24칸에서 목표를 1~4 mm 넘고 서는 순간 -0.27 — 정할 것)
+GLIDE_BLEND_HIGH_M = 0.7        # m left: over it the even deceleration as before. KOVA: 이 위는 고른 감속(바로의 2배까지) 그대로
+GLIDE_BLEND_LOW_M = 0.3         # m left: under it the direct one as before; straight between. KOVA: 이 밑은 바로 서는 감속, 사이는 곧게 섞음
+GLIDE_LEFT_MIN_M = 0.05         # m: the distance left counts at least this (as before). KOVA: 남은 거리 바닥 0.05 m(그대로)
 
 
 def roll_lead_standing(v_lead: float, a_ego: float) -> bool:
@@ -171,13 +194,18 @@ def roll_lead_standing(v_lead: float, a_ego: float) -> bool:
 def glide_accel(d_left: float, v_ego: float) -> float:
   """KOVA kova_creepgo4_1224 (A): to stop d_left ahead (the distance left to the target + GLIDE_AIM_M, GLIDE_LOOKAHEAD_S ahead) - over
   GLIDE_TAIL_SPEED an even deceleration to it keeping the tail's distance, at most twice the direct one; then the direct one v^2 / (2
-  d_left) (about GLIDE_TAIL_DECEL); at least GLIDE_TAIL_MIN. KOVA: 시속 1.6 km 까지 고르게(끝 몫 남김), 그 밑은 바로 서는 감속(약 0.2)."""
+  d_left) (about GLIDE_TAIL_DECEL); at least GLIDE_TAIL_MIN. KOVA: 시속 1.6 km 까지 고르게(끝 몫 남김), 그 밑은 바로 서는 감속(약 0.2).
+  KOVA kova_stopsmooth_1228 (정1 C): over GLIDE_TAIL_SPEED the even one blends into the direct one straight from GLIDE_BLEND_HIGH_M down
+  to GLIDE_BLEND_LOW_M left (it switched at the tail's distance in a frame, halving it), d_left at least GLIDE_LEFT_MIN_M (0.05 as
+  before). KOVA: 남은 거리 0.7→0.3 m 사이 고르게 섞음 · 남은 거리 바닥 0.05 m 그대로."""
   v = max(v_ego, 0.0) if isfinite(v_ego) else 0.0
-  direct = v * v / (2.0 * max(d_left, 0.05))
+  direct = v * v / (2.0 * max(d_left, GLIDE_LEFT_MIN_M))
   keep = GLIDE_TAIL_SPEED ** 2 / (2.0 * GLIDE_TAIL_DECEL)
   a = direct
-  if v > GLIDE_TAIL_SPEED and d_left > keep:
-    a = min((v * v - GLIDE_TAIL_SPEED ** 2) / (2.0 * max(d_left - keep, 0.05)), 2.0 * direct)
+  if v > GLIDE_TAIL_SPEED:
+    even = min((v * v - GLIDE_TAIL_SPEED ** 2) / (2.0 * max(d_left - keep, 0.05)), 2.0 * direct)
+    w = min(max((d_left - GLIDE_BLEND_LOW_M) / (GLIDE_BLEND_HIGH_M - GLIDE_BLEND_LOW_M), 0.0), 1.0)
+    a = direct + w * (even - direct)
   return float(-max(a, GLIDE_TAIL_MIN))
 
 
@@ -354,9 +382,10 @@ class StandCreep:
       if why is None and self.glide:
         # KOVA kova_creepgo4_1224 (A): the even deceleration to the target, from the last plan up at most CREEP_RELEASE_JERK and down at most
         # END_JERK, never over 0. KOVA: 단 목표까지 고른 감속 — 올림 3.0·내림 1.0 m/s³, 0 위로 안 감
+        # KOVA kova_stopsmooth_1228 (정1 B): up at most GLIDE_RELEASE_JERK. KOVA: 올림(풀림) GLIDE_RELEASE_JERK 까지
         left = float(lead.dRel) - (self.target + GLIDE_AIM_M) - max(v_ego, 0.0) * GLIDE_LOOKAHEAD_S
         want = glide_accel(left, v_ego)
-        self.cap = float(min(0.0, max(self.cap - END_JERK * self.dt, min(want, self.cap + CREEP_RELEASE_JERK * self.dt))))
+        self.cap = float(min(0.0, max(self.cap - END_JERK * self.dt, min(want, self.cap + GLIDE_RELEASE_JERK * self.dt))))
         self.reason = "gliding"
       elif why is None:
         self.moved = self.moved or v_ego >= 0.3
