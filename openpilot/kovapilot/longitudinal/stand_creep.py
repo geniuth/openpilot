@@ -94,6 +94,9 @@ KOVA: (kova_startsoft_1228, 장푸님 12/28 14:39:27 글 1586981891133808651 '1.
 끝 램프 동안은 시속 6 km 까지 정차가 이어짐(MPC 멈춤 거리 목표 그대로) · 시속 3 km 밑·굴러 켬·A·다른 차 바이트 같음.
 KOVA: (kova_startsoft_1228 ⓐ, 같은 글) 선 뒤 다가감 출발 두 단 — 바퀴가 구를 때까지(시속 0.3 km) +0.15 까지만, 구르거나 요청이 0 위로 간 뒤
 1초면 그 뒤 지금처럼 0.5 m/s³ 로 +0.3 까지(launch_profile.py 출발 묶음 두 단과 같은 숫자) · 굴러 켬·A·다른 차 바이트 같음.
+KOVA: (kova_stoptakeover2_1228, 장푸님 12/28 14:52:30 글 1586985174930034771 '3번은 얘기한데로 해줘') 정2(되돌림 중 A 이어 받기)·ⓓ(이어 받은 A 의
+'앞차 움직임' 0.5초) 위 ⓔ — 이어 받은 A 의 끝만: 같은 번호 앞차 자리 1초 평균·바로 서는 감속 이상·확인 중 덜 밟지 않음·단 목표 겨냥·끝 최소
+감속 0.075 · 이어 받지 않은 A·굴러 켬·다가감·다른 차 그대로.
 """
 from math import isfinite, sqrt
 
@@ -223,6 +226,30 @@ CREEP_JUMP_LOOK_S = 0.1        # s (two planner frames). KOVA: 0.1초(두 장)
 # glide not taken over end in that frame as they are. KOVA: 정2 ⓓ — 되돌림 중 이어 받은 A 의 '앞차 움직임' 끝은 띠 밖이 0.5초 이어질 때
 # (기록 07:48:42.7~43.0 레이더가 서 있는 앞차를 -0.5~-0.6 m/s 로 0.3~0.4초 읽어 목표 1.6 m 앞에서 끊김), 다른 끝 문·이어 받지 않은 A 는 그대로
 TAKEN_MOVE_NS = LEAD_STOPPED_NS  # 0.5 s out of the band. KOVA: 띠 밖 0.5초
+# KOVA kova_stoptakeover2_1228 (janpoo 12/28 14:52:30 message 1586985174930034771 '3번은 얘기한데로 해줘' = the parent's 14:48 message
+# 1586984257572569129 3.): a glide taken over in the restore stands at the target at once - its end evened out (ⓔ). In the closed loop
+# of log 00000869 (#10 07:48:43 / #7 07:35:33, kova_stoptakeover2_1228 RESULT 1) it let go and braked again 0.12-0.24 m/s^2 before the
+# stand from three things: (1) the radar's dRel steps of 0.1 m and the lead's place swinging +-0.1-0.15 m in 0.2-0.3 s while the
+# recorded car moved (the frame's dRel straight into the deceleration 0.3-0.6 m before the target); (2) at the tail speed
+# (GLIDE_TAIL_SPEED) the even deceleration went to 0 with 0.5-0.8 m still left, then the direct one braked again (0.06-0.10);
+# (3) the lead's place moving 0.5 s before 'lead moves' ends it (ⓓ) let the cap go up first. So, taken over only: (1) the lead's
+# place (our travel since the takeover + dRel, the same track) is the mean of the last TAKEN_POS_NS, never more than TAKEN_POS_MAX_M
+# farther than the frame's dRel; (2) the deceleration asked is at least the direct one to stand at the aim from here (v^2 / 2 x
+# the distance left); (3) out of the standing band (ⓓ's pending TAKEN_MOVE_NS) the cap does not go up. The doors (ⓓ's 0.5 s,
+# reached on the frame's dRel, the others) and every glide not taken over as they are; the stronger candidates win as they are.
+# KOVA: 정2 ⓔ — 되돌림 중 이어 받은 A 의 끝만 고르게: ① 같은 번호 앞차 자리(우리 간 거리 + dRel)를 1초 평균(그 장 dRel 보다 0.15 m 넘게 멀리는
+# 안 봄) ② 바람 감속 ≥ 여기서 겨냥 자리에 바로 서는 감속(끝 속도 언저리에서 0 으로 꺼졌다 다시 밟던 것) ③ 앞차 움직임 확인 중(0.5초 전)엔 덜 밟지 않음
+TAKEN_POS_NS = 1_000_000_000    # the lead's place averaged over this. KOVA: 앞차 자리 1초 평균
+TAKEN_POS_MAX_M = 0.15          # m: the mean at most this farther than the frame's dRel. KOVA: 그 장보다 0.15 m 넘게 멀리 안 봄
+# (4) taken over, it aims at the target itself (TAKEN_AIM_M; GLIDE_AIM_M 0.1 stood these stops 0.06-0.41 m past the target: the
+# tail's floor and the car's lag end them short) and the tail's floor is TAKEN_TAIL_MIN - with A's 0.05 the car crawled under
+# 0.5 km/h for 1-2 s at the end, long enough for the radar to read another object and end it into the end ramp (07:48:47.40, braking
+# again 0.15-0.25 in 4 of the 8 #10 cases). 0.075 of 0.05-0.10 by that closed loop (#7 / #10 / #14, 24 cases): 0.07 braked again
+# 0.150, 0.08 stood 0.001-0.002 m past the target + 0.3 m (#10, 2 of 8), 0.10 at 3.79-3.92 m; 0.075: #10 at 3.78-3.80 m, braking
+# again at most 0.10. KOVA: ④ 이어 받은 A 만 겨냥 = 단 목표 그대로(옛 0.1 m 뒤 — 끝 바닥·차 늦음으로 0.06~0.41 m 덜 감)·끝 최소 감속 0.075
+# (0.05 면 끝에 시속 0.5 km 밑으로 1~2초 기어 그 사이 레이더 번호 바뀜이 끝 램프를 부름 · 0.05~0.10 중 기록 닫힌 고리 24칸으로)
+TAKEN_AIM_M = 0.0               # m behind the target it aims, taken over. KOVA: 이어 받은 A 겨냥 = 단 목표
+TAKEN_TAIL_MIN = 0.075          # m/s^2 at least, taken over. KOVA: 이어 받은 A 끝 최소 감속
 
 
 def roll_lead_standing(v_lead: float, a_ego: float) -> bool:
@@ -331,6 +358,9 @@ class StandCreep:
     # KOVA kova_stopsmooth_1228 (정2): the glide took over while the restore held (the restore does not end it). KOVA: 되돌림 중 이어 받은 A
     self.glide_taken = False
     self.taken_moving_since: int | None = None  # KOVA kova_stoptakeover_1228 (정2 ⓓ): out of the band since. KOVA: 띠 밖 시작
+    # KOVA kova_stoptakeover2_1228 (정2 ⓔ): taken over, our travel since and the lead's places (ns, m). KOVA: 이어 받은 뒤 간 거리·앞차 자리
+    self.taken_travel = 0.0
+    self.taken_pos: list[tuple[int, float]] = []
     self.reason = "off"
 
   def _lead_standing(self, lead, now_ns: int) -> bool:
@@ -417,6 +447,14 @@ class StandCreep:
       self.taken_moving_since = now_ns
     return now_ns - self.taken_moving_since >= TAKEN_MOVE_NS
 
+  def _taken_d(self, lead, v_ego: float, now_ns: int) -> float:
+    """KOVA kova_stoptakeover2_1228 (정2 ⓔ): a glide taken over - the lead's place (our travel since the takeover + dRel) averaged
+    over TAKEN_POS_NS, as a distance from here never more than TAKEN_POS_MAX_M over the frame's dRel. KOVA: 앞차 자리 1초 평균의 거리."""
+    self.taken_travel += max(v_ego, 0.0) * self.dt
+    self.taken_pos = [(t, p) for t, p in self.taken_pos if now_ns - t < TAKEN_POS_NS] + [(now_ns, self.taken_travel + float(lead.dRel))]
+    mean = sum(p for _, p in self.taken_pos) / len(self.taken_pos)
+    return float(min(mean - self.taken_travel, float(lead.dRel) + TAKEN_POS_MAX_M))
+
   def update(self, sm, *, allowed: bool, standing: bool, v_ego: float, personality, lead_go_state: int, restoring: bool,
              a_prev: float, normal_stop_distance: float, now_ns: int) -> None:
     """KOVA: 그 장 다가가기 판단(MPC 앞) — 켬·이어 감·끝·끝 램프·MPC 멈춤 거리·출발 증거용 간 거리."""
@@ -475,9 +513,16 @@ class StandCreep:
         # KOVA kova_creepgo4_1224 (A): the even deceleration to the target, from the last plan up at most CREEP_RELEASE_JERK and down at most
         # END_JERK, never over 0. KOVA: 단 목표까지 고른 감속 — 올림 3.0·내림 1.0 m/s³, 0 위로 안 감
         # KOVA kova_stopsmooth_1228 (정1 B): up at most GLIDE_RELEASE_JERK. KOVA: 올림(풀림) GLIDE_RELEASE_JERK 까지
-        left = float(lead.dRel) - (self.target + GLIDE_AIM_M) - max(v_ego, 0.0) * GLIDE_LOOKAHEAD_S
+        # KOVA kova_stoptakeover2_1228 (정2 ⓔ): taken over, the lead's averaged place, at least the direct deceleration and no letting
+        # go while the lead's moving is pending. KOVA: 이어 받은 A 만 — 앞차 자리 1초 평균·바로 서는 감속 이상·확인 중 덜 밟지 않음
+        d_glide = self._taken_d(lead, v_ego, now_ns) if self.glide_taken else float(lead.dRel)
+        left = d_glide - (self.target + (TAKEN_AIM_M if self.glide_taken else GLIDE_AIM_M)) - max(v_ego, 0.0) * GLIDE_LOOKAHEAD_S
         want = glide_accel(left, v_ego)
-        self.cap = float(min(0.0, max(self.cap - END_JERK * self.dt, min(want, self.cap + GLIDE_RELEASE_JERK * self.dt))))
+        rise = self.cap + GLIDE_RELEASE_JERK * self.dt
+        if self.glide_taken:
+          want = min(want, -max(max(v_ego, 0.0) ** 2 / (2.0 * max(left, GLIDE_LEFT_MIN_M)), TAKEN_TAIL_MIN))
+          rise = self.cap if self.taken_moving_since is not None else rise
+        self.cap = float(min(0.0, max(self.cap - END_JERK * self.dt, min(want, rise))))
         self.reason = "gliding"
       elif why is None:
         self.moved = self.moved or v_ego >= 0.3
@@ -532,6 +577,7 @@ class StandCreep:
         self.glide = False
         self.glide_taken = False
         self.taken_moving_since = None  # KOVA kova_stoptakeover_1228 (정2 ⓓ)
+        self.taken_travel, self.taken_pos = 0.0, []  # KOVA kova_stoptakeover2_1228 (정2 ⓔ)
     elif self.ending:
       if standing:
         self.ending = False
@@ -548,6 +594,7 @@ class StandCreep:
       self.count += 1
       self.glide_taken = bool(restoring)  # KOVA kova_stopsmooth_1228 (정2): taken over in the restore. KOVA: 되돌림 중 이어 받음
       self.taken_moving_since = None  # KOVA kova_stoptakeover_1228 (정2 ⓓ)
+      self.taken_travel, self.taken_pos = 0.0, []  # KOVA kova_stoptakeover2_1228 (정2 ⓔ)
       self.reason = "start gliding"
     if not self.active and not self.ending:
       why = None
