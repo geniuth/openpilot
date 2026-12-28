@@ -144,8 +144,10 @@ def test_other_cars_never_glide(name, long, radar):
 # tau 0.15 / moreRelaxed: the car's lowest up to 0.0005 m/s^2 under before (0.000018-0.000366 measured). Every other cell as it was.
 # KOVA: 그 칸만 — 시속 10 km 더 멂 0.35·0.45 끝 목표 +1.0 m 안 · 0.45 서는 순간 -0.5 이상 · 시속 20 km 멂 0.15·더 멂 차 감속 최저
 # 0.0005 m/s² 안(k 0·0.25 둘 다), 다른 칸 그대로
+# KOVA kova_gapstop3_1228 (janpoo 12/28 23:16:07 message 1587111913332940954 '그냥 바로 하면 안되? 아침에 쓸수있게'): with the glide's early
+# adjustment (stand_creep.py glide_late) the tau 0.45 cells stand at -0.05 (4.601 m) - their stand limit back to the old -0.35 (the
+# -0.5 above undone; the far band and the other cells as they are). KOVA: 일찍 조절 뒤 0.45 칸 서는 순간 -0.05 — 한도 옛 -0.35 로 되돌림
 GAPSTOP_FAR = {(10.0, P.moreRelaxed, 0.35), (10.0, P.moreRelaxed, 0.45)}
-GAPSTOP_STAND = {(10.0, P.moreRelaxed, 0.45)}
 GAPSTOP_CAR_MIN = {(20.0, P.relaxed, 0.15), (20.0, P.moreRelaxed, 0.15), (20.0, P.moreRelaxed, 0.35), (20.0, P.moreRelaxed, 0.45)}
 
 
@@ -167,7 +169,7 @@ def test_one_even_stop_at_the_target(v0k, level, tau, k_true):
   far = target + (1.0 if cell in GAPSTOP_FAR else 0.3)  # KOVA kova_gapstop_1228: those cells only
   assert target - 1e-6 <= s["final"] <= far and s["closest"] >= target - 0.3, s
   assert s["plan_max"] <= 1e-9 and not s["fcw"], s
-  tol, stand = (0.0005 if cell in GAPSTOP_CAR_MIN else 1e-6), (-0.5 if cell in GAPSTOP_STAND else -0.35)  # KOVA kova_gapstop_1228
+  tol, stand = (0.0005 if cell in GAPSTOP_CAR_MIN else 1e-6), -0.35  # KOVA kova_gapstop_1228 · kova_gapstop3_1228: 서는 순간 옛 -0.35 그대로
   assert min(r["acar"] for r in rows) >= min(r["acar"] for r in old) - tol and s["stand_acar"] >= stand, s
 
 
