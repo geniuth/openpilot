@@ -6,6 +6,7 @@ the plan, off a stand only `hold_s` after the plan asks over `hill` with the sto
 1.9 km/h, aEgo +1.6 to +2.3), the plan again after it. It cannot tell how big the jump of a real car is (the car's own, unknown).
 KOVA: 튀어도 한 번에 목표 ±0.3 m(ⓒ)·서 있는 동안 +0.15 두 단 출발(ⓐ)·다가감 끝 앞차 움직임은 같은 번호 자리 0.5 m(ⓑ) 새 시험 — 옛 시험 손 0.
 """
+from itertools import pairwise
 from math import exp
 from pathlib import Path
 
@@ -14,9 +15,11 @@ import pytest
 from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.bridges.launch_runtime import LaunchRuntime
+from openpilot.kovapilot.longitudinal import launch_profile as lp
 from openpilot.kovapilot.longitudinal import stand_creep as sc
 from openpilot.kovapilot.tests import test_jamfix_1223 as jf
 from openpilot.kovapilot.tests import test_lead_go_1207 as lg
+from openpilot.kovapilot.tests import test_stopgo_1223 as sg
 from openpilot.kovapilot.tests.model_leads import model_lead, no_model_leads
 from openpilot.kovapilot.tests.test_camera_runtime import planner_inputs
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
@@ -170,3 +173,101 @@ def test_c_a_hard_jump_ends_as_before(monkeypatch):
   assert [(r["a"], r["v"], r["why"]) for r in rows] == [(r["a"], r["v"], r["why"]) for r in old]
   k = next(i for i, r in enumerate(rows) if r["v"] >= sc.CREEP_SPEED)
   assert rows[k - 1]["creep"] and rows[k]["why"] == "end: speed" and rows[k]["end"]
+
+
+# --- ⓐ ------------------------------------------------------------------------------------------------------------------
+
+def first_ask(rows):
+  return next(i for i, r in enumerate(rows) if r["a"] > 0.0 and not r["stop"])
+
+
+def test_a_the_numbers():
+  """+0.15 standing, rolling over 0.3 km/h or 1.0 s, up at 0.5 m/s^3 to the go cap +0.3 as it is. KOVA: 두 단 숫자."""
+  assert (lp.GO_SOFT_ACCEL, lp.GO_SOFT_WAIT_NS, lp.GO_SOFT_JERK, lp.GO_CAP_ACCEL) == (0.15, 1_000_000_000, 0.5, 0.3)
+  assert lp.GO_SOFT_MOVE_SPEED == pytest.approx(0.3 / 3.6) and sc.GO_SOFT_ACCEL == lp.GO_SOFT_ACCEL
+  src = (OP / "kovapilot/longitudinal/launch_profile.py").read_text()
+  assert "kova_startsoft_1228" in src and "14:39:27" in src
+
+
+@pytest.mark.parametrize("level", LEVELS)
+def test_a_standing_it_asks_0_15_until_the_wheels_roll(level):
+  """The car off its stand 0.6 s after the plan asks, jumping (1.9 km/h in 0.2 s): standing (within the 1.0 s wait), the plan at most
+  +0.15 (reaching it); rolling, up at most 0.5 m/s^3 a frame and never over +0.3 while creeping. KOVA: 서 있는 동안 +0.15, 구르면 0.5 m/s³ 로 +0.3."""
+  rows = drive(level, stand=stand_of(level), jump_kmh=1.9, hold_s=0.6)
+  k0 = first_ask(rows)
+  k1 = next(i for i in range(k0, len(rows)) if rows[i]["v"] > lp.GO_SOFT_MOVE_SPEED)
+  assert rows[k1]["t"] - rows[k0]["t"] < 1.0
+  assert max(r["a"] for r in rows[k0:k1]) == pytest.approx(lp.GO_SOFT_ACCEL, abs=1e-6)
+  after = [r["a"] for r in rows[k1:] if r["creep"]]
+  assert max(after) <= sc.CREEP_ACCEL + 1e-6 and all(b - a <= lp.GO_SOFT_JERK * DT_MDL + 1e-6 for a, b in pairwise(after))
+
+
+@pytest.mark.parametrize("level", [P.standard, P.moreRelaxed])
+def test_a_a_hill_gets_0_3_after_1_s(level):
+  """The car does not roll on +0.15 (over +0.2 only - a hill under the hold's 1.5 deg): 1.0 s after the plan asks it rises to +0.3
+  (0.3 s at 0.5 m/s^3), the car still standing, and goes 1.0 s later. KOVA: 오르막 흉내 — 1초 뒤 +0.3 으로 오르고 출발."""
+  rows = drive(level, stand=stand_of(level), jump_kmh=0.0, hill=0.2)
+  k0 = first_ask(rows)
+  t0 = rows[k0]["t"]
+  assert all(r["a"] <= lp.GO_SOFT_ACCEL + 1e-6 for r in rows if t0 <= r["t"] < t0 + 1.0 - 1e-9)
+  k3 = next(i for i in range(k0, len(rows)) if rows[i]["a"] >= sc.CREEP_ACCEL - 1e-6)
+  assert rows[k3]["t"] - t0 <= 1.0 + 0.3 + 2 * DT_MDL + 1e-9 and all(r["v"] == 0.0 for r in rows[k0:k3])
+  mv = next(i for i in range(k3, len(rows)) if rows[i]["v"] > 0.0)
+  assert rows[mv]["t"] - rows[k3]["t"] <= 1.2
+
+
+@pytest.mark.parametrize("level", LEVELS)
+def test_a_the_start_waits_no_longer(level, monkeypatch):
+  """The jump car on flat ground: the plan's first ask to the wheels rolling at most 0.5 s over the one step (the first step at the
+  go cap). KOVA: 출발 늦음(요청 → 바퀴)은 한 단과 견줘 0.5초 안."""
+  def delay(rows):
+    k0 = first_ask(rows)
+    return next(r["t"] for r in rows[k0:] if r["v"] > 0.0) - rows[k0]["t"]
+  new = delay(drive(level, stand=stand_of(level), jump_kmh=1.9))
+  monkeypatch.setattr(lp, "GO_SOFT_ACCEL", lp.GO_CAP_ACCEL)
+  monkeypatch.setattr(sc, "GO_SOFT_ACCEL", sc.CREEP_ACCEL)
+  old = delay(drive(level, stand=stand_of(level), jump_kmh=1.9))
+  assert new - old <= 0.5 + 1e-9, (new, old)
+
+
+@pytest.mark.parametrize("level", LEVELS)
+def test_a_following_off_starts_in_two_steps(level):
+  """Standing at the target + 0.8 m (no creep), the lead leaves at 1 m/s and the model path goes, the car off its stand 0.6 s after the
+  plan asks: following off from the stand asks at most +0.15 until the wheels roll. KOVA: 서 있다 따라 출발도 구를 때까지 +0.15."""
+  target = sc.creep_target(level)
+
+  def lead(t):
+    return {"track": 7001, "x": target + 0.8 + max(0.0, t - 3.0), "v": 1.0 if t >= 3.0 else 0.0}
+  rows = drive(level, lead=lead, jump_kmh=1.9, hold_s=0.6, seconds=15.0, model=lambda t, v: (True, 0.02, 6.2 if t >= 2.5 else 2.0))
+  k0 = first_ask(rows)
+  k1 = next(i for i in range(k0, len(rows)) if rows[i]["v"] > lp.GO_SOFT_MOVE_SPEED)
+  assert not any(r["creep"] for r in rows)
+  assert max(r["a"] for r in rows[k0:k1]) <= lp.GO_SOFT_ACCEL + 1e-6, [(r["t"], r["a"]) for r in rows[k0:k1]]
+
+
+@pytest.mark.parametrize("personality", LEVELS)
+def test_a_no_radar_lead_the_go_cap_as_before(personality, monkeypatch):
+  """test_stopgo_1223's launch (no lead): the same outputs as the one step. KOVA: 레이더 앞차 없으면 출발 묶음 그대로."""
+  new = sg.launch(personality, roll_s=0.95)
+  monkeypatch.setattr(lp, "GO_SOFT_ACCEL", lp.GO_CAP_ACCEL)
+  assert new == sg.launch(personality, roll_s=0.95)
+
+
+@pytest.mark.parametrize("name,radar", [("VOLKSWAGEN_GOLF_MK7", True), ("TESLA_MODEL_Y", True), ("HYUNDAI_IONIQ_9", False)])
+def test_a_other_cars_and_no_radar_as_before(name, radar, monkeypatch):
+  """VW, Tesla and a Hyundai CAN-FD without a radar, standing behind a lead that leaves (the model path going): the same frames as
+  with the one step and the 3 km/h door. KOVA: VW·테슬라·레이더 없는 차는 장마다 같음."""
+  CP = jf.car_params(name, radar=radar)
+
+  def lead(t):
+    return {"track": 7001, "x": 9.0 + max(0.0, t - 3.0), "v": 1.0 if t >= 3.0 else 0.0, "radar": radar}
+
+  def go(t, v):
+    return (True, 0.02, 6.2 if t >= 2.5 else 2.0)
+  new = drive(CP=CP, lead=lead, jump_kmh=1.9, seconds=12.0, model=go)
+  monkeypatch.setattr(lp, "GO_SOFT_ACCEL", lp.GO_CAP_ACCEL)
+  monkeypatch.setattr(sc, "GO_SOFT_ACCEL", sc.CREEP_ACCEL)
+  monkeypatch.setattr(sc, "CREEP_SAFE_SPEED", sc.CREEP_SPEED)
+  old = drive(CP=CP, lead=lead, jump_kmh=1.9, seconds=12.0, model=go)
+  assert [(r["a"], r["stop"], r["v"]) for r in new] == [(r["a"], r["stop"], r["v"]) for r in old]
+  assert not any(r["creep"] for r in new)

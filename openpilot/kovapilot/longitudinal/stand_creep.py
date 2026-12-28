@@ -92,11 +92,14 @@ KOVA: (kova_startsoft_1228, 장푸님 12/28 14:39:27 글 1586981891133808651 '1.
 바닥 -0.5 그대로)이 끌어내리고 앞차 거리 ≤ 목표 + 0.1 m + 지금 속도에서 끝 램프로 서는 거리면 다가감 안에서 끝 램프처럼 줄임('creep ramp' —
 모델 후보 빠진 채, 끝은 목표 + 0.3 m 닿음) · 그 다가감과
 끝 램프 동안은 시속 6 km 까지 정차가 이어짐(MPC 멈춤 거리 목표 그대로) · 시속 3 km 밑·굴러 켬·A·다른 차 바이트 같음.
+KOVA: (kova_startsoft_1228 ⓐ, 같은 글) 선 뒤 다가감 출발 두 단 — 바퀴가 구를 때까지(시속 0.3 km) +0.15 까지만, 구르거나 요청이 0 위로 간 뒤
+1초면 그 뒤 지금처럼 0.5 m/s³ 로 +0.3 까지(launch_profile.py 출발 묶음 두 단과 같은 숫자) · 굴러 켬·A·다른 차 바이트 같음.
 """
 from math import isfinite, sqrt
 
 from openpilot.cereal import log
 from openpilot.kovapilot.longitudinal.stop_go import GO_CAP_ACCEL, stop_go_available
+from openpilot.kovapilot.longitudinal.launch_profile import GO_SOFT_ACCEL, GO_SOFT_MOVE_SPEED, GO_SOFT_WAIT_NS  # KOVA kova_startsoft_1228 ⓐ
 from openpilot.kovapilot.longitudinal.stopped_scc_lead import RADAR_TO_CAMERA  # radard.py RADAR_TO_CAMERA (1.52 m)
 
 Personality = log.LongitudinalPersonality
@@ -304,6 +307,10 @@ class StandCreep:
     self.stood = True
     self.glide = False  # KOVA kova_creepgo4_1224 (A): gliding in to the target. KOVA: 처음부터 단 목표에 섬(켜진 동안)
     self.glide_still = 0
+    # KOVA kova_startsoft_1228 ⓐ: the creep after a stand asks at most GO_SOFT_ACCEL until the wheels roll or GO_SOFT_WAIT_NS of a
+    # request over 0 (since: its first frame). KOVA: 선 뒤 다가감 두 단 — 구를 때까지 +0.15(요청이 0 위로 간 때부터 1초까지)
+    self.soft = False
+    self.soft_since: int | None = None
     # KOVA kova_startsoft_1228 ⓒ: the creep after a stand ramping down as the end ramp (its cap). KOVA: 다가감 안 끝 램프(그 값)
     self.ramp, self.ramp_cap, self.over = False, 0.0, False
     self.reason = "off"
@@ -447,6 +454,18 @@ class StandCreep:
           self.release = self.cap < 0.0
         else:
           self.cap = float(min(CREEP_ACCEL, max(END_ACCEL, min(max(want, self.cap - END_JERK * self.dt), self.cap + CREEP_JERK * self.dt))))
+        if self.soft:
+          # KOVA kova_startsoft_1228 ⓐ: standing, at most GO_SOFT_ACCEL until the wheels roll (GO_SOFT_MOVE_SPEED) or GO_SOFT_WAIT_NS of
+          # the plan over 0; then from there at CREEP_JERK to CREEP_ACCEL as before. KOVA: 구를 때까지(또는 요청 1초) +0.15, 그 뒤 지금처럼
+          if v_ego > GO_SOFT_MOVE_SPEED:
+            self.soft = False
+          else:
+            if self.soft_since is None and isfinite(a_prev) and a_prev > 0.0:
+              self.soft_since = now_ns
+            if self.soft_since is not None and now_ns - self.soft_since >= GO_SOFT_WAIT_NS:
+              self.soft = False
+          if self.soft:
+            self.cap = float(min(self.cap, GO_SOFT_ACCEL))
         self.reason = "creeping"
         if not self.rolled and v_ego >= CREEP_SPEED:
           self.over = True  # KOVA kova_startsoft_1228 ⓒ: past the old door with the room to go on. KOVA: 옛 문 넘어 이어 감
@@ -516,6 +535,7 @@ class StandCreep:
         why = "twice"
       if why is None:
         self.active, self.moved, self.cap = True, False, 0.0
+        self.soft, self.soft_since = not rolling, None  # KOVA kova_startsoft_1228 ⓐ: after a stand only. KOVA: 선 뒤 다가감만 두 단
         # KOVA kova_creepgo_1224 (B): rolled in, the cap from the last plan (no step). KOVA: 굴러 켬은 앞 계획 가속에서
         self.rolled = rolling
         if rolling and isfinite(a_prev):
