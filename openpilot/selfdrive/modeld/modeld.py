@@ -385,7 +385,7 @@ def main(demo=False):
 
   DH = DesireHelper()
   ALC, NB, LCN = kova.lane_parts(CP, params, AutoLaneChange, NavBlinker, LaneCentering)  # KOVA
-  kova_curvature = kova.LaneCurvature()  # KOVA lane centering, curve assist, return, settle
+  kova_curvature = kova.LaneCurvature(CP)  # KOVA lane centering, lane guard, curve assist, return, settle
   kova_low_speed = kova.LowSpeedCurvature(CP, params)  # KOVA kova_lowspeedsteer_1222: labs, below 9 km/h (off: the same action)
 
   while True:

@@ -634,7 +634,9 @@ def test_modeld_order_and_return_overwrite():
   g = src.index("kova_meta.kovaTurnSignal = NB.update(")  # kova_up10_1215 5부 B: into kovaModelMeta
   assert a < f < g < b < c < d < e
   # kova_lcfix_1203: the lane change assist in a curve (AutoLaneChange.assist_curvature) is the third write, between the two
-  assert src.count("modelv2_send.modelV2.action.desiredCurvature =") == 3
+  # kova_id4laneguard_1224: the lane guard of a VW MEB (lateral/lane_guard.py) is the fourth, right after the centering
+  assert src.count("modelv2_send.modelV2.action.desiredCurvature =") == 4
+  assert c < src.index("guard = self.guard.update(") < d
 
 
 def test_returning_keeps_the_return_curvature():
