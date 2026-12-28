@@ -52,6 +52,19 @@ def jam_follow(CP) -> bool:
   return bool(MEB_JAM_FOLLOW and decel_targets(CP) and official_plan(CP))
 
 
+# KOVA kova_id4smallraise_1227 (geniu 2026-12-27 'small 모델일 때 빈길 가속 켜줘'): while the small driving model drives, a VW MEB runs the free
+# road raise (longitudinal/free_accel.py, its hold reasons and strengths unchanged) on top of comma 1.0's plan. The small model asks
+# for about 0 m/s^2 on an open road and its plan runs 5 km/h under the car's speed, so comma's AccelBoost stays 0 too: 78-93 km/h
+# at a set speed of 100 (drive 000001dd, 2026-12-27). With the big model: as comma 1.0. False: never.
+# KOVA: MEB 는 작은 모델이 몰 때만 빈 길 가속(앞차 없고 모델이 줄이려 하지 않으면 3초 뒤 설정 속도까지). 빅모델은 공식 1.0 그대로. False = 끔.
+MEB_SMALL_FREE_RAISE = True
+
+
+def small_free_raise(CP) -> bool:
+  """the free road raise runs while the small model drives (an official_plan car)."""
+  return bool(MEB_SMALL_FREE_RAISE and decel_targets(CP) and official_plan(CP))
+
+
 def longitudinal_addons(CP) -> bool:
   """our longitudinal additions run: openpilot longitudinal, not dashcam only, and not stock_plan_only or official_plan."""
   return bool(CP.openpilotLongitudinalControl and not CP.dashcamOnly and not stock_plan_only(CP) and not official_plan(CP))
