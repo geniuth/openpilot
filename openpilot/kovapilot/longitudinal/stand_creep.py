@@ -214,6 +214,15 @@ CREEP_JUMP_LOOK_S = 0.1        # s (two planner frames). KOVA: 0.1초(두 장)
 # frame (glide_accel to the target + GLIDE_AIM_M) is no more than the last plan's (never braking harder after it); taken over, the
 # restore no longer ends it (every other end door as it is). KOVA: 정2 — 되돌림 중에도 앞차 0.5초 서 있음·모델 앞차 맞음이면 A 가 이어 받음(그 장 A 감속이
 # 앞 계획 감속보다 센 건 안 받음 — 더 센 제동 우선), 이어 받은 A 는 'restore' 끝 안 씀.
+# KOVA kova_stoptakeover_1228 (janpoo 12/28 13:10:16 message 1586959446838616075 '3. A' = the parent's 12:30 ③ A: 07:48 처럼 앞차가 아직
+# 서는 중일 때 이어 받는 경우를 다시 맞춤), ⓓ: taken over in the restore, the glide's 'lead moves' end counts once the lead stays out of the
+# standing band (as now: roll_lead_standing) for TAKEN_MOVE_NS on end - the takeover's own LEAD_STOPPED_NS. The radar read the standing
+# lead at -0.5 to -0.6 m/s for 0.3-0.4 s while the car stopped (log 00000869 07:48:42.7-43.0, dRel 6.3-6.4 as it was) and ended the
+# glide 1.6 m short of the target (the closed loop: 4.65-4.74 m, braking again 0.41-0.49 m/s^2, kova_stoptakeover_1228 RESULT 1).
+# The other end doors (a button, the radar lead gone, another track, the model lead apart, the speed, kovaLeadGo, reached) and every
+# glide not taken over end in that frame as they are. KOVA: 정2 ⓓ — 되돌림 중 이어 받은 A 의 '앞차 움직임' 끝은 띠 밖이 0.5초 이어질 때
+# (기록 07:48:42.7~43.0 레이더가 서 있는 앞차를 -0.5~-0.6 m/s 로 0.3~0.4초 읽어 목표 1.6 m 앞에서 끊김), 다른 끝 문·이어 받지 않은 A 는 그대로
+TAKEN_MOVE_NS = LEAD_STOPPED_NS  # 0.5 s out of the band. KOVA: 띠 밖 0.5초
 
 
 def roll_lead_standing(v_lead: float, a_ego: float) -> bool:
@@ -321,6 +330,7 @@ class StandCreep:
     self.ramp, self.ramp_cap, self.over = False, 0.0, False
     # KOVA kova_stopsmooth_1228 (정2): the glide took over while the restore held (the restore does not end it). KOVA: 되돌림 중 이어 받은 A
     self.glide_taken = False
+    self.taken_moving_since: int | None = None  # KOVA kova_stoptakeover_1228 (정2 ⓓ): out of the band since. KOVA: 띠 밖 시작
     self.reason = "off"
 
   def _lead_standing(self, lead, now_ns: int) -> bool:
@@ -393,6 +403,20 @@ class StandCreep:
       return True
     return bool(getattr(getattr(sm["modelV2"], "action", None), "shouldStop", False))
 
+  def _lead_moves(self, lead, a_ego: float, now_ns: int) -> bool:
+    """The 'lead moves' end door: out of the standing band (rolled in, its share out too). KOVA kova_stoptakeover_1228 (정2 ⓓ): a glide
+    taken over in the restore, out of the band TAKEN_MOVE_NS on end. KOVA: 앞차 움직임 끝 — 이어 받은 A 만 띠 밖 0.5초 이어지면."""
+    moving = not (roll_lead_standing(float(lead.vLead), a_ego) if self.rolled else
+                  (isfinite(lead.vLead) and abs(lead.vLead) < LEAD_STOPPED_SPEED))
+    if not (self.glide and self.glide_taken):
+      return moving
+    if not moving:
+      self.taken_moving_since = None
+      return False
+    if self.taken_moving_since is None:
+      self.taken_moving_since = now_ns
+    return now_ns - self.taken_moving_since >= TAKEN_MOVE_NS
+
   def update(self, sm, *, allowed: bool, standing: bool, v_ego: float, personality, lead_go_state: int, restoring: bool,
              a_prev: float, normal_stop_distance: float, now_ns: int) -> None:
     """KOVA: 그 장 다가가기 판단(MPC 앞) — 켬·이어 감·끝·끝 램프·MPC 멈춤 거리·출발 증거용 간 거리."""
@@ -425,8 +449,7 @@ class StandCreep:
         why = "radar lead gone"
       elif not same:
         why = "another track"
-      elif not (roll_lead_standing(float(lead.vLead), a_ego) if self.rolled else  # KOVA kova_creepgo2_1224: rolled in, its share out too
-                (isfinite(lead.vLead) and abs(lead.vLead) < LEAD_STOPPED_SPEED)):
+      elif self._lead_moves(lead, a_ego, now_ns):  # KOVA kova_creepgo2_1224: rolled in, its share out too; kova_stoptakeover_1228 (정2 ⓓ)
         why = "lead moves"
       elif not matches:
         why = "model lead apart"
@@ -508,6 +531,7 @@ class StandCreep:
           self.held_track, self.held_d, self.held_lost_since = int(lead.radarTrackId), float(lead.dRel), None
         self.glide = False
         self.glide_taken = False
+        self.taken_moving_since = None  # KOVA kova_stoptakeover_1228 (정2 ⓓ)
     elif self.ending:
       if standing:
         self.ending = False
@@ -523,6 +547,7 @@ class StandCreep:
       self.track, self.target = int(lead.radarTrackId), float(target)
       self.count += 1
       self.glide_taken = bool(restoring)  # KOVA kova_stopsmooth_1228 (정2): taken over in the restore. KOVA: 되돌림 중 이어 받음
+      self.taken_moving_since = None  # KOVA kova_stoptakeover_1228 (정2 ⓓ)
       self.reason = "start gliding"
     if not self.active and not self.ending:
       why = None
