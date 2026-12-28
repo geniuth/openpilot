@@ -28,6 +28,13 @@ def model_end_speed(sm) -> float:
   return float(speeds[ModelConstants.IDX_N - 1])
 
 
+# KOVA kova_id4newmodel_1228: a model that just took over at a standstill (models/small_first.py) plans 90-200 m ahead at first, standing
+# or at a red light too: in 12 recorded starts over 25 m for up to 0.8 s (7 of them over 0.5 s, which meb_lead_go.py takes for a green
+# light) and over 6 m for up to 1.4 s. So on a VW MEB, for this long after the switch, its path starts nothing and a stop stays a stop.
+# KOVA: 갓 바뀐 모델은 서 있어도 처음 1초쯤 먼 경로를 냄 — 모델이 바뀐 뒤 2초는 그 경로로 출발하지 않고 정지를 그대로 둠(MEB 만)
+NEW_MODEL_NS = 2_000_000_000
+
+
 class LaunchRuntime:
   """The launch from a standstill and leaving a turn (kovapilot/longitudinal/launch_profile.py) in plannerd: follows the
   driving personality every frame, and is allowed only while openpilot longitudinal drives in Drive without driver pedals.
@@ -48,6 +55,8 @@ class LaunchRuntime:
     # longitudinal only (plannerd's CarParams; None or another car: as before). KOVA: 현대·기아 CAN-FD 만 출발 묶음, 그 밖·CP 없음은 그대로.
     self.go_cap = CP is not None and stop_go_available(CP)
     self.lead_go_only = lead_go_only
+    self.model_switched_ns: int | None = None  # kova_id4newmodel_1228: plannerd, free_accel.SmallModelDrives.switched_ns
+    self.stopped = False  # the last constrain gave a stop (lead_go_only)
 
   @property
   def lead_go_state(self) -> int:
@@ -88,6 +97,11 @@ class LaunchRuntime:
       self.profile.go_cap = getattr(self, "go_cap", False)  # KOVA kova_stopgo2_1223 ②
     else:
       self.profile.set_reaction(reaction)
+
+  def _new_model(self, now_ns: int) -> bool:
+    """kova_id4newmodel_1228: the other model took over less than NEW_MODEL_NS ago (a start under way goes on)."""
+    return (self.model_switched_ns is not None and 0 <= now_ns - self.model_switched_ns < NEW_MODEL_NS
+            and not (self.profile is not None and self.profile.lead_go_following))
 
   @staticmethod
   def _observation(sm, now_ns: int, max_distance_m: float = 20.0, max_lateral_m: float = 1.0) -> LeadObservation | None:
@@ -132,7 +146,9 @@ class LaunchRuntime:
       alert_lead = self._observation(sm, now_ns, LEAD_GO_ALERT_MAX_DISTANCE_M, LEAD_GO_ALERT_MAX_LATERAL_M) if allowed else None
       lead_go = lead_go._replace(model_end_speed=model_end_speed(sm), alert_lead=alert_lead)
       if self.lead_go_only:  # KOVA kova_id4impalago_1223, kova_id4jam_1224: what meb_lead_go.py reads as well
-        lead_go = lead_go._replace(model_end_distance=model_end_distance(sm), first_in_line=allowed and first_in_line(sm, now_ns))
+        new_model = self._new_model(now_ns)  # KOVA kova_id4newmodel_1228
+        lead_go = lead_go._replace(model_end_distance=float('nan') if new_model else model_end_distance(sm),
+                                   first_in_line=allowed and not new_model and first_in_line(sm, now_ns))
     # KOVA kova_stopgo2_1223 ②: with the go cap also the standstill hold's pitch (CarControl.orientationNED) and rolling back.
     # KOVA: 출발 묶음이 켜진 차만 밀림 방지와 같은 경사·뒤로 굴러감을 넘김(그 밖은 지금 그대로).
     go_cap = {}
@@ -145,6 +161,8 @@ class LaunchRuntime:
       should_stop=should_stop, target_accel=target_accel, previous_accel=previous_accel, now_ns=now_ns, dt=dt,
       lat_accel=state.vEgo ** 2 * curvature, curvature=curvature, lead_go=lead_go, **go_cap,
     )
-    if self.lead_go_only and self.lead_go_model_used is None:  # KOVA kova_id4leadgo_1222: not following the lead off
-      return target_accel, should_stop
+    if self.lead_go_only:
+      if self.lead_go_model_used is None:  # KOVA kova_id4leadgo_1222: not following the lead off
+        out = (min(target_accel, 0.0), True) if standing and self.stopped and self._new_model(now_ns) else (target_accel, should_stop)
+      self.stopped = out[1]
     return out

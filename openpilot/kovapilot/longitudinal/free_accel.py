@@ -172,19 +172,24 @@ class FreeRoadRaise:
 
 class SmallModelDrives:
   """KOVA kova_id4smallraise_1227: whether the small model drives, from the ChestnutActive param (modeld: removed at its start, True once
-  the big model drives, False after a failed load or a fall back; never there without an eGPU). Read once a second.
-  KOVA: 지금 작은 모델이 모는지(ChestnutActive 가 참일 때만 빅모델), 1초에 한 번 읽음."""
-  READ_NS = 1_000_000_000
+  the big model drives, False after a failed load or a fall back; never there without an eGPU). Read ten times a second.
+  switched_ns (kova_id4newmodel_1228): when the other model took over, for launch_runtime (None: not since the start).
+  KOVA: 지금 작은 모델이 모는지(ChestnutActive 가 참일 때만 빅모델), 0.1초에 한 번 읽음 · 모델이 바뀐 시각."""
+  READ_NS = 100_000_000
 
   def __init__(self, read: Callable[[], bool | None]):
     self.read = read
     self.read_ns: int | None = None
     self.small = False
+    self.switched_ns: int | None = None
 
   def update(self, now_ns: int) -> bool:
     if self.read_ns is None or not 0 <= now_ns - self.read_ns < self.READ_NS:
+      small = self.read() is not True
+      if self.read_ns is not None and small != self.small:
+        self.switched_ns = now_ns
       self.read_ns = now_ns
-      self.small = self.read() is not True
+      self.small = small
     return self.small
 
 
