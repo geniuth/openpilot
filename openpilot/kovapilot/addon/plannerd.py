@@ -133,7 +133,7 @@ def _plannerd_addon(CP, params, sm):
   turn_ahead = TurnAhead() if curve_supported else None
   _report_curve_setting(False, curve_supported, NAV_TURN_SLOWDOWN_KEY)
   # KOVA kova_id4smallraise_1227: None = 그대로(MEB 아님)
-  small_model = SmallModelDrives(lambda: params.get("ChestnutActive")) if small_free_raise(CP) else None
+  small_model = SmallModelDrives(lambda: params.get("ChestnutActive")) if small_free_raise(CP) or lead_go_only(CP) else None
   curve_limits = CurveLimits(decel_mps2=-A_CRUISE_MIN, jerk_mps3=min(J_CRUISE_VALS), response_s=CRUISE_ACCEL_RESPONSE_TIME + delay,
                              min_turn_speed_mps=MIN_MOVING_SPEED_MPS)
   launch_supported = longitudinal_supported and not CP.pcmCruise and not CP.notCar
@@ -225,6 +225,9 @@ def _plannerd_addon(CP, params, sm):
     turn_ahead_m = turn_ahead.distance(now_ns, sm['carState'].vEgo) if turn_ahead is not None else None
     # navigation guidance within 1 s (free_accel.guidance_known); the raise is the same without it since 12/07 (decision 5 = A)
     nav_known = turn_ahead.known(now_ns) if turn_ahead is not None else False
+    small_drives = small_model is not None and small_model.update(now_ns)  # KOVA kova_id4smallraise_1227
+    if small_model is not None and launch_runtime is not None:
+      launch_runtime.model_switched_ns = small_model.switched_ns  # KOVA kova_id4newmodel_1228: 모델이 바뀐 직후엔 출발 안 함
     yield dict(camera_speed_cap=camera_cap, camera_eligible=camera is not None and cruise_speed is not None,  # noqa: C408  (the planner's keyword call as it was)
                curve_speed_cap=curve_cap, curve_eligible=curve_eligible, launch=launch_runtime, now_ns=now_ns,
                camera_decel_mps2=camera.cap_decel_mps2 if camera is not None else None,
@@ -238,7 +241,7 @@ def _plannerd_addon(CP, params, sm):
                camera_recovery=camera is not None and camera.cap_recovery,
                road_limit_recovery=road_limit is not None and road_limit.cap_recovery,
                bump_recovery=bump is not None and bump.cap_recovery,
-               small_model=small_model is not None and small_model.update(now_ns),  # KOVA kova_id4smallraise_1227
+               small_model=small_drives,  # KOVA kova_id4smallraise_1227
                # KOVA kova_limitshow_1215: the caps' final targets, for the comma screen number only
                limit_targets=limit_targets(camera, bump, curve, nav_turn))
     if live_profiles is not None:

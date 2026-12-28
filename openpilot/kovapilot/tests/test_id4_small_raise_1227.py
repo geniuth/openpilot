@@ -138,14 +138,14 @@ def test_a_speed_cap_stays_the_limit():
   assert max(v for _, v, _ in rows) < 73.0
 
 
-def test_reads_the_running_model_once_a_second():
+def test_reads_the_running_model_ten_times_a_second():
   values, reads = [None], []
   s = SmallModelDrives(lambda: reads.append(1) or values[0])
   assert s.update(0) and s.update(FRAME_NS) and len(reads) == 1  # no eGPU, or the big model still loading
   values[0] = True
-  assert s.update(500_000_000) and not s.update(1_000_000_000)
+  assert s.update(99_000_000) and not s.update(100_000_000)
   values[0] = False  # fell back to the small model
-  assert not s.update(1_500_000_000) and s.update(2_000_000_000) and len(reads) == 3
+  assert not s.update(150_000_000) and s.update(200_000_000) and len(reads) == 3
 
 
 def test_plannerd_gives_the_running_model(monkeypatch):
