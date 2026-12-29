@@ -134,7 +134,11 @@ def _plannerd_addon(CP, params, sm):
   turn_ahead = TurnAhead() if curve_supported else None
   _report_curve_setting(False, curve_supported, NAV_TURN_SLOWDOWN_KEY)
   # KOVA kova_id4smallraise_1227: None = 그대로(MEB 아님)
-  small_model = SmallModelDrives(lambda: params.get("ChestnutActive")) if small_free_raise(CP) or lead_go_only(CP) else None
+  # KOVA kova_hknewmodel_1229 (janpoo 12/29 11:28:58 '1.A', 12:25:45 'A'): also on Hyundai / Kia CAN-FD with the go cap, for the launch's
+  # model switch time only (below); the planner's small_model stays the VW MEB's (False elsewhere, as before).
+  # KOVA: 현대·기아 CAN-FD 출발 묶음도 모델이 바뀐 시각만 읽음(작은 모델 빈 길 가속 값은 MEB 만 그대로).
+  small_raise = small_free_raise(CP) or lead_go_only(CP)
+  small_model = SmallModelDrives(lambda: params.get("ChestnutActive")) if small_raise or stop_go_available(CP) else None
   curve_limits = CurveLimits(decel_mps2=-A_CRUISE_MIN, jerk_mps3=min(J_CRUISE_VALS), response_s=CRUISE_ACCEL_RESPONSE_TIME + delay,
                              min_turn_speed_mps=MIN_MOVING_SPEED_MPS)
   launch_supported = longitudinal_supported and not CP.pcmCruise and not CP.notCar
@@ -233,6 +237,7 @@ def _plannerd_addon(CP, params, sm):
     small_drives = small_model is not None and small_model.update(now_ns)  # KOVA kova_id4smallraise_1227
     if small_model is not None and launch_runtime is not None:
       launch_runtime.model_switched_ns = small_model.switched_ns  # KOVA kova_id4newmodel_1228: 모델이 바뀐 직후엔 출발 안 함
+    small_drives = small_drives and small_raise  # KOVA kova_hknewmodel_1229: the planner's value on a VW MEB only. KOVA: MEB 만 그대로
     yield dict(camera_speed_cap=camera_cap, camera_eligible=camera is not None and cruise_speed is not None,  # noqa: C408  (the planner's keyword call as it was)
                curve_speed_cap=curve_cap, curve_eligible=curve_eligible, launch=launch_runtime, now_ns=now_ns,
                camera_decel_mps2=camera.cap_decel_mps2 if camera is not None else None,

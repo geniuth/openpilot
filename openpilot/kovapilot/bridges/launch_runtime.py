@@ -32,6 +32,8 @@ def model_end_speed(sm) -> float:
 # or at a red light too: in 12 recorded starts over 25 m for up to 0.8 s (7 of them over 0.5 s, which meb_lead_go.py takes for a green
 # light) and over 6 m for up to 1.4 s. So on a VW MEB, for this long after the switch, its path starts nothing and a stop stays a stop.
 # KOVA: 갓 바뀐 모델은 서 있어도 처음 1초쯤 먼 경로를 냄 — 모델이 바뀐 뒤 2초는 그 경로로 출발하지 않고 정지를 그대로 둠(MEB 만)
+# KOVA kova_hknewmodel_1229 (janpoo 12/29 11:28:58 '1.A'): + Hyundai / Kia CAN-FD with the go cap, its following the lead off only
+# (constrain). KOVA: 현대·기아 CAN-FD 출발 묶음도 같은 2초(앞차 따라 출발만).
 NEW_MODEL_NS = 2_000_000_000
 
 
@@ -144,7 +146,11 @@ class LaunchRuntime:
     if lead_go is not None:
       # KOVA kova_drive10_1216 (janpoo 12/16 21:35:54 '2. A'): + the lead seen for the 'lead departed' alert only
       alert_lead = self._observation(sm, now_ns, LEAD_GO_ALERT_MAX_DISTANCE_M, LEAD_GO_ALERT_MAX_LATERAL_M) if allowed else None
-      lead_go = lead_go._replace(model_end_speed=model_end_speed(sm), alert_lead=alert_lead)
+      # KOVA kova_hknewmodel_1229 (janpoo 12/29 11:28:58 '1.A', 12:25:45 'A'): with the go cap (Hyundai / Kia CAN-FD) too, for NEW_MODEL_NS
+      # after the other model took over its path 10 s ahead is unusable (nan): following the lead off waits and the stop stays; a start
+      # under way goes on (_new_model). KOVA: 현대·기아 CAN-FD 출발 묶음도 모델이 바뀐 뒤 2초는 모델 10초 뒤 속도를 안 씀 — 따라가는 중은 그대로.
+      new_path = getattr(self, "go_cap", False) and not self.lead_go_only and self._new_model(now_ns)
+      lead_go = lead_go._replace(model_end_speed=float('nan') if new_path else model_end_speed(sm), alert_lead=alert_lead)
       if self.lead_go_only:  # KOVA kova_id4impalago_1223, kova_id4jam_1224: what meb_lead_go.py reads as well
         new_model = self._new_model(now_ns)  # KOVA kova_id4newmodel_1228
         lead_go = lead_go._replace(model_end_distance=float('nan') if new_model else model_end_distance(sm),
