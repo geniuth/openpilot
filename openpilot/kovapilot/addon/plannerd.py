@@ -139,7 +139,10 @@ def _plannerd_addon(CP, params, sm):
   # model switch time only (below); the planner's small_model stays the VW MEB's (False elsewhere, as before).
   # KOVA: 현대·기아 CAN-FD 출발 묶음도 모델이 바뀐 시각만 읽음(작은 모델 빈 길 가속 값은 MEB 만 그대로).
   small_raise = small_free_raise(CP) or lead_go_only(CP)
-  small_model = SmallModelDrives(lambda: params.get("ChestnutActive")) if small_raise or stop_go_available(CP) else None
+  # KOVA kova_sorstopfix_1229 (janpoo 12/29 16:16:32 message 1587368710753226764, 16:29:26 message 1587371959094743123 'C'): the model
+  # switch time on Hyundai / Kia CAN with openpilot longitudinal too (stop_go_hyundai_kia - with 1 B it has the go cap), as on CAN-FD.
+  # KOVA: 1 B 로 현대·기아 CAN 도 출발 묶음이라 모델 바뀐 시각도 CAN-FD 와 같게 읽음(작은 모델 빈 길 가속 값은 MEB 만 그대로).
+  small_model = SmallModelDrives(lambda: params.get("ChestnutActive")) if small_raise or stop_go_hyundai_kia(CP) else None
   curve_limits = CurveLimits(decel_mps2=-A_CRUISE_MIN, jerk_mps3=min(J_CRUISE_VALS), response_s=CRUISE_ACCEL_RESPONSE_TIME + delay,
                              min_turn_speed_mps=MIN_MOVING_SPEED_MPS)
   launch_supported = longitudinal_supported and not CP.pcmCruise and not CP.notCar

@@ -22,7 +22,12 @@ from openpilot.kovapilot.tests.test_id4_impala_go_1223 import following, with_di
 from openpilot.kovapilot.tests.test_id4_official_plan_1222 import ID4, car_params
 
 HK = ("HYUNDAI_IONIQ_5", "HYUNDAI_IONIQ_9", "KIA_EV6")  # Hyundai / Kia CAN-FD with openpilot longitudinal: the go cap
-OTHERS = ("HYUNDAI_SONATA", "TOYOTA_RAV4_TSS2", "TESLA_MODEL_3")  # Hyundai CAN, other brands
+# KOVA kova_sorstopfix_1229 (janpoo 12/29 16:16:32 message 1587368710753226764, 16:29:26 message 1587371959094743123 'C'): Hyundai / Kia
+# CAN with openpilot longitudinal has the go cap (1 B) and the 2 s after a model switch as CAN-FD, so HYUNDAI_SONATA moves from OTHERS
+# (every other car as before) to HK_CAN.
+# KOVA: 현대·기아 CAN 도 출발 묶음·모델 바뀐 뒤 2초를 CAN-FD 와 같게 — 쏘나타를 OTHERS 에서 HK_CAN 으로 옮김.
+HK_CAN = ("HYUNDAI_SONATA", "KIA_SORENTO")  # Hyundai / Kia CAN with openpilot longitudinal: the go cap and the 2 s too
+OTHERS = ("TOYOTA_RAV4_TSS2", "TESLA_MODEL_3")  # other brands
 WAIT = (NEW_MODEL_NS + LEAD_GO_MODEL_NS) / 1e9  # the path counts 2 s after the switch, then goes after its 0.2 s
 
 
@@ -81,6 +86,23 @@ def test_a_switch_just_before_the_lead_leaves_waits(run, e):
   assert plain[k0]["lg"] == rows[k]["lg"] == LeadGoState.following
 
 
+# KOVA kova_sorstopfix_1229 (janpoo 12/29 16:29:26 'C'): (1) on Hyundai / Kia CAN with openpilot longitudinal as well - the switch e s
+# before following starts waits as on CAN-FD. KOVA: 현대·기아 CAN 도 모델 바뀐 뒤 2초는 앞차 따라 출발을 기다림(CAN-FD 와 같게).
+@pytest.mark.parametrize("name", HK_CAN)
+@pytest.mark.parametrize("e", (0.0, 0.5, 1.0, 1.5, 1.9, 2.0, 2.1))
+def test_a_switch_just_before_the_lead_leaves_waits_on_can(run, e, name):
+  CP = car_params(name)
+  plain = run(CP=CP)
+  k0 = following(plain)
+  assert k0 is not None and k0 * DT_MDL > 2.5
+  rows = run(CP=CP, switch=k0 * DT_MDL - e)
+  k = following(rows)
+  assert k is not None and (k - k0) * DT_MDL == pytest.approx(WAIT - e, abs=DT_MDL / 2)
+  assert [(r["a"], r["stop"]) for r in rows[:k0]] == [(r["a"], r["stop"]) for r in plain[:k0]]
+  assert all(r["stop"] and r["lg"] != LeadGoState.following for r in rows[k0:k])  # the stop stays, no start
+  assert plain[k0]["lg"] == rows[k]["lg"] == LeadGoState.following
+
+
 # (2) the switch 2.2 s or more before: as before, frame for frame
 @pytest.mark.parametrize("e", (2.2, 2.5, 3.0))
 def test_two_seconds_on_as_before(run, e):
@@ -129,18 +151,23 @@ def test_the_hyundai_speed_ahead_only_in_the_two_seconds(run, monkeypatch):
   assert outside and all(math.isfinite(s) for s in outside)
 
 
+# KOVA kova_sorstopfix_1229 (janpoo 12/29 16:29:26 'C'): (5') on Hyundai / Kia CAN with openpilot longitudinal as well.
+# KOVA: 현대·기아 CAN 도 모델 바뀐 뒤 2초만 모델 10초 뒤 속도가 nan(CAN-FD 와 같게).
+@pytest.mark.parametrize("name", HK_CAN)
+def test_the_hyundai_can_speed_ahead_only_in_the_two_seconds(run, monkeypatch, name):
+  seen = spy(monkeypatch, LaunchProfile)
+  switch = 1.0
+  run(switch=switch, CP=car_params(name))
+  inside = [s for t, s, _ in seen if 0 <= t - at(switch) < NEW_MODEL_NS]
+  outside = [s for t, s, _ in seen if not 0 <= t - at(switch) < NEW_MODEL_NS]
+  assert len(inside) == round(NEW_MODEL_NS / scene.DT_NS) and all(math.isnan(s) for s in inside)
+  assert outside and all(math.isfinite(s) for s in outside)
+
+
 # (6) every other car: the same rows with the switch told or not (the switch never reaches them from plannerd either, (7))
 @pytest.mark.parametrize("name", OTHERS + ("KIA_EV6 no long",))
 def test_every_other_car_as_before(run, name):
   CP = no_long("KIA_EV6") if name == "KIA_EV6 no long" else car_params(name)
-  # KOVA kova_sorstopfix_1229 (janpoo 12/29 16:11:29 message 1587367438113050746 'A'): with 1 B Hyundai CAN (HYUNDAI_SONATA) has the go cap
-  # too, so its line expects it on (was: off) and compares no switch told straight in - on the car plannerd tells a CAN car no switch,
-  # which test_plannerd_tells_no_other_car checks; the other lines as before.
-  # KOVA: 1 B 로 현대 CAN(쏘나타)도 출발 상한 — 쏘나타 줄 옛 기대 끔 → 새 기대 켬, 직접 넣은 모델 바뀐 시각 비교는 쏘나타 줄에서 뺌
-  # (차에서는 plannerd 가 CAN 차에 모델 바뀐 시각을 안 줌 — test_plannerd_tells_no_other_car 가 봄) · 다른 줄 그대로.
-  if name == "HYUNDAI_SONATA":
-    assert LaunchRuntime(CP).go_cap
-    return
   assert not LaunchRuntime(CP).go_cap
   plain = run(CP=CP)
   for switch in (1.0, 2.5, 3.0, 3.5):
@@ -162,7 +189,9 @@ def plannerd_loop(monkeypatch, CP):
   return params, clock, kova_plannerd.plannerd_addon(CP, params, SM(sm))
 
 
-@pytest.mark.parametrize("name", HK + (ID4,))
+# KOVA kova_sorstopfix_1229 (janpoo 12/29 16:16:32, 16:29:26 'C'): + Hyundai / Kia CAN with openpilot longitudinal (HK_CAN) is told
+# the switch as CAN-FD (plannerd.py stop_go_hyundai_kia). KOVA: 현대·기아 CAN 도 plannerd 가 모델 바뀐 시각을 줌(CAN-FD 와 같게).
+@pytest.mark.parametrize("name", HK + HK_CAN + (ID4,))
 def test_plannerd_tells_the_switch(monkeypatch, name):
   Params().remove("ChestnutActive")
   params, clock, loop = plannerd_loop(monkeypatch, car_params(name))
@@ -201,12 +230,5 @@ def test_plannerd_tells_no_other_car(monkeypatch, name):
   next(loop)
   out = next(loop)
   assert out["small_model"] is False
-  # KOVA kova_sorstopfix_1229 (janpoo 12/29 16:11:29 'A'): with 1 B the HYUNDAI_SONATA (Hyundai CAN) line expects the go cap on (was: off);
-  # plannerd still tells it no switch (model_switched_ns None) as before; the other lines as before.
-  # KOVA: 1 B 로 쏘나타(현대 CAN) 줄 옛 기대 출발 상한 끔 → 새 기대 켬 · plannerd 가 모델 바뀐 시각을 안 줌(None)은 그대로 봄
-  # · 다른 줄 그대로.
-  if name == "HYUNDAI_SONATA":
-    assert launch is not None and launch.go_cap and out["launch"].model_switched_ns is None
-  else:
-    assert launch is None or (out["launch"].model_switched_ns is None and not launch.go_cap)
+  assert launch is None or (out["launch"].model_switched_ns is None and not launch.go_cap)
   params.remove("ChestnutActive")

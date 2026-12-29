@@ -190,8 +190,8 @@ def test_a_plannerd_gives_can_the_go_cap(name, monkeypatch):
 @pytest.mark.parametrize("radar", [False, True])
 @pytest.mark.parametrize("name", CAN)
 def test_b_radar_features_stay_canfd(name, radar, monkeypatch):
-  """stop_go_available (the CAN-FD gate) and the stand creep off, the go cap's first step off, no model switch time from plannerd
-  (as before). KOVA: CAN 은 stop_go_available·다가감·+0.15 첫 단·모델 바뀐 시각 모두 지금처럼 없음."""
+  """stop_go_available (the CAN-FD gate) and the stand creep off, the go cap's first step off (as before); the model switch time
+  from plannerd as on CAN-FD. KOVA: CAN 은 stop_go_available·다가감·+0.15 첫 단 지금처럼 없음 · 모델 바뀐 시각은 CAN-FD 처럼 받음."""
   CP = car_params(name, radar=radar)
   assert not stop_go_available(CP)
   assert not sc.creep_car(CP) and not sc.StandCreep(CP, DT_MDL).enabled
@@ -199,7 +199,9 @@ def test_b_radar_features_stay_canfd(name, radar, monkeypatch):
   rt.select(P.standard)
   assert not getattr(rt.profile, "go_soft_on", False) or not rt.profile.go_cap  # no +0.15 first step armed on CAN
   launch, switched = plannerd_launch(CP, monkeypatch)
-  assert switched is None
+  # KOVA kova_sorstopfix_1229 (janpoo 12/29 16:29:26 message 1587371959094743123 'C', parent 16:41 C'): plannerd gives CAN the model
+  # switch time as on CAN-FD (plannerd_launch's switch at 10.2 s). KOVA: CAN 도 CAN-FD 처럼 모델 바뀐 시각을 받음(16:29:26 'C' · 부모 16:41 C').
+  assert switched == 10_200_000_000
   assert launch is None or not getattr(launch, "go_soft_on", False) or not launch.go_cap
 
 
