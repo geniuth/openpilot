@@ -29,12 +29,14 @@ from openpilot.kovapilot.config.personality_weights import received_personality
 from openpilot.kovapilot.longitudinal.curve_slowdown import CurveLimits, MIN_MOVING_SPEED_MPS
 # KOVA kova_limitexactimpl_1214: the set speed's wheel / cluster ratio for the camera and bump caps. KOVA: 카메라·방지턱 상한 = 계기판 기준.
 from openpilot.kovapilot.longitudinal.cluster_speed import set_speed_ratio
-from openpilot.kovapilot.longitudinal.free_accel import TurnAhead
+from openpilot.kovapilot.longitudinal.free_accel import SmallModelDrives, TurnAhead
 from openpilot.kovapilot.longitudinal.lane_change_speed import LaneChangeSpeed
 from openpilot.kovapilot.longitudinal.limit_display import limit_targets  # KOVA kova_limitshow_1215: 상한 최종 목표(콤마 화면 숫자만)
 from openpilot.kovapilot.longitudinal.stock_plan import longitudinal_addons  # KOVA kova_teslalongimpl_1210: 테슬라는 우리 종방향 덧붙임 0
+from openpilot.kovapilot.longitudinal.stock_plan import lead_go_only  # KOVA kova_id4leadgo_1222: MEB 는 앞차 따라 출발만
 from openpilot.kovapilot.longitudinal.stock_plan import road_limit_cap_allowed  # KOVA kova_teslanavlimitimpl_1211: 도로 제한 상한 모든 차 0
 from openpilot.kovapilot.longitudinal.stock_plan import decel_targets  # KOVA kova_tesladecelimpl_1211: 감속 목표는 콤마 종방향 차 전부
+from openpilot.kovapilot.longitudinal.stock_plan import small_free_raise  # KOVA kova_id4smallraise_1227: MEB 작은 모델 빈 길 가속
 from openpilot.kovapilot.longitudinal.nav_turn import NAVIGATION_SERVICE
 from openpilot.kovapilot.navigation.camera_profile import STOCK_NAVI_DECEL_MPS2
 from openpilot.kovapilot.navigation.vehicle_navi import VEHICLE_SOURCE
@@ -131,6 +133,8 @@ def _plannerd_addon(CP, params, sm):
   # The next navigation turn within 12 s keeps the free road raise off (longitudinal_planner, free_accel.py).
   turn_ahead = TurnAhead() if curve_supported else None
   _report_curve_setting(False, curve_supported, NAV_TURN_SLOWDOWN_KEY)
+  # KOVA kova_id4smallraise_1227: None = 그대로(MEB 아님)
+  small_model = SmallModelDrives(lambda: params.get("ChestnutActive")) if small_free_raise(CP) or lead_go_only(CP) else None
   curve_limits = CurveLimits(decel_mps2=-A_CRUISE_MIN, jerk_mps3=min(J_CRUISE_VALS), response_s=CRUISE_ACCEL_RESPONSE_TIME + delay,
                              min_turn_speed_mps=MIN_MOVING_SPEED_MPS)
   launch_supported = longitudinal_supported and not CP.pcmCruise and not CP.notCar
@@ -140,6 +144,9 @@ def _plannerd_addon(CP, params, sm):
   # longitudinal only. KOVA: 출발 묶음은 현대·기아 CAN-FD 만(그 밖 차는 지금 그대로).
   if launch_runtime is not None:
     launch_runtime.go_cap = stop_go_available(CP)
+  if lead_go_only(CP) and not CP.pcmCruise and not CP.notCar:
+    # KOVA kova_id4leadgo_1222: a VW MEB runs it only to follow the lead off (stock_plan.lead_go_only). KOVA: MEB 는 앞차 따라 출발만.
+    launch_runtime = LaunchRuntime(lead_go_only=True)
   # Lane change speed (cruise.lane_change_speed): the side radar tracks while the turn signal waits for a lane change.
   lane_change_speed = LaneChangeSpeed(CP, params) if longitudinal_supported and not CP.radarUnavailable else None
   radar_tracks_sock = messaging.sub_sock('radarTracks', conflate=True) if lane_change_speed is not None else None
@@ -223,6 +230,9 @@ def _plannerd_addon(CP, params, sm):
     turn_ahead_m = turn_ahead.distance(now_ns, sm['carState'].vEgo) if turn_ahead is not None else None
     # navigation guidance within 1 s (free_accel.guidance_known); the raise is the same without it since 12/07 (decision 5 = A)
     nav_known = turn_ahead.known(now_ns) if turn_ahead is not None else False
+    small_drives = small_model is not None and small_model.update(now_ns)  # KOVA kova_id4smallraise_1227
+    if small_model is not None and launch_runtime is not None:
+      launch_runtime.model_switched_ns = small_model.switched_ns  # KOVA kova_id4newmodel_1228: 모델이 바뀐 직후엔 출발 안 함
     yield dict(camera_speed_cap=camera_cap, camera_eligible=camera is not None and cruise_speed is not None,  # noqa: C408  (the planner's keyword call as it was)
                curve_speed_cap=curve_cap, curve_eligible=curve_eligible, launch=launch_runtime, now_ns=now_ns,
                camera_decel_mps2=camera.cap_decel_mps2 if camera is not None else None,
@@ -236,6 +246,7 @@ def _plannerd_addon(CP, params, sm):
                camera_recovery=camera is not None and camera.cap_recovery,
                road_limit_recovery=road_limit is not None and road_limit.cap_recovery,
                bump_recovery=bump is not None and bump.cap_recovery,
+               small_model=small_drives,  # KOVA kova_id4smallraise_1227
                # KOVA kova_limitshow_1215: the caps' final targets, for the comma screen number only
                limit_targets=limit_targets(camera, bump, curve, nav_turn))
     if live_profiles is not None:

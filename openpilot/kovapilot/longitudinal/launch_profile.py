@@ -334,6 +334,9 @@ class LeadGoInputs(NamedTuple):
   model_end_speed: float = float('nan')  # modelV2.velocity.x[-1], m/s 10 s ahead (launch_runtime fills it; nan: unusable)
   # KOVA kova_drive10_1216: the lead seen for the 'lead departed' alert only (launch_runtime fills it; None: no alert evidence of its own)
   alert_lead: LeadObservation | None = None
+  # KOVA kova_id4impalago_1223: a VW MEB only (meb_lead_go.py; launch_runtime fills them). KOVA: MEB 만 씀
+  model_end_distance: float = float('nan')  # modelV2.position.x[-1], m in 10 s
+  first_in_line: bool = False
 
 
 def turn_accel_limit(lat_accel: float) -> float:
@@ -432,6 +435,9 @@ class LaunchProfile:
     # KOVA: 레이더 앞차 뒤 출발 두 단(지금 묶음 값·오르는 중)
     self.go_soft: float | None = None
     self.go_soft_rising = False
+
+  def _lead_go_confirm_ns(self) -> int:  # KOVA kova_id4impalago_1223: meb_lead_go.py has its own. KOVA: MEB 만 다름
+    return LEAD_GO_STAND_RELEASE_CONFIRM_NS
 
   def _lead_go_end(self) -> None:
     """kova_leadgo_1207: no longer following the lead off (the model candidate as it is from now on)."""
@@ -543,7 +549,7 @@ class LaunchProfile:
         self.stand_release_since, self.stand_release_from = now_ns, float(previous_accel)
       # KOVA kova_jamfix_1223 (janpoo 12/23 20:17:07 '1. B' (나)): following the lead off waits LEAD_GO_STAND_RELEASE_CONFIRM_NS (0)
       # KOVA: 따라 출발 중이면 확인 0(켜진 장에 놓음), 그 밖은 칸 값(0.5초) 그대로
-      wait = LEAD_GO_STAND_RELEASE_CONFIRM_NS if self.lead_go_following else confirm
+      wait = self._lead_go_confirm_ns() if self.lead_go_following else confirm
       if now_ns - self.stand_release_since < wait:
         return True, None
     # confirmed standing, or rolling (no confirm while not standing): let go, this frame rising from where the stop went off

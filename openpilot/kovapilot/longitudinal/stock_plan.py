@@ -15,9 +15,59 @@ def stock_plan_only(CP) -> bool:
   return CP.brand == "tesla"
 
 
+# KOVA kova_id4official_1222 (geniu 2026-12-22 '감속기능을 제외하고 나머지는 official과 동일하게 수정해줘'): on a VW MEB (ID.4) the longitudinal
+# side runs as comma openpilot 1.0 wrote it - the following gap, the MPC weights, the cruise limits, no launch / turn / lane change
+# speed profile, no follow boost, early approach, stopped lead brake (E1), speed error feedback (controlsd), cut-in or bumper point
+# pick (radard). Only our deceleration targets stay: speed cameras and sections, road limits, speed bumps, curves and navigation
+# turns (decel_targets below, with their own settings and their recovery ramps). False: as every other car.
+# KOVA: 폭스바겐 MEB 종방향은 공식 1.0 그대로 + 감속 목표(카메라·구간·도로 제한·방지턱·커브·내비 회전)만. 다른 차는 그대로. False = 예전대로.
+MEB_OFFICIAL_PLAN = True
+
+
+def official_plan(CP) -> bool:
+  """this car's openpilot longitudinal is comma 1.0's plus our deceleration targets only (VW MEB)."""
+  from opendbc.car.volkswagen.values import VolkswagenFlags
+  return MEB_OFFICIAL_PLAN and CP.brand == "volkswagen" and bool(CP.flags & VolkswagenFlags.MEB)
+
+
+# KOVA kova_id4leadgo_1222 (geniu 2026-12-22 'ID.4에 앞차 따라 출발만 다시 켜서'): of the launch state an official_plan car runs only
+# following the lead off (launch_profile.py LeadGoState): the lead ahead left, the model still says stop, its path 10 s ahead goes.
+# No launch or turn limits, no turn weights (launch_runtime.LaunchRuntime lead_go_only). False: comma 1.0's departure as it is.
+# KOVA: MEB 는 출발 기능 중 '앞차 따라 출발'만(모델이 서라고 붙잡을 때). 출발·회전 가속 한도는 여전히 0. False = 공식 1.0 그대로.
+MEB_LEAD_GO = True
+
+
+def lead_go_only(CP) -> bool:
+  """the launch state runs only to follow the lead off (an official_plan car)."""
+  return bool(MEB_LEAD_GO and decel_targets(CP) and official_plan(CP))
+
+
+# KOVA kova_id4jam_1224 (geniu 2026-12-24 '막히는 구간에서는 앞차를 7~8m 간격으로 잘 따라가게 해줘'): an official_plan car also follows the lead
+# through a traffic jam by longitudinal/jam_follow.py. False: comma 1.0's gap and model there too. KOVA: MEB 정체 따라가기. False = 공식 1.0 그대로.
+MEB_JAM_FOLLOW = True
+
+
+def jam_follow(CP) -> bool:
+  """the traffic jam following runs (an official_plan car with openpilot longitudinal)."""
+  return bool(MEB_JAM_FOLLOW and decel_targets(CP) and official_plan(CP))
+
+
+# KOVA kova_id4smallraise_1227 (geniu 2026-12-27 'small 모델일 때 빈길 가속 켜줘'): while the small driving model drives, a VW MEB runs the free
+# road raise (longitudinal/free_accel.py, its hold reasons and strengths unchanged) on top of comma 1.0's plan. The small model asks
+# for about 0 m/s^2 on an open road and its plan runs 5 km/h under the car's speed, so comma's AccelBoost stays 0 too: 78-93 km/h
+# at a set speed of 100 (drive 000001dd, 2026-12-27). With the big model: as comma 1.0. False: never.
+# KOVA: MEB 는 작은 모델이 몰 때만 빈 길 가속(앞차 없고 모델이 줄이려 하지 않으면 3초 뒤 설정 속도까지). 빅모델은 공식 1.0 그대로. False = 끔.
+MEB_SMALL_FREE_RAISE = True
+
+
+def small_free_raise(CP) -> bool:
+  """the free road raise runs while the small model drives (an official_plan car)."""
+  return bool(MEB_SMALL_FREE_RAISE and decel_targets(CP) and official_plan(CP))
+
+
 def longitudinal_addons(CP) -> bool:
-  """our longitudinal additions run: openpilot longitudinal, not dashcam only, and not stock_plan_only."""
-  return bool(CP.openpilotLongitudinalControl and not CP.dashcamOnly and not stock_plan_only(CP))
+  """our longitudinal additions run: openpilot longitudinal, not dashcam only, and not stock_plan_only or official_plan."""
+  return bool(CP.openpilotLongitudinalControl and not CP.dashcamOnly and not stock_plan_only(CP) and not official_plan(CP))
 
 
 # KOVA kova_tesladecelimpl_1211 (janpoo 12/11 08:15:59 '5. 현대 기아에서 현재 적용되는 모든 감속 목표를 적용해 주세요', 08:28:36 '제어에
@@ -27,7 +77,7 @@ def longitudinal_addons(CP) -> bool:
 def decel_targets(CP) -> bool:
   """our deceleration targets (the speed camera, section, speed bump, curve and navigation turn caps) and slowing down strengths
   (the driving personality slowing down limit, the stopped lead brake E1, the early approach) run: openpilot longitudinal and not
-  dashcam only, on every car (Tesla too). On every car but Tesla this is longitudinal_addons."""
+  dashcam only, on every car (Tesla too). On every car but Tesla and an official_plan car this is longitudinal_addons."""
   return bool(CP.openpilotLongitudinalControl and not CP.dashcamOnly)
 
 

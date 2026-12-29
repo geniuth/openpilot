@@ -13,6 +13,7 @@ from openpilot.common.realtime import DT_MDL, Priority, config_realtime_process
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.simple_kalman import KF1D
 from openpilot.kovapilot.addon.radard import MATCH_MIN_DREL, RadarCutIn, kova_lead, kova_leads, kova_radard_parts  # noqa: F401  # KOVA
+from openpilot.kovapilot.longitudinal.stock_plan import official_plan  # KOVA kova_id4official_1222
 
 
 # Default lead acceleration decay set to 50% at 1s
@@ -111,7 +112,7 @@ def laplacian_pdf(x: float, mu: float, b: float):
   return math.exp(-abs(x-mu)/b)
 
 
-def match_vision_to_track(v_ego: float, lead: capnp._DynamicStructReader, tracks: dict[int, Track]):
+def match_vision_to_track(v_ego: float, lead: capnp._DynamicStructReader, tracks: dict[int, Track], min_drel: float = MATCH_MIN_DREL):  # KOVA: min_drel
   offset_vision_dist = lead.x[0] - RADAR_TO_CAMERA
 
   def prob(c):
@@ -123,7 +124,7 @@ def match_vision_to_track(v_ego: float, lead: capnp._DynamicStructReader, tracks
     return prob_d * prob_y * prob_v
 
   track = max(tracks.values(), key=prob)
-  if track.dRel < MATCH_MIN_DREL:  # KOVA: a point at the bumper never matches the model lead
+  if track.dRel < min_drel:  # KOVA: a point at the bumper never matches the model lead
     return None
 
   # if no 'sane' match is found return -1
@@ -155,10 +156,10 @@ def get_RadarState_from_vision(lead_msg: capnp._DynamicStructReader, v_ego: floa
 
 def get_lead(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capnp._DynamicStructReader,
              model_v_ego: float, lead_prob: float, low_speed_override: bool = True, cut_in: Track | None = None,
-             scc_lead=None, scc_track: Track | None = None) -> dict[str, Any]:  # KOVA: cut_in, scc_lead, scc_track
+             scc_lead=None, scc_track: Track | None = None, min_drel: float = MATCH_MIN_DREL) -> dict[str, Any]:  # KOVA: cut_in to min_drel
   # Determine leads, this is where the essential logic happens
   if len(tracks) > 0 and ready and lead_prob > .5:
-    track = match_vision_to_track(v_ego, lead_msg, tracks)
+    track = match_vision_to_track(v_ego, lead_msg, tracks, min_drel)  # KOVA: min_drel
   else:
     track = None
 
@@ -196,6 +197,7 @@ class RadarD:
 
     self.ready = False
     self.cut_in, self.scc_lead = kova_radard_parts()  # KOVA
+    self.kova_official_plan = False  # KOVA kova_id4official_1222 (main)
 
   def update(self, sm: messaging.SubMaster, rr: car.RadarData):
     self.ready = sm.seen['modelV2']
@@ -269,6 +271,7 @@ def main() -> None:
   pm = messaging.PubMaster(['radarState'])
 
   RD = RadarD(CP.radarDelay)
+  RD.kova_official_plan = official_plan(CP)  # KOVA kova_id4official_1222: comma 1.0 lead picks on a VW MEB
 
   while 1:
     sm.update()

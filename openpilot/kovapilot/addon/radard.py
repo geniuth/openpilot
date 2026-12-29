@@ -6,6 +6,8 @@ The stock radard keeps the import, the bumper check in match_vision_to_track, ge
 was inside radard.py.
 KOVA: radard 우리 앞차 고르기 — 순정 radard.py 는 가져오기 + 부르는 줄만.
 """
+from math import inf
+
 from openpilot.kovapilot.longitudinal.radar_cut_in import RadarCutIn
 from openpilot.kovapilot.longitudinal.stopped_scc_lead import SCC_TRACK_ID, SccLead, without_scc
 
@@ -43,6 +45,13 @@ def kova_lead(lead_dict, lead_msg, v_ego: float, ready: bool, track, lead_prob: 
 
 def kova_leads(radard, sm, rr, leads_v3, model_v_ego, get_lead):
   """RadarD.update's two leads (radard = the RadarD, get_lead = the stock radard.get_lead)."""
+  # KOVA kova_id4official_1222: on a VW MEB (stock_plan.official_plan) comma 1.0's two calls: no cut-in pick, SCC lead or bumper check
+  # KOVA: MEB 는 공식 1.0 의 두 줄 그대로(끼어드는 차·SCC·범퍼 점 거르기 0).
+  if radard.kova_official_plan:
+    return (get_lead(radard.v_ego, radard.ready, radard.tracks, leads_v3[0], model_v_ego, radard.lead_prob_filters[0].x, low_speed_override=True,
+                     min_drel=-inf),
+            get_lead(radard.v_ego, radard.ready, radard.tracks, leads_v3[1], model_v_ego, radard.lead_prob_filters[1].x, low_speed_override=False,
+                     min_drel=-inf))
   # KOVA kova_sccport_1206 C: the stock camera SCC point (opendbc hyundai radar_interface.py SCC_TRACK_ID) leads only through
   # SccLead; the model match, the cut-in, the low speed lead and the ordinary leadTwo run on the tracks without it, as before
   tracks = without_scc(radard.tracks)

@@ -20,7 +20,7 @@ from openpilot.kovapilot.config.personality_weights import (cruise_accel_limits,
 from openpilot.kovapilot.longitudinal import lane_change_speed as lcs
 # KOVA kova_curvefix_1223 (janpoo 12/23 09:23:52 '1. A'): a bend the car would take over the steering limit. KOVA: 넘을 굽이
 from openpilot.kovapilot.longitudinal.curve_steer_decel import curve_over_steer_limit
-from openpilot.kovapilot.longitudinal.free_accel import FreeRoadRaise, hold_reasons
+from openpilot.kovapilot.longitudinal.free_accel import FreeRoadRaise, curve_ahead, hold_reasons
 # KOVA kova_drive10_1216 (janpoo 12/16 20:03:52): a little more acceleration at every gap level while a lead pulls away. KOVA: 앞차 멀어질 때 추종 가속
 from openpilot.kovapilot.longitudinal.follow_boost import FollowBoost
 # KOVA kova_gap70_1222 (janpoo 12/22 18:47:13·18:52:48·18:54:25·19:01:44): Tesla and Hyundai following time scale by gap level and the
@@ -28,11 +28,15 @@ from openpilot.kovapilot.longitudinal.follow_boost import FollowBoost
 from openpilot.kovapilot.longitudinal.gap_scale import GapScale, gap_scale_car, stop_distance  # KOVA kova_stopscale_1222: stop_distance
 # KOVA kova_leadgo_1207 (janpoo 12/07 21:03:20 D, 21:15:15 승인): the candidates apart for following the lead off (launch.constrain)
 # KOVA: 앞차 따라 출발에 모델 후보와 나머지 후보를 따로 넘김
-from openpilot.kovapilot.longitudinal.launch_profile import LeadGoInputs
 # KOVA kova_jamfix_1223 (janpoo 12/23 20:17:07 '2.A', 20:38:21): creeping closer to a stopped lead. KOVA: 서 있는 앞차 뒤 슬금 다가감
 from openpilot.kovapilot.longitudinal.stand_creep import GLIDE_EARLY_DECEL, StandCreep  # KOVA kova_gapstop3_1228: GLIDE_EARLY_DECEL
+from openpilot.kovapilot.longitudinal.launch_profile import MOVED_SPEED, LeadGoInputs
+from openpilot.kovapilot.longitudinal.jam_follow import JamFollow  # KOVA kova_id4jam_1224: MEB 정체 따라가기
+from openpilot.kovapilot.longitudinal.stock_plan import jam_follow  # KOVA kova_id4jam_1224
+from openpilot.kovapilot.longitudinal.stock_plan import small_free_raise  # KOVA kova_id4smallraise_1227
 from openpilot.kovapilot.longitudinal.stopped_scc_lead import BrakeRelease, StoppedLeadBrake
 from openpilot.kovapilot.longitudinal.stock_plan import stock_plan_only  # KOVA kova_teslalongimpl_1210: 테슬라는 순정 계획기만
+from openpilot.kovapilot.longitudinal.stock_plan import official_plan  # KOVA kova_id4official_1222: MEB 는 공식 1.0 + 감속 목표만
 from openpilot.kovapilot.longitudinal.stock_plan import decel_targets  # KOVA kova_tesladecelimpl_1211: 감속 쪽은 콤마 종방향 차 전부
 from openpilot.kovapilot.longitudinal.release_carry import ReleaseCarry  # KOVA kova_teslasyncfix_1226: 뗄 때 가속 이어주기(테슬라 악셀 동기화)
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalPlanSource
@@ -149,7 +153,11 @@ class PlannerAddon:
     # KOVA kova_teslalongimpl_1210 (janpoo 12/10 22:38:30 'B'): the stock planner only (Tesla, kovapilot/longitudinal/stock_plan.py): the stock MPC
     # weights and cruise limits, no speed caps, stopped lead brake (E1), free road raise or early approach
     # KOVA kova_teslalongimpl_1210: 순정 계획기만(테슬라) — 순정 MPC 무게·크루즈 한도, 상한·E1·빈 길 가속·먼 앞차 일찍 줄임 0
-    self.kova_stock_plan = stock_plan_only(CP)
+    # KOVA kova_id4official_1222: a VW MEB too, there also without the personality slowing down limit, E1 and the early approach
+    # (kova_stock_slowing) and with comma 1.0's gap (_kova_gap_personality); its speed caps stay.
+    # KOVA: MEB 도 순정 쪽 — 성향 감속 한도·E1·먼 앞차 일찍 줄임·간격까지 공식 1.0, 감속 상한만 남음.
+    self.kova_official_plan = official_plan(CP)
+    self.kova_stock_plan = stock_plan_only(CP) or self.kova_official_plan
     # KOVA kova_tesladecelimpl_1211 (janpoo 12/11 08:15:59 '5. 현대 기아에서 현재 적용되는 모든 감속 목표를 적용해 주세요',
     # 08:28:36, 09:13:08 '2.A' 감속 쪽만): the slowing down side - the speed caps, the driving personality slowing down
     # limit, the stopped lead brake (E1), the early approach - runs on every car with openpilot longitudinal
@@ -161,6 +169,22 @@ class PlannerAddon:
     # after an accelerator release on a Tesla with the accelerator sync on (kovapilot/longitudinal/release_carry.py), inert elsewhere.
     # KOVA kova_teslasyncfix_1226: 뗄 때 가속 이어주기(테슬라 ∧ 악셀 동기화 켬만, 그 밖 차는 셈 0)
     self.kova_release_carry = ReleaseCarry(CP, dt)
+    self.kova_stock_slowing = self.kova_stock_decel or self.kova_official_plan  # KOVA kova_id4official_1222: all of the slowing side but the caps
+
+    # KOVA kova_id4smallraise_1227: MEB 는 작은 모델이 몰 때만 빈 길 가속
+    self.kova_small_raise = small_free_raise(CP)
+    self.kova_jam = JamFollow(dt) if jam_follow(CP) else None  # KOVA kova_id4jam_1224: None = 그대로(MEB 아님)
+
+  def _kova_jam_follow(self, sm, personality):
+    """KOVA kova_id4jam_1224 (geniu 12/24 '막히는 구간에서는 앞차를 7~8m 간격으로 잘 따라가게 해줘'): the lead MPC's following time in a traffic jam
+    (longitudinal/jam_follow.py) as its keyword, {}: the personality's. Once a frame, before the MPC. KOVA: 정체에서만 앞차 MPC 시간 간격을 줄임."""
+    if self.kova_jam is None:
+      return {}
+    path = sm['modelV2'].position.x
+    self.kova_jam.update(sm['radarState'].leadOne, sm['carState'].vEgo, float(path[-1]) if len(path) else float('nan'),
+                         enabled=not sm['controlsState'].forceDecel)
+    t_follow = self.kova_jam.t_follow(get_T_FOLLOW(self._kova_gap_personality(personality)))
+    return {} if t_follow is None else {'t_follow': t_follow}
 
   def _kova_lane_change_plan(self, sm, lane_change_speed, now_ns, v_cruise, personality, reset_state):
     # KOVA: fit the speed to the gap in the target lane while the turn signal waits (kovapilot/longitudinal/lane_change_speed.py)
@@ -181,6 +205,14 @@ class PlannerAddon:
                                       reset_state=reset_state or sm['controlsState'].forceDecel)
       self.lane_change_plan = plan if plan.active else None
     return lane_change_eligible
+
+  def _kova_gap_personality(self, personality):
+    """KOVA kova_id4official_1222: the personality the lead MPC takes its following time from. On an official_plan car relaxed is comma
+    1.0's 1.45 s, the same as standard (long_mpc.get_T_FOLLOW with GAP_RELAXED_145); LongitudinalMpc.update reads nothing else from it.
+    KOVA: MEB 는 여유도 공식 1.0 간격 1.45초(보통과 같음), 다른 차는 그대로."""
+    if self.kova_official_plan and personality != log.LongitudinalPersonality.aggressive:
+      return log.LongitudinalPersonality.standard
+    return personality
 
   def _kova_mpc_weights(self, sm, launch, now_ns, reset_state, prev_accel_constraint, personality):
     # KOVA: the launch state (launch.constrain below) runs with openpilot longitudinal without PCM cruise. In a turn and after it
@@ -225,7 +257,7 @@ class PlannerAddon:
     # KOVA: SCC 앞차(첫째) 2 m 앞에 서는 데 2.5 m/s² 넘게 필요하면 같은 충돌 경고 + 아래 -3.5 후보.
     # KOVA kova_teslalongimpl_1210: not with the stock planner only (E1 0). KOVA: 순정 계획기만이면 E1 0
     # KOVA kova_tesladecelimpl_1211: with openpilot longitudinal on Tesla too (kova_stock_decel). KOVA: 콤마 종방향이면 테슬라도 E1
-    stopped_lead_brake = not self.kova_stock_decel and self.stopped_lead_brake.update(sm['radarState'].leadOne, v_ego, sm['carState'].standstill)
+    stopped_lead_brake = not self.kova_stock_slowing and self.stopped_lead_brake.update(sm['radarState'].leadOne, v_ego, sm['carState'].standstill)
     self.fcw = self.fcw or stopped_lead_brake
     return stopped_lead_brake
 
@@ -250,7 +282,7 @@ class PlannerAddon:
     # this branch keeps it. KOVA: 강제 감속의 하한은 순정 1.0 꼴(위 a_cruise_min).
     if sm['controlsState'].forceDecel:
       a_cruise_max = ACCEL_MAX
-    elif self.kova_stock_decel:  # KOVA kova_teslalongimpl_1210: 순정 계획기만이면 순정 한도
+    elif self.kova_stock_slowing:  # KOVA kova_teslalongimpl_1210: 순정 계획기만이면 순정 한도
       a_cruise_min, a_cruise_max = A_CRUISE_MIN, ACCEL_MAX
     elif self.kova_stock_plan:
       # KOVA kova_tesladecelimpl_1211 (janpoo 12/11 09:13:08 '2.A' 감속 쪽만): the slowing down limit of the driving personality and
@@ -363,7 +395,7 @@ class PlannerAddon:
     return caps_enabled
 
   def _kova_free_raise(self, sm, candidates, caps_enabled, curve_offset, a_e2e_model, output_a_target_e2e, output_should_stop_e2e,
-                       turn_ahead_m, v_ego, v_cruise, personality, nav_known):
+                       turn_ahead_m, v_ego, v_cruise, personality, nav_known, small_model=False):
     # KOVA: free road raise (kovapilot/longitudinal/free_accel.py, janpoo 2026-12-02): with no lead and the model only holding
     # its speed, lift the model candidate towards the set speed after 3 s, the same with or without navigation guidance
     # (kova_accelup_push_1207, janpoo 2026-12-07 decision 5 = A: nav_known is passed on but does not change the raise);
@@ -380,7 +412,12 @@ class PlannerAddon:
                            standstill=sm['carState'].standstill)
     # KOVA kova_tesladecelimpl_1211 (janpoo 12/11 09:13:08 '2.A'): the free road raise (the acceleration side) stays off on Tesla.
     # KOVA: 빈 길 가속(가속 쪽)은 테슬라 0 그대로.
-    raise_enabled = caps_enabled and not self.kova_stock_plan and not upstream_v10.ACCEL_BOOST
+    # KOVA kova_id4smallraise_1227 (geniu 12/27): on a VW MEB while the small model drives, with AccelBoost too (0 there: the small
+    # model's plan never runs ahead). KOVA: MEB 는 작은 모델이 몰 때만 켬(빅모델은 공식 그대로).
+    raise_enabled = caps_enabled and ((not self.kova_stock_plan and not upstream_v10.ACCEL_BOOST) or
+                                      (self.kova_small_raise and small_model))
+    if self.kova_small_raise and small_model and curve_ahead(sm['modelV2'], v_ego, v_cruise):
+      reasons += ("curve",)
     a_e2e_raised = self.free_raise.update(enabled=raise_enabled, reasons=reasons, a_e2e=output_a_target_e2e, v_ego=v_ego,
                                           v_cruise=v_cruise, personality=personality, nav_known=nav_known)
     if a_e2e_raised != output_a_target_e2e:
@@ -400,7 +437,7 @@ class PlannerAddon:
   def _kova_late_candidates(self, sm, candidates, v_ego, personality, reset_state, a_prev, stopped_lead_brake):
     # KOVA kova_teslalongimpl_1210: no early approach with the stock planner only. KOVA: 순정 계획기만이면 먼 앞차 일찍 줄임 0
     # KOVA kova_tesladecelimpl_1211: with openpilot longitudinal on Tesla too (kova_stock_decel). KOVA: 콤마 종방향이면 테슬라도 먼 앞차
-    approach_enabled = self.CP.openpilotLongitudinalControl and not reset_state and not sm['controlsState'].forceDecel and not self.kova_stock_decel
+    approach_enabled = self.CP.openpilotLongitudinalControl and not reset_state and not sm['controlsState'].forceDecel and not self.kova_stock_slowing
     a_approach = self.update_approach(sm['radarState'], v_ego, personality, a_prev, approach_enabled,
                                       min(c[0] for c in candidates))
     i_approach = None  # KOVA kova_creepgo4_1224: its place (gliding raises it too). KOVA: 먼 앞차 후보 자리
@@ -459,11 +496,26 @@ class PlannerAddon:
     # of the others apart, the launch state follows a lead that left while the model says stop once the model path 10 s ahead goes
     # too, without the model candidate (the others win as they are), and the plan source is theirs then (launch_profile.py).
     # KOVA: 앞차가 떠나고 모델 10초 길도 가면 모델 후보만 빼고 출발(다른 후보의 서라·감속은 그대로), 출처도 그 후보 것.
+    # KOVA kova_id4jam_1224: in a traffic jam a mild slowing down of the model goes up to the lead MPC's (jam_follow.py). A stop of the
+    # model on a standing car stays: following the lead off decides there, with the model as it is until the car rolls.
+    # KOVA: 정체에서 모델의 약한 감속만 앞차 MPC 값까지. 서 있을 때 모델의 '서라'는 그대로(출발 판단은 앞차 따라 출발이).
+    model = candidates[2]
+    if self.kova_jam is not None:
+      standstill = sm['carState'].standstill
+      accel, stop = self.kova_jam.lift(model[0], model[2], candidates[0][0], standstill)
+      if (accel, stop) != (model[0], model[2]):
+        candidates[2] = (accel, model[1], stop)
+        output_a_target = min(c[0] for c in candidates)
+        self.output_should_stop = any(c[2] for c in candidates)
+        if not standstill and sm['carState'].vEgo >= MOVED_SPEED:
+          model = candidates[2]
+        self.mpc.source = min(candidates, key=lambda c: c[0])[1]
     if launch_runs:
       # KOVA kova_jamfix_1223 ②: creeping, following still sees the model candidate itself (the creep cap is one of the others)
       # KOVA: 다가가는 동안에도 따라 출발은 진짜 모델 후보를 봄(슬금 상한은 나머지 후보)
       crept = self.kova_creep_model is not None
-      model = self.kova_creep_model if crept else candidates[2]
+      if crept:  # KOVA kova_id4jam_1224: else `model` above (candidates[2] on every car without the jam following)
+        model = self.kova_creep_model
       others = candidates[:2] + candidates[3:] + ([candidates[2]] if crept else [])
       others_low = min(others, key=lambda c: c[0])
       lead_go = LeadGoInputs(model[0], model[2], others_low[0], any(c[2] for c in others))
@@ -476,6 +528,8 @@ class PlannerAddon:
       if launch.lead_go_model_used is not None:
         self.mpc.source = LongitudinalPlanSource.e2e if launch.lead_go_model_used else others_low[1]
       self.kova_lead_go = launch.lead_go_state
+      if self.kova_jam is not None:  # KOVA kova_id4jam_1224: the model candidate comes back without a step. KOVA: 출발이 끝날 때 계단 없이
+        output_a_target = self.kova_jam.hand_over(output_a_target, others_low[0], a_prev, launch.lead_go_model_used is not None, now_ns)
     else:
       self.kova_lead_go = 0
     # KOVA kova_teslasyncfix_1226 (janpoo 12/26 10:30:24 message 1586194440807252052 = decision 1 A): after the launch (it never runs
