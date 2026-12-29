@@ -85,11 +85,13 @@ def test_the_other_end_doors_of_a_taken_glide_end_in_that_frame(case, kw, why):
   assert not creep.active and creep.reason == "end: " + why, case
 
 
-def test_a_glide_not_taken_over_still_ends_at_once_on_a_moving_lead():
+# KOVA kova_standfix2_1229 (janpoo 12/29 10:13:09 'A'): C1 - this glide keeps gliding on the first moving frame; its end 0.5 s on: test_standfix_1229.py (5).
+# KOVA: 이어 받지 않은 서기도 앞차 움직임 첫 장엔 이어 감(장푸님 10:13:09 'A') — 0.5초 뒤 끝은 test_standfix_1229.py ⑤ 가 봄.
+def test_a_glide_not_taken_over_also_waits_on_a_moving_lead():
   creep = c4.gate()
   assert creep.glide and not creep.glide_taken
   step(creep, 11, v_lead=0.6, restoring=False)
-  assert not creep.active and creep.reason == "end: lead moves"
+  assert creep.active and creep.reason == "gliding"
 
 
 def test_a_rolled_creep_still_ends_at_once_on_a_moving_lead():
