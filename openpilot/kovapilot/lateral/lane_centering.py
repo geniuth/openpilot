@@ -40,6 +40,16 @@ that part. A path whose x increases all along gives the same bytes as before; a 
 x hardly moving) still gives None; geometry_low() (below 30 km/h) keeps path_at() as before. Every limit, the strength and
 the smoothing stay as they are.
 
+KOVA counts the lane lines as sure in a curve whose outer line alone is faint (kova_rampfix_1229, janpoo 2026-12-29
+08:41:33 '1 고치고 바로올려줘'): on the 12/29 07:51 ramp (radius 53-58 m, 42-44 km/h) the model drew the outer line at
+probability 0.33 and the inner one at 0.91, 3.1-3.2 m apart, while its path cut 0.8 m inside 10 m ahead; the 0.5 line test,
+the 80 m radius limit and the 0.9 m path limit held this correction off (on in 6 % of the frames) and the car stayed
+1.05-1.25 m inside. In a curve (the road's lateral acceleration over OUTSIDE_CURVE_ACCEL) with the inner line (the side the
+model curves to) at 0.6 or more, the outer one at 0.2 or more and the lane 5 m ahead 2.8-3.8 m wide (outer_line_faint()),
+offsets() counts the lines as sure: the 0.5 line test passes and the sure numbers hold (50 m radius, 2.0 m path, 1.5 m
+car). Every other frame gives the same bytes as before; every limit, the strength and the smoothing stay as they are, and
+geometry_low() (below 30 km/h) keeps its own test.
+
 KOVA conditions on top (LaneCentering): steering active (carControl.latActive; always-on steering without cruise the
 same), no driver steering (and 1 s after), no turn signal of the driver (also while a lane change waits), no lane change
 in progress or by the automatic lane change, no return after a cancelled lane change (AutoLaneChange.returning) or settle
@@ -127,6 +137,15 @@ TURN_BACK_STEP_MIN = 0.5  # m
 
 # KOVA: a side of the lane is the outside of a curve above this road lateral acceleration (|model curvature| x v^2)
 OUTSIDE_CURVE_ACCEL = 0.5
+# KOVA kova_rampfix_1229 (janpoo 2026-12-29 08:41:33 '1 고치고 바로올려줘'): in a curve (the road's lateral acceleration
+# over OUTSIDE_CURVE_ACCEL) the lane lines count as sure (the CONFIDENT_PROB numbers, the LINE_PROB_MIN test passed) also
+# when only the outer line is faint: the inner line (the side the model curves to) at least this sure, the outer one at
+# least this and the lane 5 m ahead (centre() at CAR_POINT) this wide (outer_line_faint())
+# KOVA: 굽이(옆가속 0.5 넘음)에서 안쪽 선(모델이 굽는 쪽) 0.6↑·바깥 선 0.2↑·차 앞 5 m 폭 2.8~3.8 m 면 바깥 선만 흐려도 '두 선 확실'로 셈
+FAINT_OUTER_INNER_PROB = 0.6
+FAINT_OUTER_OUTER_PROB = 0.2
+FAINT_OUTER_WIDTH_MIN = 2.8  # m
+FAINT_OUTER_WIDTH_MAX = 3.8  # m
 LEFT = -1.
 RIGHT = 1.
 
@@ -348,13 +367,37 @@ def car_offset(sample: Sample) -> float | None:
   return c[0] - sample.model_curvature * CAR_POINT * CAR_POINT / 2.
 
 
+def outer_line_faint(sample: Sample) -> bool:
+  """KOVA kova_rampfix_1229: a curve whose outer line alone is faint, counted as sure by offsets(): the road's lateral
+  acceleration (|model curvature| x v^2) over OUTSIDE_CURVE_ACCEL, the inner line (the right one when the model curves
+  right, else the left one) at FAINT_OUTER_INNER_PROB or more, the outer one at FAINT_OUTER_OUTER_PROB or more and the lane
+  5 m ahead (centre() at CAR_POINT, the width offsets() checks) FAINT_OUTER_WIDTH_MIN..FAINT_OUTER_WIDTH_MAX wide. NaN gives
+  False.
+  KOVA: 바깥 선만 흐린 굽이 — 옆가속 0.5 넘음·안쪽 선 0.6↑·바깥 선 0.2↑·차 앞 5 m 폭 2.8~3.8 m(안쪽 = 모델 곡률 부호)."""
+  if not abs(sample.model_curvature * sample.speed ** 2) > OUTSIDE_CURVE_ACCEL:
+    return False
+  if sample.model_curvature > 0.:
+    inner, outer = sample.right_prob, sample.left_prob
+  else:
+    inner, outer = sample.left_prob, sample.right_prob
+  if not (inner >= FAINT_OUTER_INNER_PROB and outer >= FAINT_OUTER_OUTER_PROB):
+    return False
+  near = centre(sample, CAR_POINT)
+  return near is not None and FAINT_OUTER_WIDTH_MIN <= near[1] <= FAINT_OUTER_WIDTH_MAX
+
+
 def offsets(sample: Sample) -> tuple[float, float] | None:
   """The car's offset from the lane centre and the path's offset from it at the lookahead (both + when the centre is to
   the right), or None when the geometry or the conditions do not allow centring."""
   sure = sample.left_prob >= CONFIDENT_PROB and sample.right_prob >= CONFIDENT_PROB
+  # KOVA kova_rampfix_1229 (janpoo 12/29 08:41:33 '1 고치고 바로올려줘'): a curve whose outer line alone is faint counts as
+  # sure, the 0.5 line test included (outer_line_faint()); every other frame as before
+  # KOVA: 바깥 선만 흐린 굽이(안쪽 0.6↑·바깥 0.2↑·폭 2.8~3.8 m·옆가속 0.5 넘음)도 '두 선 확실' — 두 선 0.5 문도 통과, 숫자는 확실 쪽 그대로
+  faint_outer = not sure and outer_line_faint(sample)
+  sure = sure or faint_outer
   curvature_max = CURVATURE_MAX_CONFIDENT if sure else CURVATURE_MAX
   if (not sample.allowed or sample.speed < MIN_SPEED or abs(sample.model_curvature) > curvature_max or
-      sample.left_prob < LINE_PROB_MIN or sample.right_prob < LINE_PROB_MIN):
+      (not faint_outer and (sample.left_prob < LINE_PROB_MIN or sample.right_prob < LINE_PROB_MIN))):
     return None
   near = centre(sample, CAR_POINT)
   car = car_offset(sample)
