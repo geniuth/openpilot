@@ -95,7 +95,9 @@ def test_plannerd_tells_the_launch(monkeypatch):
     params.put_bool("ChestnutActive", True, block=True)
     clock[0] += 200_000_000
     next(loop)  # after the planner ran
-    assert next(loop)["launch"].model_switched_ns == (clock[0] if fingerprint == ID4 else None)
+    # KOVA kova_hknewmodel_1229 (janpoo 12/29 12:25:45 'A'): the Ioniq 5 (Hyundai CAN-FD, the go cap) is told the switch too, as the ID.4.
+    # KOVA: 아이오닉 5(현대 CAN-FD 출발 묶음)도 ID.4 처럼 모델이 바뀐 시각을 받음(장푸님 12:25:45 'A').
+    assert next(loop)["launch"].model_switched_ns == clock[0]
   params.remove("ChestnutActive")
 
 
