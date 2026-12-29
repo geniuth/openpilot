@@ -133,6 +133,14 @@ def test_the_hyundai_speed_ahead_only_in_the_two_seconds(run, monkeypatch):
 @pytest.mark.parametrize("name", OTHERS + ("KIA_EV6 no long",))
 def test_every_other_car_as_before(run, name):
   CP = no_long("KIA_EV6") if name == "KIA_EV6 no long" else car_params(name)
+  # KOVA kova_sorstopfix_1229 (janpoo 12/29 16:11:29 message 1587367438113050746 'A'): with 1 B Hyundai CAN (HYUNDAI_SONATA) has the go cap
+  # too, so its line expects it on (was: off) and compares no switch told straight in - on the car plannerd tells a CAN car no switch,
+  # which test_plannerd_tells_no_other_car checks; the other lines as before.
+  # KOVA: 1 B 로 현대 CAN(쏘나타)도 출발 상한 — 쏘나타 줄 옛 기대 끔 → 새 기대 켬, 직접 넣은 모델 바뀐 시각 비교는 쏘나타 줄에서 뺌
+  # (차에서는 plannerd 가 CAN 차에 모델 바뀐 시각을 안 줌 — test_plannerd_tells_no_other_car 가 봄) · 다른 줄 그대로.
+  if name == "HYUNDAI_SONATA":
+    assert LaunchRuntime(CP).go_cap
+    return
   assert not LaunchRuntime(CP).go_cap
   plain = run(CP=CP)
   for switch in (1.0, 2.5, 3.0, 3.5):
@@ -193,5 +201,12 @@ def test_plannerd_tells_no_other_car(monkeypatch, name):
   next(loop)
   out = next(loop)
   assert out["small_model"] is False
-  assert launch is None or (out["launch"].model_switched_ns is None and not launch.go_cap)
+  # KOVA kova_sorstopfix_1229 (janpoo 12/29 16:11:29 'A'): with 1 B the HYUNDAI_SONATA (Hyundai CAN) line expects the go cap on (was: off);
+  # plannerd still tells it no switch (model_switched_ns None) as before; the other lines as before.
+  # KOVA: 1 B 로 쏘나타(현대 CAN) 줄 옛 기대 출발 상한 끔 → 새 기대 켬 · plannerd 가 모델 바뀐 시각을 안 줌(None)은 그대로 봄
+  # · 다른 줄 그대로.
+  if name == "HYUNDAI_SONATA":
+    assert launch is not None and launch.go_cap and out["launch"].model_switched_ns is None
+  else:
+    assert launch is None or (out["launch"].model_switched_ns is None and not launch.go_cap)
   params.remove("ChestnutActive")
