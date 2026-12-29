@@ -142,6 +142,8 @@ LEAD_STOPPED_SPEED = 0.25        # m/s |vLead| under it: the lead stands. KOVA: 
 LEAD_STOPPED_NS = 500_000_000    # this long on the same track number. KOVA: 0.5초
 MODEL_LEAD_PROB = 0.5            # the model lead counts over it (radard's lead_prob > .5). KOVA: 모델 앞차 확률
 MODEL_RADAR_MATCH_M = 1.5        # m at most between the model lead (x - RADAR_TO_CAMERA) and dRel. KOVA: 모델↔레이더 1.5 m
+STAND_DECIDE_NS = 3_000_000_000  # KOVA kova_drive0750_1229 D2: after this standing, a creep only when the lead moved on. KOVA: 3초 뒤엔 앞차 간 때만
+STAND_LEAD_MOVED_M = 0.5  # KOVA kova_drive0750_1229 D2: the same number's dRel over the one at our stand by this. KOVA: 같은 번호 앞차 0.5 m 더 멂
 START_MARGIN_M = 1.0             # m: dRel over the target + this to start. KOVA: 켬 문
 END_MARGIN_M = 0.3               # m: at or under the target + this it ends. KOVA: 끝 문
 MAX_PER_STOP = 2                 # creeps per stop (since our speed last passed CREEP_SPEED). KOVA: 한 정차 두 번까지
@@ -484,7 +486,7 @@ class StandCreep:
     moved over CREEP_LEAD_MOVE_M (_lead_in_place), not the radar speed. KOVA: 선 뒤 다가감은 같은 번호 앞차 자리 0.5 m."""
     moving = not (roll_lead_standing(float(lead.vLead), a_ego) if self.rolled else
                   self._lead_in_place(lead))  # KOVA kova_startsoft_1228 ⓑ: after a stand the same number's place. KOVA: 선 뒤는 앞차 자리
-    if not (self.glide and self.glide_taken):
+    if not self.glide:  # KOVA kova_drive0750_1229 C1: every glide waits TAKEN_MOVE_NS out of the band (was taken over only)
       return moving
     if not moving:
       self.taken_moving_since = None
@@ -523,6 +525,13 @@ class StandCreep:
     matches = lead.present and model_matches(model_lead, float(lead.dRel))
     buttons = len(sm["carState"].buttonEvents) > 0
     first_start = False
+    if standing:  # KOVA kova_drive0750_1229 D2: since when we stand and where the lead was then
+      if getattr(self, 'kova_stand_since_ns', None) is None:
+        self.kova_stand_since_ns = now_ns
+        self.kova_stand_lead = (int(lead.radarTrackId), float(lead.dRel)) if (lead.present and lead.radar) else None
+    else:
+      self.kova_stand_since_ns = None
+      self.kova_stand_lead = None
 
     if self.active:
       why = None
@@ -579,6 +588,8 @@ class StandCreep:
         if self.glide_taken:
           want = min(want, -max(max(v_ego, 0.0) ** 2 / (2.0 * max(left, GLIDE_LEFT_MIN_M)), TAKEN_TAIL_MIN))
           rise = self.cap if self.taken_moving_since is not None else rise
+        elif self.taken_moving_since is not None:  # KOVA kova_drive0750_1229 C1: no letting go while the lead's moving is pending
+          rise = self.cap
         self.cap = float(min(0.0, max(self.cap - END_JERK * self.dt, min(want, rise))))
         self.reason = "gliding"
       elif why is None:
@@ -685,6 +696,10 @@ class StandCreep:
         why = "restore"
       elif float(lead.dRel) <= target + START_MARGIN_M:
         why = "close enough"
+      elif (standing and not rolling and getattr(self, 'kova_stand_since_ns', None) is not None and
+            now_ns - self.kova_stand_since_ns > STAND_DECIDE_NS and getattr(self, 'kova_stand_lead', None) is not None and
+            self.kova_stand_lead[0] == int(lead.radarTrackId) and float(lead.dRel) - self.kova_stand_lead[1] < STAND_LEAD_MOVED_M):
+        why = "stood long"  # KOVA kova_drive0750_1229 D2
       elif self.count >= MAX_PER_STOP:
         why = "twice"
       if why is None:
