@@ -19,6 +19,7 @@ from openpilot.kovapilot.bridges.camera_runtime import (BUMP_KIND, CAMERA_BATCH_
 from openpilot.kovapilot.bridges.curve_runtime import CurveRuntime
 from openpilot.kovapilot.bridges.launch_runtime import LaunchRuntime
 from openpilot.kovapilot.longitudinal.stop_go import stop_go_available  # KOVA kova_stopgo2_1223 ②
+from openpilot.kovapilot.longitudinal.stop_go import stop_go_hyundai_kia  # KOVA kova_sorstopfix_1229
 from openpilot.kovapilot.bridges.nav_turn_runtime import NavTurnRuntime
 from openpilot.kovapilot.bridges.road_limit_sync import RoadLimitFollow, road_limit_sync_supported
 from openpilot.kovapilot.config.curve_slowdown_settings import CurveSlowdownPreference, publish_applied_curve_slowdown
@@ -146,8 +147,11 @@ def _plannerd_addon(CP, params, sm):
   launch_runtime = LaunchRuntime() if launch_supported else None
   # KOVA kova_stopgo2_1223 ② (janpoo 12/23 16:42:17 '추천대로'): the go cap (launch_profile.py) on Hyundai/Kia CAN-FD with openpilot
   # longitudinal only. KOVA: 출발 묶음은 현대·기아 CAN-FD 만(그 밖 차는 지금 그대로).
+  # KOVA kova_sorstopfix_1229 (janpoo 12/29 14:06:19 '1. B'): + Hyundai/Kia CAN with openpilot longitudinal (stop_go_hyundai_kia); the first
+  # step behind a radar lead stays CAN-FD's (stop_go_available). KOVA: 현대·기아 CAN 도 출발 묶음 · 레이더 앞차 뒤 첫 단은 CAN-FD 만 그대로.
   if launch_runtime is not None:
-    launch_runtime.go_cap = stop_go_available(CP)
+    launch_runtime.go_cap = stop_go_hyundai_kia(CP)
+    launch_runtime.go_soft_on = stop_go_available(CP)
   if lead_go_only(CP) and not CP.pcmCruise and not CP.notCar:
     # KOVA kova_id4leadgo_1222: a VW MEB runs it only to follow the lead off (stock_plan.lead_go_only). KOVA: MEB 는 앞차 따라 출발만.
     launch_runtime = LaunchRuntime(lead_go_only=True)

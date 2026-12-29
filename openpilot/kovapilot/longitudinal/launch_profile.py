@@ -203,6 +203,12 @@ before from there (GO_CAP_NS, rolling back, an uphill, the stop on again as they
 KOVA: (kova_startsoft_1228 ⓐ, 장푸님 12/28 14:39:27 '1. A') 레이더 앞차 뒤 출발 두 단 — 서 있는 동안 +0.15, 구르면(시속 0.3 km) 또는 서라 꺼진 뒤
 1초면 0.5 m/s³ 로 +0.3, 그 뒤 지금 묶음 그대로(1.5초·밀림·오르막·서라 다시 참 그대로) · 레이더 앞차 없음(레이더 없는 차)·VW·테슬라 그대로 ·
 까닭: 00000869 서 있다 출발 6번 모두(다가감 4·따라 출발 2) +0.3 이 0.25~0.28초에 차고 0.6~0.8초 섰다 0.2초에 시속 1.9 km 로 튐 — 줄지는 차에서만.
+
+kova_sorstopfix_1229 (janpoo 2026-12-29 14:06:19 message 1587335941247467652 '1. B'): LaunchRuntime turns the go cap on Hyundai / Kia
+CAN with openpilot longitudinal too (stop_go.stop_go_hyundai_kia); its first step behind a radar lead stays Hyundai / Kia CAN-FD's
+(go_soft_on, off there) - on CAN the one step of GO_CAP_ACCEL as above.
+KOVA: (kova_sorstopfix_1229, 장푸님 12/29 14:06:19 '1. B') 출발 묶음 +0.3 을 현대·기아 CAN 콤마 종방향에도 · 레이더 앞차 뒤 +0.15 첫 단은
+CAN-FD 만 그대로(go_soft_on — CAN 에선 끔, +0.3 한 단).
 """
 from dataclasses import dataclass
 from enum import IntEnum
@@ -397,6 +403,10 @@ class LaunchProfile:
     # KOVA kova_stopgo2_1223 ② (janpoo 12/23 16:42:17 '추천대로'): the go cap, on only where LaunchRuntime turns it on (Hyundai / Kia
     # CAN-FD with openpilot longitudinal). KOVA: 출발 묶음(+0.3) — LaunchRuntime 이 현대·기아 CAN-FD 에서만 켬, 끔이면 지금 그대로.
     self.go_cap = False
+    # KOVA kova_sorstopfix_1229 (janpoo 12/29 14:06:19 '1. B'): the go cap's first step behind a radar lead (kova_startsoft_1228 ⓐ) only
+    # while this is on - LaunchRuntime turns it off on Hyundai / Kia CAN (the one step there); True: as before.
+    # KOVA: 레이더 앞차 뒤 +0.15 첫 단은 이것이 켜진 차만(LaunchRuntime 이 현대·기아 CAN 에선 끔 — +0.3 한 단), 기본 켬 = 지금 그대로.
+    self.go_soft_on = True
     self.reset()
 
   def set_reaction(self, reaction: LaunchReaction) -> None:
@@ -790,7 +800,8 @@ class LaunchProfile:
     if self.go_cap_last_stop and not stop and kwargs["allowed"] and v_ego <= GO_CAP_ROLL_SPEED and not back and not up:
       self.go_cap_since, self.go_cap_shadow = now_ns, float(out)
       # KOVA kova_startsoft_1228 ⓐ: behind a radar lead (an observation; none on a car without a radar) the first step. KOVA: 레이더 앞차 뒤면 +0.15 부터
-      self.go_soft, self.go_soft_rising = (GO_SOFT_ACCEL if lead is not None else None), False
+      # KOVA kova_sorstopfix_1229: and only with go_soft_on (Hyundai / Kia CAN: off, the one step). KOVA: CAN 은 +0.3 한 단
+      self.go_soft, self.go_soft_rising = (GO_SOFT_ACCEL if lead is not None and self.go_soft_on else None), False
       out = min(out, GO_CAP_ACCEL if self.go_soft is None else self.go_soft)
     self.go_cap_last_stop = stop and kwargs["allowed"]
     return out, stop

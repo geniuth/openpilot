@@ -8,6 +8,7 @@ from openpilot.kovapilot.longitudinal.lead_restart import LEAD_GO_ALERT_MAX_DIST
 from openpilot.kovapilot.longitudinal.meb_lead_go import MebLaunchProfile, first_in_line, model_end_distance  # KOVA kova_id4impalago_1223
 from openpilot.kovapilot.longitudinal.standstill_hold import pitch_deg  # KOVA kova_stopgo2_1223 ②: the hold's pitch
 from openpilot.kovapilot.longitudinal.stop_go import stop_go_available  # KOVA kova_stopgo2_1223 ②: Hyundai/Kia CAN-FD only
+from openpilot.kovapilot.longitudinal.stop_go import stop_go_hyundai_kia  # KOVA kova_sorstopfix_1229: Hyundai/Kia CAN and CAN-FD
 from openpilot.selfdrive.modeld.constants import ModelConstants
 
 
@@ -55,7 +56,11 @@ class LaunchRuntime:
     self.profile: LaunchProfile | None = None
     # KOVA kova_stopgo2_1223 ② (janpoo 12/23 16:42:17 '추천대로'): the go cap (launch_profile.py) on Hyundai / Kia CAN-FD with openpilot
     # longitudinal only (plannerd's CarParams; None or another car: as before). KOVA: 현대·기아 CAN-FD 만 출발 묶음, 그 밖·CP 없음은 그대로.
-    self.go_cap = CP is not None and stop_go_available(CP)
+    # KOVA kova_sorstopfix_1229 (janpoo 12/29 14:06:19 '1. B'): Hyundai / Kia CAN with openpilot longitudinal too (stop_go_hyundai_kia); the
+    # first step behind a radar lead (go_soft_on) stays CAN-FD's (stop_go_available); CP None as before.
+    # KOVA: 현대·기아 CAN 콤마 종방향도 출발 묶음(+0.3 한 단) · 레이더 앞차 뒤 +0.15 첫 단은 CAN-FD 만 · CP 없음 그대로.
+    self.go_cap = CP is not None and stop_go_hyundai_kia(CP)
+    self.go_soft_on = CP is None or stop_go_available(CP)
     self.lead_go_only = lead_go_only
     self.model_switched_ns: int | None = None  # kova_id4newmodel_1228: plannerd, free_accel.SmallModelDrives.switched_ns
     self.stopped = False  # the last constrain gave a stop (lead_go_only)
@@ -97,6 +102,7 @@ class LaunchRuntime:
     if self.profile is None:
       self.profile = MebLaunchProfile(reaction) if self.lead_go_only else LaunchProfile(reaction)
       self.profile.go_cap = getattr(self, "go_cap", False)  # KOVA kova_stopgo2_1223 ②
+      self.profile.go_soft_on = getattr(self, "go_soft_on", True)  # KOVA kova_sorstopfix_1229: +0.15 첫 단은 CAN-FD 만(없으면 그대로)
     else:
       self.profile.set_reaction(reaction)
 
