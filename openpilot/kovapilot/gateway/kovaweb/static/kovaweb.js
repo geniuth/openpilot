@@ -304,6 +304,9 @@ function settingRow(setting, revision) {
   const readOnly = setting.access !== "readWrite";
   row.className = "kw-row kw-setting" + (reservedNow ? " kw-reserved" : "") + (readOnly ? " kw-readonly" : "");
   row.dataset.key = setting.key;
+  row.id = settingRowId(setting.key);
+  row.setAttribute("role", "group");
+  row.setAttribute("aria-label", title(setting.title));
   const head = document.createElement("div");
   head.className = "kw-head";
   const name = document.createElement("span");
@@ -317,7 +320,7 @@ function settingRow(setting, revision) {
   info.setAttribute("aria-label", title(setting.title) + " 설명");
   info.setAttribute("aria-controls", helpId);
   info.setAttribute("aria-expanded", String(helpOpen.has(setting.key)));
-  head.append(name, info);
+  head.append(name, info, favoriteButton(setting));
   const meta = document.createElement("div");
   meta.className = "kw-meta";
   const timing = document.createElement("span");
@@ -391,6 +394,7 @@ function reservedApplyText(doc) {
 }
 
 function renderSettings(doc) {
+  loadFavorites();
   kw.settings = doc;
   const apply = $("kw-settings-apply");
   apply.textContent = reservedApplyText(doc);
@@ -413,7 +417,7 @@ function renderSettings(doc) {
     const card = document.createElement("details");
     card.className = "kw-card kw-category";
     card.dataset.group = group.id;
-    card.open = expanded.has(group.id);
+    card.open = (settingsView.filtered ? settingsView.expanded : expanded).has(group.id);
     const summary = document.createElement("summary");
     const label = document.createElement("span");
     const h = document.createElement("span");
@@ -428,6 +432,204 @@ function renderSettings(doc) {
     card.appendChild(summary);
     for (const s of items) card.appendChild(settingRow(s, doc.revision));
     list.appendChild(card);
+  }
+  filterSettings();
+}
+
+// Presentation only: search never creates settings absent from the server document.
+// KOVA kovaweb_ux1_1230: kept right after renderSettings - test_kovaweb_ui_contract_1217 runs that span on its own.
+// The pinned session exposes offroad/parked, not a stable device ID. Origin is the
+// namespace; LAN/VPN addresses intentionally have independent favorites.
+const settingsView = { favorites: new Set(), storageKey: null, storageFailed: false,
+  favoritesOnly: false, filtered: false, expanded: new Set(), highlighted: null, jumpsOpen: null };
+const SETTINGS_ALIASES = { "핸들": "조향", "깜빡이": "방향지시등", "차선": "차로", "브레이크": "감속" };
+// KOVA kovaweb_ux1b_1230 F3: more results than this (+1) fold on a phone behind one '나머지 N개 보기' button
+const SETTINGS_JUMPS_SHORT = 4;
+
+function searchText(text) {
+  return String(text || "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+function settingMatches(setting, query) {
+  const words = searchText(query).split(" ");
+  const text = searchText([title(setting.title), title(setting.description), setting.key].join(" "));
+  return words.every((word) => text.includes(word) ||
+    Object.entries(SETTINGS_ALIASES).some(([alias, canonical]) =>
+      (word.includes(alias) && text.includes(word.replace(alias, canonical))) ||
+      (word.includes(canonical) && text.includes(word.replace(canonical, alias)))));
+}
+
+function loadFavorites() {
+  if (settingsView.storageKey !== null) return;
+  try {
+    // no window or storage (blocked storage, a page without them) = favorites kept in this screen only
+    settingsView.storageKey = "kovaweb:favorites:v1:" + window.location.origin;
+    const saved = JSON.parse(window.localStorage.getItem(settingsView.storageKey) || "[]");
+    if (!Array.isArray(saved)) throw new Error("invalid favorites");
+    settingsView.favorites = new Set(saved.filter((key) => typeof key === "string" &&
+      /^[a-z0-9][a-z0-9_.-]{0,127}$/i.test(key)).slice(0, 512));
+  } catch (e) { settingsView.storageFailed = true; }
+}
+
+function favoriteButton(setting) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "kw-favorite";
+  function update() {
+    const selected = settingsView.favorites.has(setting.key);
+    button.textContent = selected ? "★" : "☆";
+    button.setAttribute("aria-pressed", String(selected));
+    button.setAttribute("aria-label", title(setting.title) + " 즐겨찾기");
+    button.title = selected ? "즐겨찾기 해제" : "즐겨찾기 추가";
+  }
+  update();
+  button.addEventListener("click", () => {
+    if (settingsView.favorites.has(setting.key)) settingsView.favorites.delete(setting.key);
+    else settingsView.favorites.add(setting.key);
+    try {
+      // Store identifiers only: never values, session data, credentials, or search text.
+      window.localStorage.setItem(settingsView.storageKey, JSON.stringify(Array.from(settingsView.favorites)));
+      settingsView.storageFailed = false;
+    } catch (e) { settingsView.storageFailed = true; }
+    update();
+    filterSettings();
+    if (settingsView.favoritesOnly && !settingsView.favorites.has(setting.key)) $("kw-settings-favorites").focus();
+  });
+  return button;
+}
+
+function settingRowId(key) { return "kw-setting-" + encodeURIComponent(key); }
+
+function jumpToSetting(key) {
+  const setting = kw.settings && kw.settings.settings.find((s) => s.key === key);
+  if (!setting) return;
+  $("kw-settings-search").value = "";
+  settingsView.favoritesOnly = false;
+  settingsView.highlighted = key;
+  filterSettings();
+  const row = $(settingRowId(key));
+  const card = row.closest("details");
+  card.open = true;
+  // KOVA (B8): the row is focusable only for this move and only until focus leaves it, so a mouse press on a setting name
+  // focuses nothing and draws no ring, as in eb97f3b4a; the move highlight stays.
+  row.setAttribute("tabindex", "-1");
+  row.addEventListener("blur", () => row.removeAttribute("tabindex"), { once: true });
+  row.focus({ preventScroll: true });
+  row.scrollIntoView({ block: "center", behavior: "auto" });
+}
+
+function filterSettings() {
+  const search = $("kw-settings-search");
+  if (!kw.settings || !search) return;  // a page without the search tools lists every setting as before
+  const query = searchText(search.value);
+  const searching = Array.from(query).length >= 2;
+  const filtered = searching || settingsView.favoritesOnly;
+  const cards = Array.from($("kw-settings-list").querySelectorAll("details"));
+  if (filtered && !settingsView.filtered) settingsView.expanded = new Set(cards.filter((c) => c.open).map((c) => c.dataset.group));
+  if (!filtered && settingsView.filtered) for (const card of cards) card.open = settingsView.expanded.has(card.dataset.group);
+  settingsView.filtered = filtered;
+  const visible = kw.settings.settings.filter((s) => (!searching || settingMatches(s, query)) &&
+    (!settingsView.favoritesOnly || settingsView.favorites.has(s.key)));
+  const keys = new Set(visible.map((s) => s.key));
+  for (const setting of kw.settings.settings) {
+    const row = $(settingRowId(setting.key));
+    row.hidden = !keys.has(setting.key);
+    row.classList.toggle("kw-setting-highlight", settingsView.highlighted === setting.key);
+  }
+  for (const card of cards) {
+    card.hidden = !visible.some((s) => s.groupId === card.dataset.group);
+    if (filtered && !card.hidden) card.open = true;
+  }
+  $("kw-settings-all").setAttribute("aria-pressed", String(!settingsView.favoritesOnly));
+  $("kw-settings-favorites").setAttribute("aria-pressed", String(settingsView.favoritesOnly));
+  $("kw-settings-clear").disabled = !$("kw-settings-search").value;
+  $("kw-settings-count").textContent = (query && !searching ? "2글자 이상 입력해 주세요. · " : "") +
+    (searching ? "검색 결과 " : settingsView.favoritesOnly ? "즐겨찾기 " : "전체 ") + visible.length + "개";
+  $("kw-settings-empty").textContent = searching ? "일치하는 설정이 없습니다. 검색어를 바꾸거나 전체에서 찾아보세요." :
+    settingsView.favoritesOnly ? "즐겨찾기가 없습니다. 전체에서 설정 옆 ☆ 단추를 눌러 추가하세요." : "표시할 설정이 없습니다.";
+  show($("kw-settings-empty"), visible.length === 0);
+  $("kw-settings-storage").textContent = "브라우저 보관함을 사용할 수 없습니다. 즐겨찾기는 이 화면을 닫기 전까지만 유지됩니다.";
+  show($("kw-settings-storage"), settingsView.storageFailed);
+  // KOVA kovaweb_ux1b_1230 D2 ②: results found only through a similar word (SETTINGS_ALIASES) - one short line under the count
+  const alias = $("kw-settings-alias");
+  if (alias) {
+    const similar = searching ? similarWords(visible, query) : [];
+    alias.textContent = similar.length ? "비슷한 말 " + similar.map((word) => "‘" + word + "’").join("·") + "도 찾음" : "";
+    show(alias, similar.length > 0);
+  }
+  const jumps = $("kw-settings-jumps");
+  jumps.replaceChildren();
+  // KOVA kovaweb_ux1b_1230 F3: many results - the ones after the first SETTINGS_JUMPS_SHORT are marked; under 600px the CSS
+  // hides them until '나머지 N개 보기' opens the list (the same words keep it open through a redraw, new words fold it again)
+  const many = searching && visible.length > SETTINGS_JUMPS_SHORT + 1;
+  const open = many && settingsView.jumpsOpen === query;
+  jumps.classList.toggle("kw-jumps-open", open);
+  if (searching) visible.forEach((setting, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    if (many && index >= SETTINGS_JUMPS_SHORT) button.className = "kw-jump-extra";
+    button.textContent = title(setting.title) + " → 원래 위치";
+    button.addEventListener("click", () => jumpToSetting(setting.key));
+    jumps.appendChild(button);
+  });
+  if (many) jumps.appendChild(jumpsMoreButton(jumps, query, visible.length - SETTINGS_JUMPS_SHORT, open));
+}
+
+// KOVA kovaweb_ux1b_1230 F3: the one button that opens/closes the folded results in place (aria-expanded); opening moves the
+// focus to the first result that was folded away, closing keeps it on this button
+function jumpsMoreButton(jumps, query, rest, open) {
+  const more = document.createElement("button");
+  more.type = "button";
+  more.className = "kw-jumps-more";
+  more.setAttribute("aria-controls", "kw-settings-jumps");
+  function update(isOpen) {
+    more.textContent = "나머지 " + rest + "개 " + (isOpen ? "접기" : "보기");
+    more.setAttribute("aria-expanded", String(isOpen));
+  }
+  update(open);
+  more.addEventListener("click", () => {
+    const opening = !jumps.classList.contains("kw-jumps-open");
+    settingsView.jumpsOpen = opening ? query : null;
+    jumps.classList.toggle("kw-jumps-open", opening);
+    update(opening);
+    if (opening) jumps.children[SETTINGS_JUMPS_SHORT].focus();
+  });
+  return more;
+}
+
+// KOVA kovaweb_ux1b_1230 D2 ②: the similar words a shown result needed (its text has the other word, not the typed one)
+function similarWords(visible, query) {
+  const found = new Set();
+  for (const word of searchText(query).split(" ")) {
+    for (const [alias, canonical] of Object.entries(SETTINGS_ALIASES)) {
+      for (const [from, to] of [[alias, canonical], [canonical, alias]]) {
+        if (!word.includes(from)) continue;
+        const other = word.replace(from, to);
+        if (visible.some((s) => {
+          const text = searchText([title(s.title), title(s.description), s.key].join(" "));
+          return !text.includes(word) && text.includes(other);
+        })) found.add(to);
+      }
+    }
+  }
+  return Array.from(found);
+}
+
+function bindSettingsTools() {
+  const search = $("kw-settings-search");
+  const clearButton = $("kw-settings-clear");
+  const views = [["kw-settings-all", false], ["kw-settings-favorites", true]];
+  // KOVA kovaweb_ux1b_1230 F4: an older index.html without the search tools (a cached page) with this script - nothing to bind
+  // here, so the rest of DOMContentLoaded (pairing, Git, VPN, tabs) still binds and the page starts as before
+  if (!search || !clearButton || views.some(([id]) => !$(id))) return;
+  // Outside the recreated list: focus, caret and Korean IME composition survive refreshes.
+  search.addEventListener("input", (event) => { if (!event.isComposing) { settingsView.highlighted = null; filterSettings(); } });
+  search.addEventListener("compositionend", () => { settingsView.highlighted = null; filterSettings(); });
+  function clear() { search.value = ""; settingsView.highlighted = null; filterSettings(); search.focus(); }
+  search.addEventListener("keydown", (event) => { if (event.key === "Escape" && !event.isComposing) { event.preventDefault(); clear(); } });
+  clearButton.addEventListener("click", clear);
+  for (const [id, favoritesOnly] of views) {
+    $(id).addEventListener("click", () => { settingsView.favoritesOnly = favoritesOnly; settingsView.highlighted = null; filterSettings(); });
   }
 }
 
@@ -1016,6 +1218,7 @@ async function connectPage() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  bindSettingsTools();
   $("kw-pair-start").addEventListener("click", pairStart);
   $("kw-pair-add").addEventListener("click", () => pairConfirm("add"));
   $("kw-pair-recover").addEventListener("click", () => pairConfirm("recover"));
