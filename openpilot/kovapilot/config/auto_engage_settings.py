@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from opendbc.car.kova_auto_cruise_speed import DEFAULT_KPH, no_lead_min_kph  # KOVA kova_lowspeedlead_1220
+from opendbc.car.kova_auto_cruise_speed import min_speed_lead_on  # KOVA kova_minspeed_1227
 from openpilot.kovapilot.config.kova_params import AUTO_CRUISE_KEY, KovaParamsError
 from openpilot.kovapilot.config.kova_params_cache import cached_values
 
@@ -13,6 +14,10 @@ from openpilot.kovapilot.config.kova_params_cache import cached_values
 # '앞차 없이 켜는 속도' (km/h) under the automatic cruise: the one rule of opendbc/car/kova_auto_cruise_speed.py.
 # KOVA kova_lowspeedlead_1220: 자동 크루즈 아래 '앞차 없이 켜는 속도'(기본 25, 0~40 5 단위).
 AUTO_CRUISE_NO_LEAD_SPEED_KEY = "engagement.auto_cruise_no_lead_speed"
+# KOVA kova_minspeed_1227 (janpoo 12/27 14:47:03 글 1586621414859870249 '2. A'): '앞차 있어도 최저 속도 지킴' - on, a lead comma sees no
+# longer lets the automatic cruise start below '앞차 없이 켜는 속도' (opendbc kova_auto_cruise_speed.lead_counts). Off (0) = as before.
+# KOVA kova_minspeed_1227: 앞차 있어도 최저 속도 지킴(켬 = 앞차를 봐도 설정 밑은 안 켬, 끔 = 지금처럼)
+AUTO_CRUISE_MIN_SPEED_LEAD_KEY = "engagement.auto_cruise_min_speed_lead"
 
 
 def read_auto_cruise(params, store=None) -> bool:
@@ -37,6 +42,16 @@ def read_auto_cruise_no_lead_speed(params, store=None) -> float:
   except (KovaParamsError, RuntimeError, KeyError, OSError):
     return DEFAULT_KPH
   return no_lead_min_kph(value)
+
+
+def read_auto_cruise_min_speed_lead(params, store=None) -> bool:
+  """KOVA kova_minspeed_1227: engagement.auto_cruise_min_speed_lead - True only for the saved 1; off (False, as before) when it cannot be
+  read or is anything else. Read like read_auto_cruise_no_lead_speed (card every 0.1 s, the runtime with it). KOVA: 1 만 켬, 그 밖 끔."""
+  try:
+    value = (cached_values(params) if store is None else store).values()[AUTO_CRUISE_MIN_SPEED_LEAD_KEY]
+  except (KovaParamsError, RuntimeError, KeyError, OSError):
+    return False
+  return min_speed_lead_on(value)
 
 
 def status_path() -> Path:

@@ -9,6 +9,7 @@ from openpilot.kovapilot.config.auto_engage_settings import applied_auto_engage
 from openpilot.kovapilot.config.cruise_sync_settings import applied_cruise_sync
 from openpilot.kovapilot.config.curve_slowdown_settings import applied_curve_slowdown, applied_nav_turn_slowdown
 from openpilot.kovapilot.config.parked_setting import fresh_message, parked_and_disengaged, parked_for_settings as parked_for_settings
+from openpilot.kovapilot.gateway.bev_motion import MotionSession, motion_fields
 from openpilot.kovapilot.gateway.navigation_status import (LIMIT_FRESH_NS, NAVIGATION_FRESH_NS, AutoLaneChangeSetting,
                                                           auto_lane_change_fields, cluster_lane_change_fields, limit_fields,
                                                           navigation_fields, section_average_fields)
@@ -193,8 +194,29 @@ class ModelFieldsCache:
     return value
 
 
+def _bev_control_fields(sm, now_ns, car, control):
+  """Report controlsd decisions, not actuator feedback or a proxy for engaged.
+
+  Both scalar bools default to False in an empty Cap'n Proto message. In the managed
+  road pipeline controlsd *assigns both* and fills the HUD (including both visible
+  lanes) on every publish. Require evidence of that pipeline and payload before
+  interpreting either bool; a schema or a fresh envelope alone is not evidence.
+  """
+  if getattr(car, "canValid", None) is not True or getattr(car, "canTimeout", None) is not False:
+    return {}
+  if not _fresh(sm, now_ns, "managerState", 2_000_000_000):
+    return {}
+  live = {p.name for p in getattr(sm["managerState"], "processes", ()) if p.running and p.pid > 0}
+  if not {"controlsd", "card"} <= live or "joystickd" in live:
+    return {}
+  hud = getattr(control, "hudControl", None)
+  if getattr(hud, "leftLaneVisible", None) is not True or getattr(hud, "rightLaneVisible", None) is not True:
+    return {}
+  return {key: value for key in ("latActive", "longActive") if isinstance(value := getattr(control, key, None), bool)}
+
+
 def road_scene(sm, now_ns, auto_lane_change_setting: int | None = None, radar_objects=None, driving_model=None,
-               model_fields=None):
+               model_fields=None, motion_session=None):
   if not fresh_message(sm, now_ns, "carState"):
     return None
   car = sm["carState"]
@@ -206,6 +228,10 @@ def road_scene(sm, now_ns, auto_lane_change_setting: int | None = None, radar_ob
     "gear": gear if gear in ("park", "reverse", "neutral", "drive") else "unknown",
     "leftBlinker": car.leftBlinker, "rightBlinker": car.rightBlinker, "brakeActive": car.brakePressed,
   }
+  scene.update(motion_fields(sm, now_ns, car, gear, motion_session))
+  door = getattr(car, "doorOpen", None)
+  if isinstance(door, bool):
+    scene["doorOpen"] = door  # any door, never a specific door
   if math.isfinite(car.steeringAngleDeg):
     scene["steeringAngleDegrees"] = car.steeringAngleDeg
   # the set speed the driver set and the cluster shows (vCruise is the planner set speed in wheel speed units)
@@ -234,6 +260,7 @@ def road_scene(sm, now_ns, auto_lane_change_setting: int | None = None, radar_ob
   # KOVA kova_lcdisplay_1205: the cluster lane change display (carControl.hudControl), left out without a fresh carControl
   if _fresh(sm, now_ns, "carControl", CAR_CONTROL_FRESH_NS):
     scene.update(cluster_lane_change_fields(sm["carControl"]))
+    scene.update(_bev_control_fields(sm, now_ns, car, sm["carControl"]))
   # radar vehicles for the road view; left out without current, error free radar tracks (radar_objects.py)
   objects = radar_objects(sm, now_ns) if radar_objects is not None else None
   if objects is not None:
@@ -256,6 +283,7 @@ def _fresh(sm, now_ns, service, window_ns) -> bool:
 
 class CerealTelemetry:
   def __init__(self, driving_model=None):
+    from openpilot.common.params import Params
     from openpilot.cereal.messaging import SubMaster as cereal_sub_master
     from openpilot.kovapilot.gateway.quiet_sub import quiet
 
@@ -266,6 +294,7 @@ class CerealTelemetry:
     self.sm = SubMaster(["carState", "carControl", "selfdriveState", "modelV2", "managerState", "kovaNavigation",
                          "longitudinalPlan", "radarTracks", "radarState",
                          "kovaSelfdriveState", "kovaModelMeta", "kovaLongitudinalPlan"])  # KOVA kova_up10_1215 5부 B: our fields with them
+    self.motion_session = MotionSession(Params())
     self.auto_lane_change_setting = AutoLaneChangeSetting()
     self.radar_objects = RadarObjects()
     # vehicle_info.DrivingModelName (set by the Gateway main), or None: frames without drivingModel
@@ -274,7 +303,7 @@ class CerealTelemetry:
 
   def _scene(self):
     return road_scene(self.sm, time.monotonic_ns(), self.auto_lane_change_setting(), self.radar_objects, self.driving_model,
-                      self.model_fields)
+                      self.model_fields, self.motion_session)
 
   def __call__(self):
     self.sm.update(0)

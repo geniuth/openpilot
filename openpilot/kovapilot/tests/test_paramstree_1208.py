@@ -34,6 +34,7 @@ from openpilot.kovapilot.navigation.camera_profile import RECOVERY_ACCEL_MPS2, S
 from openpilot.kovapilot.navigation.road_limit import ROAD_LIMIT_KEY, RoadLimitTracker
 from openpilot.kovapilot.navigation.vehicle_navi import HDA_INFO_4A3_ADDR
 from openpilot.kovapilot.tests.test_camera_runtime import planner_inputs
+from openpilot.kovapilot.tests import kova_pins  # KOVA kova_testfix_1225: settings / conditions added after 297117652 (12/25)
 from tools.kovapilot import kova_params_import as imp
 
 P = log.LongitudinalPersonality
@@ -51,6 +52,8 @@ TREE = {
   "engagement": [("cruise.openpilot_longitudinal", 100, None, None), ("steering.always_on", 110, None, None),
                  ("engagement.auto_cruise", 120, None, None),
                  ("engagement.auto_cruise_no_lead_speed", 121, None, "engagement.auto_cruise"),  # KOVA kova_lowspeedlead_1220: the new setting
+                 # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): the new setting. KOVA: 새 설정
+                 ("engagement.hill_rollback_hold", 125, None, None),
                  ("engagement.lane_departure_haptic", 130, None, None)],  # kova_ldwvib_1209: new setting
   "steering": [("steering.lane_centering", 100, None, None), ("steering.lane_centering_low", 101, None, None),
                ("steering.lane_change_mode", 110, None, None),
@@ -75,7 +78,7 @@ TREE = {
   "software": [("software.auto_update", 100, None, None)],
   "labs": [("labs.enabled", 100, None, None), ("cruise.accelerator_sync_stock_shadow", 101, None, "labs.enabled"),
            ("steering.lane_change_one_touch_tap_off", 102, None, "labs.enabled"),  # kova_adrvhold2_1209: new setting
-           ("labs.small_model_first", 103, None, "labs.enabled"),  # KOVA kova_smallfirst_1217: new setting
+           # KOVA kova_smallfirst_1217: labs.small_model_first was here (103); KOVA kova_smallfirst2_1227: retired (no setting)
            ("steering.low_speed_curvature", 104, None, "labs.enabled")],  # KOVA kova_lowspeedsteer_1222: new setting
 }
 # f562984aa kova_params.json, sha256 of json.dumps(definition, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
@@ -104,6 +107,8 @@ def test_1_the_tree_and_the_lfa_settings_as_they_were():
   assert {b["id"]: (b["groupId"], b["order"], b["title"]["ko"]) for b in CATALOG["bundles"]} == BUNDLES
   for group, rows in TREE.items():
     got = sorted((s for s in CATALOG["settings"] if s["groupId"] == group), key=lambda s: s["order"])
+    # KOVA kova_testfix_1225: + the rows of the settings added after 297117652 (the pin file). KOVA: 12/25 뒤 새 설정 줄은 핀 파일에서
+    rows = sorted(rows + kova_pins.new_tree_rows(group), key=lambda row: row[1])
     assert [(s["key"], s["order"], s.get("bundleId"), sc.parent_of(s)) for s in got] == rows, group
   # kova_paramstree2_1208: 27 with the LFA work (dc467b891 + steering.stock_lfa_green), 24 without the stock MAIN/LFA sync, HDA
   # road class and LFA green (retired, B). KOVA: LFA 일 새 설정 하나 더해 27, 맞추기·일반도로·LFA 켜기 은퇴로 24.
@@ -117,7 +122,11 @@ def test_1_the_tree_and_the_lfa_settings_as_they_were():
   # KOVA kova_lowsteer_1219: + steering.low_speed_gain (30). KOVA: 저속 조향 세기 더해 30.
   # KOVA kova_lowspeedlead_1220: + engagement.auto_cruise_no_lead_speed (31). KOVA: 앞차 없이 켜는 속도 더해 31.
   # KOVA kova_lowspeedsteer_1222: + steering.low_speed_curvature (32). KOVA: 저속에서 필요한 만큼 꺾기 더해 32.
-  assert sum(len(rows) for rows in TREE.values()) == len(CATALOG["settings"]) == 32
+  # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): + engagement.hill_rollback_hold (32 + 1). KOVA: 오르막 밀림 잡기 더함(옛 32 그대로)
+  # KOVA kova_testfix_1225: + the settings added after 297117652 (the pin file). KOVA: + 12/25 뒤 새 설정 수(핀 파일)
+  new = len(kova_pins.new_settings())
+  # KOVA kova_smallfirst2_1227: - labs.small_model_first (retired). KOVA: 작은 모델 먼저 은퇴로 하나 뺌
+  assert sum(len(rows) for rows in TREE.values()) + new == len(CATALOG["settings"]) == 32 + 1 - 1 + new
   # the new parents: the lane change speed under the lane change 1 or 2 (its conditions as before), the one-touch hold under the
   # automatic turn signal 2 (no value condition any more), the diagnostics under the labs switch (then its two conditions)
   speed = BY_KEY["cruise.lane_change_speed"]["dependencies"]

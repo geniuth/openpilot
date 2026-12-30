@@ -180,6 +180,12 @@
       "title": {"ko": "각도 조향 차", "en": "Angle steering car"},
       "guide": {"ko": "핸들을 각도로 돌리는 차", "en": "a car whose wheel openpilot turns by angle"},
       "unsupportedReason": {"ko": "각도 조향 차만(토크 조향 차는 저속 조향 방식이 달라 아직 안 됨)", "en": "angle steering cars only (torque steering cars steer differently at low speed, not yet)"}
+    },
+    {
+      "id": "hillRollbackHold",
+      "title": {"ko": "오르막 밀림 잡기 지원(현대·기아 CAN FD 각도 조향 + openpilot 종방향)", "en": "Hill rollback brake support (Hyundai/Kia CAN FD angle steering with openpilot longitudinal)"},
+      "guide": {"ko": "콤마가 정차 유지 브레이크를 잡을 수 있는 차(현대·기아 CAN FD 각도 조향, openpilot 종방향 제어를 켜고 시동)", "en": "a car comma can hold standing (Hyundai/Kia CAN FD angle steering, started with openpilot longitudinal control on)"},
+      "unsupportedReason": {"ko": "콤마가 정차 유지 브레이크를 잡을 수 없는 차(현대·기아 CAN FD 각도 조향 차에서 openpilot 종방향 제어를 켜고 시동했을 때만)", "en": "comma cannot hold this car standing (Hyundai/Kia CAN FD angle steering cars only, started with openpilot longitudinal control on)"}
     }
   ],
   "settings": [
@@ -207,6 +213,33 @@
       "risk": "control",
       "applyPolicy": "restart",
       "applyTiming": "reboot",
+      "savePolicy": "anytime",
+      "availability": "available",
+      "requiredCapabilities": ["alwaysSteering"]
+    },
+    {
+      "key": "steering.always_on_min_speed",
+      "statusTitle": {"ko": "항시 조향 최저 속도", "en": "Always-on steering minimum speed"},
+      "offValue": 0,
+      "readers": ["openpilot.kovapilot.vehicle.always_lateral"],
+      "dependencies": [
+        {"condition": "independentLateralControl", "title": {"ko": "독립 횡제어 지원 및 연동", "en": "Independent lateral control support and integration"}}
+      ],
+      "groupId": "engagement",
+      "order": 111,
+      "type": "enum",
+      "options": [0, 10, 20, 30, 40, 50, 60],
+      "optionTitles": {"0": {"ko": "0 (지금처럼, 속도 상관없이)", "en": "0 (as now, any speed)"}, "10": {"ko": "시속 10 km", "en": "10 km/h"}, "20": {"ko": "시속 20 km", "en": "20 km/h"}, "30": {"ko": "시속 30 km", "en": "30 km/h"}, "40": {"ko": "시속 40 km", "en": "40 km/h"}, "50": {"ko": "시속 50 km", "en": "50 km/h"}, "60": {"ko": "시속 60 km", "en": "60 km/h"}},
+      "defaultValue": 0,
+      "title": {"ko": "항시 조향 최저 속도", "en": "Always-on steering minimum speed"},
+      "description": {
+        "ko": "크루즈가 꺼진 채 항시 조향만 켜져 있을 때, 이 속도 밑에서는 콤마가 조향을 조용히 쉬고(경고·끔 없음) 이 속도보다 시속 3 km 넘게 빨라지면 다시 잡습니다(짧은 켜짐 소리). 예: 30이면 시속 30 밑에서 쉬고 시속 33부터 다시 잡습니다. 크루즈가 켜져 있는 동안의 조향은 이 설정과 상관없이 그대로입니다. 0이면 지금처럼 속도와 상관없이 조향합니다. 브레이크로 크루즈를 끈 때는 설 때까지 이어 가고, 그 뒤 출발부터 최저 속도를 봅니다. 주행 중에도 바꿀 수 있고 1초 안에 적용됩니다.",
+        "en": "With cruise off and only always-on steering on, below this speed comma quietly pauses the steering (no warning, it does not turn off) and takes the wheel again once the car is more than 3 km/h faster than it (a short engage sound). For example 30: it pauses below 30 km/h and steers again from 33 km/h. Steering with cruise engaged stays as it is, whatever this setting. 0: steers at any speed, as now. When the brake turns cruise off, it keeps steering until the car stops and looks at the minimum speed from the start after that. It can be changed while driving and applies within 1 s."
+      },
+      "access": "readWrite",
+      "risk": "control",
+      "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available",
       "requiredCapabilities": ["alwaysSteering"]
@@ -430,6 +463,7 @@
       "key": "steering.lateral_delay",
       "statusTitle": {"ko": "조향 늦음", "en": "Steering delay"},
       "offValue": 0,
+      "statusOffValue": "none",
       "readers": ["openpilot.kovapilot.lateral.lateral_delay"],
       "dependencies": [
         {"condition": "torqueSteering", "title": {"ko": "토크 조향 차", "en": "Torque steering car"}}
@@ -442,8 +476,8 @@
       "defaultValue": 0,
       "title": {"ko": "조향 늦음", "en": "Steering delay"},
       "description": {
-        "ko": "콤마가 조향을 시킨 뒤 차가 실제로 따라오기까지의 시간입니다. 자동은 시속 80 km 넘게 달리는 동안 스스로 배운 값을 씁니다(배우기 전에는 차 기본값). 값을 고르면 그 값으로 고정합니다(조향 계획·토크 제어·토크 학습이 모두 같은 값을 씀). 배우기는 계속하지만 고른 값이 배운 값으로 저장되지는 않습니다. 각도 조향 차는 늘 자동입니다. 재부팅 뒤 첫 시동부터 적용됩니다.",
-        "en": "The time from comma's steering request until the car actually follows. Automatic uses the value learned while driving above 80 km/h (the car's default before that). A chosen value is used fixed instead (the steering plan, the torque control and the torque learning all take it); learning goes on, and the chosen value is never saved as the learned one. Angle steering cars always run Automatic. Applies from the first start after a reboot."
+        "ko": "콤마가 조향을 시킨 뒤 차가 실제로 따라오기까지의 시간입니다. 자동은 시속 80 km 넘게 달리는 동안 스스로 배운 값을 씁니다(배우기 전에는 차 기본값: 현대·기아·제네시스 대부분 0.30초, 일부 0.40초). 값을 고르면 배운 값 대신 고른 값을 조향 늦음으로 넘깁니다(차 기본값에 더하는 값이 아니라 그 값 자체). 고른 동안에도 배우기와 배운 값 저장은 이어 가고, 고른 값이 배운 값으로 저장되지는 않습니다. 각도 조향 차는 늘 자동입니다. 재부팅 뒤 첫 시동부터 적용됩니다.",
+        "en": "The time from comma's steering request until the car actually follows. Automatic uses the value learned while driving above 80 km/h (before that the car's default: 0.30 s on most Hyundai, Kia and Genesis cars, 0.40 s on some). A chosen value is handed on as the steering delay instead of the learned one (the value itself, not added to the car's default). Learning and saving the learned value go on meanwhile, and the chosen value is never saved as the learned one. Angle steering cars always run Automatic. Applies from the first start after a reboot."
       },
       "access": "readWrite",
       "risk": "control",
@@ -521,8 +555,8 @@
       "defaultValue": 0,
       "title": {"ko": "자동 크루즈", "en": "Automatic cruise"},
       "description": {
-        "ko": "지원 차량에서 D로 가속 페달을 밟으면 크루즈(MAIN이 꺼져 있으면 MAIN도)를 자동으로 켜고, 브레이크로 꺼진 뒤 가속 페달을 다시 밟으면 다시 켭니다. 조향은 항시 조향 규칙대로 같이 켜집니다. openpilot 종방향은 openpilot이 켜고, 순정 종방향(현대·기아 CAN-FD 각도 조향 차)은 시동 뒤 P에서 MAIN·LFA를 미리 켜 두고 D에서 운전자가 SET을 누른 것처럼 순정 크루즈를 켭니다. 현대·기아 CAN 차량(순정 크루즈)도 시동 뒤와 P에서 MAIN을 미리 켜 두고 D에서 같은 규칙으로 SET을 누릅니다. 현대·기아 CAN 차량(openpilot 종방향)은 openpilot이 같은 규칙으로 켭니다(MAIN이 켜져 있을 때만). 테슬라 모델 Y HW4.5는 D에서 TACC가 대기(회색)일 때 가속 페달을 떼면 콤마가 오른쪽 휠 누름을 한 번 보내 TACC를 켭니다('앞차 없이 켜는 속도'(기본 시속 25 km) 밑에서는 콤마가 앞차를 볼 때만, 다음 시동부터, 차 메뉴의 오토스티어 끔·브레이크 안 밟음·깜빡이 끔·핸들 70° 안일 때). 달리다 브레이크를 떼도 같은 조건으로 켜고(서서 떼면 그 뒤 가속 페달을 밟았다 뗄 때), 오른쪽 휠로 TACC를 끄면 직접 다시 켜거나 P에 둘 때까지 자동으로 켜지 않습니다. 운전자가 취소하거나 MAIN을 끄면 다시 직접 켤 때까지(순정 종방향은 SET·RES를 누르거나 P에 둘 때까지) 자동으로 켜지 않습니다. 끄면 브레이크로 꺼진 크루즈는 직접 다시 켭니다(항시 조향은 계속). 주행 중에도 바꿀 수 있습니다. 끄면 바로 적용되고, 켜면 다음 P 출발부터(순정 종방향과 브레이크 뒤 다시 켜기는 다음 시동부터) 동작합니다.",
-        "en": "On a supported vehicle, turns cruise on (and MAIN when it is off) when you press the accelerator in Drive, and again when you press it after the brake ended cruise. Steering follows the always-on steering rules. With openpilot longitudinal openpilot engages; with stock longitudinal (Hyundai/Kia CAN-FD angle steering) MAIN and LFA are turned on in Park after ignition and the stock cruise is turned on in Drive as if you pressed SET. Hyundai/Kia CAN vehicles with stock cruise too: MAIN is turned on after ignition and in Park and SET is pressed in Drive by the same rules. On Hyundai/Kia CAN vehicles with openpilot longitudinal openpilot engages by the same rules (only with MAIN on). On the Tesla Model Y HW4.5, with TACC on standby (gray) in Drive, comma sends one right scroll wheel press when you release the accelerator, which turns TACC on (below 'Speed to start without a lead', default 25 km/h, only while comma sees a car ahead; from the next start, with the car's Autosteer setting off, no brake, no turn signal and the wheel within 70°). It also turns TACC on when you release the brake while moving, under the same conditions (released at a standstill, the next accelerator release does), and after you end TACC with the right scroll wheel it does not start by itself until you engage yourself or put the car in Park. After you cancel or turn MAIN off it does not start again until you engage yourself (stock longitudinal: SET or RES, or Park). With it off, cruise ended by the brake needs your button (always-on steering continues). It can be changed while driving: turning it off takes effect at once, turning it on applies from the next departure from Park (stock longitudinal and the start after the brake from the next ignition)."
+        "ko": "지원 차량에서 D로 가속 페달을 밟으면 크루즈(MAIN이 꺼져 있으면 MAIN도)를 자동으로 켜고, 브레이크로 꺼진 뒤 가속 페달을 다시 밟으면 다시 켭니다. 조향은 항시 조향 규칙대로 같이 켜집니다. openpilot 종방향은 openpilot이 켜고, 순정 종방향(현대·기아 CAN-FD 각도 조향 차)은 시동 뒤 P에서 MAIN·LFA를 미리 켜 두고 D에서 운전자가 SET을 누른 것처럼 순정 크루즈를 켭니다. 현대·기아 CAN 차량(순정 크루즈)은 시동 뒤와 P에서 MAIN을 미리 켜 두고 D에서 MAIN이 꺼져 있으면 가속 페달 때 MAIN을 누르며, 크루즈는 운전자가 SET·RES로 켭니다. 현대·기아 CAN 차량(openpilot 종방향)은 openpilot이 같은 규칙으로 켭니다(MAIN이 켜져 있을 때만). 테슬라 모델 Y HW4.5는 D에서 TACC가 대기(회색)일 때 가속 페달을 떼면 콤마가 오른쪽 휠 누름을 한 번 보내 TACC를 켭니다('앞차 없이 켜는 속도'(기본 시속 25 km) 밑에서는 콤마가 앞차를 볼 때만, 다음 시동부터, 차 메뉴의 오토스티어 끔·브레이크 안 밟음·깜빡이 끔·핸들 70° 안일 때). 달리다 브레이크를 떼도 같은 조건으로 켜고(서서 떼면 그 뒤 가속 페달을 밟았다 뗄 때), 오른쪽 휠로 TACC를 끄면 직접 다시 켜거나 P에 둘 때까지 자동으로 켜지 않습니다. 운전자가 취소하거나 MAIN을 끄면 다시 직접 켤 때까지(순정 종방향은 SET·RES를 누르거나 P에 둘 때까지) 자동으로 켜지 않습니다. 끄면 브레이크로 꺼진 크루즈는 직접 다시 켭니다(항시 조향은 계속). 주행 중에도 바꿀 수 있습니다. 끄면 바로 적용되고, 켜면 다음 P 출발부터(순정 종방향과 브레이크 뒤 다시 켜기는 다음 시동부터) 동작합니다.",
+        "en": "On a supported vehicle, turns cruise on (and MAIN when it is off) when you press the accelerator in Drive, and again when you press it after the brake ended cruise. Steering follows the always-on steering rules. With openpilot longitudinal openpilot engages; with stock longitudinal (Hyundai/Kia CAN-FD angle steering) MAIN and LFA are turned on in Park after ignition and the stock cruise is turned on in Drive as if you pressed SET. Hyundai/Kia CAN vehicles with stock cruise: MAIN is turned on after ignition and in Park, in Drive MAIN is pressed at the accelerator when it is off, and you turn cruise on with SET or RES. On Hyundai/Kia CAN vehicles with openpilot longitudinal openpilot engages by the same rules (only with MAIN on). On the Tesla Model Y HW4.5, with TACC on standby (gray) in Drive, comma sends one right scroll wheel press when you release the accelerator, which turns TACC on (below 'Speed to start without a lead', default 25 km/h, only while comma sees a car ahead; from the next start, with the car's Autosteer setting off, no brake, no turn signal and the wheel within 70°). It also turns TACC on when you release the brake while moving, under the same conditions (released at a standstill, the next accelerator release does), and after you end TACC with the right scroll wheel it does not start by itself until you engage yourself or put the car in Park. After you cancel or turn MAIN off it does not start again until you engage yourself (stock longitudinal: SET or RES, or Park). With it off, cruise ended by the brake needs your button (always-on steering continues). It can be changed while driving: turning it off takes effect at once, turning it on applies from the next departure from Park (stock longitudinal and the start after the brake from the next ignition)."
       },
       "access": "readWrite",
       "risk": "control",
@@ -544,13 +578,41 @@
       "groupId": "engagement",
       "order": 121,
       "type": "enum",
-      "options": [0, 5, 10, 15, 20, 25, 30, 35, 40],
-      "optionTitles": {"0": {"ko": "0 (속도·앞차 상관없이)", "en": "0 (any speed, lead or not)"}, "5": {"ko": "시속 5 km", "en": "5 km/h"}, "10": {"ko": "시속 10 km", "en": "10 km/h"}, "15": {"ko": "시속 15 km", "en": "15 km/h"}, "20": {"ko": "시속 20 km", "en": "20 km/h"}, "25": {"ko": "시속 25 km (기본)", "en": "25 km/h (default)"}, "30": {"ko": "시속 30 km", "en": "30 km/h"}, "35": {"ko": "시속 35 km", "en": "35 km/h"}, "40": {"ko": "시속 40 km", "en": "40 km/h"}},
+      "options": [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60],
+      "optionTitles": {"0": {"ko": "0 (속도·앞차 상관없이)", "en": "0 (any speed, lead or not)"}, "5": {"ko": "시속 5 km", "en": "5 km/h"}, "10": {"ko": "시속 10 km", "en": "10 km/h"}, "15": {"ko": "시속 15 km", "en": "15 km/h"}, "20": {"ko": "시속 20 km", "en": "20 km/h"}, "25": {"ko": "시속 25 km (기본)", "en": "25 km/h (default)"}, "30": {"ko": "시속 30 km", "en": "30 km/h"}, "35": {"ko": "시속 35 km", "en": "35 km/h"}, "40": {"ko": "시속 40 km", "en": "40 km/h"}, "45": {"ko": "시속 45 km", "en": "45 km/h"}, "50": {"ko": "시속 50 km", "en": "50 km/h"}, "55": {"ko": "시속 55 km", "en": "55 km/h"}, "60": {"ko": "시속 60 km", "en": "60 km/h"}},
       "defaultValue": 25,
       "title": {"ko": "앞차 없이 켜는 속도", "en": "Speed to start without a lead"},
       "description": {
         "ko": "이 속도 밑에서는 콤마가 앞차를 볼 때만 자동 크루즈를 켭니다. 0이면 속도·앞차와 상관없이 켭니다. 서서 0.6초 넘게 밟았다 뗀 언덕 멈춤은 그대로.",
         "en": "Below this speed comma turns the automatic cruise on by itself only while it sees a car ahead. 0: whatever the speed and the car ahead. The hill hold after standing with the brake held longer than 0.6 s stays as it is."
+      },
+      "access": "readWrite",
+      "risk": "control",
+      "applyPolicy": "immediate",
+      "applyTiming": "immediate",
+      "savePolicy": "anytime",
+      "availability": "available"
+    },
+    {
+      "key": "engagement.auto_cruise_min_speed_lead",
+      "statusTitle": {"ko": "앞차 있어도 최저 속도 지킴", "en": "Keep the minimum speed with a lead"},
+      "offValue": 0,
+      "readers": ["openpilot.kovapilot.config.auto_engage_settings"],
+      "dependencies": [
+        {"condition": "autoCruiseCapable", "title": {"ko": "자동 크루즈 지원", "en": "Automatic cruise support"}},
+        {"setting": "engagement.auto_cruise", "equals": 1, "title": {"ko": "자동 크루즈 '켬'", "en": "Automatic cruise 'On'"}}
+      ],
+      "groupId": "engagement",
+      "order": 122,
+      "type": "enum",
+      "control": "switch",
+      "options": [0, 1],
+      "optionTitles": {"0": {"ko": "끔", "en": "Off"}, "1": {"ko": "켬", "en": "On"}},
+      "defaultValue": 0,
+      "title": {"ko": "앞차 있어도 최저 속도 지킴", "en": "Keep the minimum speed with a lead"},
+      "description": {
+        "ko": "켜면 '앞차 없이 켜는 속도' 밑에서는 콤마가 앞차를 봐도 자동 크루즈를 스스로 켜지 않습니다(서 있을 때 가속 페달로 켜는 것 포함). 서서 0.6초 넘게 밟았다 뗀 언덕 멈춤과 서서 앞차 가까이 브레이크를 짧게 뗀 출발은 그대로 켜집니다. 끄면(기본) 지금처럼 앞차가 보이면 속도와 상관없이 켭니다. '앞차 없이 켜는 속도'가 0이면 바뀌는 것이 없습니다.",
+        "en": "On: below 'Speed to start without a lead' comma does not turn the automatic cruise on by itself even while it sees a car ahead (also the accelerator start while standing). The hill hold after standing with the brake held longer than 0.6 s and the short brake release next to a close car ahead while standing still turn it on as before. Off (default): as now, a car ahead turns it on at any speed. Nothing changes while 'Speed to start without a lead' is 0."
       },
       "access": "readWrite",
       "risk": "control",
@@ -724,8 +786,37 @@
       },
       "title": {"ko": "주행 중 화면", "en": "Onroad screen"},
       "description": {
-        "ko": "주행은 지금처럼 카메라 화면을 보여 줍니다. 시계는 카메라 화면과 그 위 표시(경로·설정 속도 등)를 그리지 않고 그 자리에 시계(24시간 시·분·초와 날짜)를 보여 주어 comma의 CPU를 아낍니다. 왼쪽의 핸들·운전자 감시·종방향 표시는 그대로입니다. 경고가 뜨는 동안에는 시계를 숨겼다가 경고가 사라지면 같은 자리에 다시 보여 주고, 길 안내 중에는 시계 대신 길 안내를 보여 줍니다. 시계는 comma의 시간대를 따릅니다. 차량 제어에는 영향을 주지 않습니다.",
-        "en": "Driving shows the camera view as before. Clock shows a clock (24 hour time with seconds and the date) where the camera view was, without the camera and its overlays (path, set speed and the like), which saves comma CPU. The steering wheel, driver monitoring and longitudinal icons on the left stay. While an alert is shown the clock is hidden and comes back in the same place, and route guidance replaces the clock while it is shown. The clock follows the comma's time zone. It does not affect vehicle control."
+        "ko": "주행은 지금처럼 카메라 화면을 보여 줍니다. 시계는 카메라 화면과 그 위 표시(경로·설정 속도 등)를 그리지 않고 그 자리에 시계(24시간 시·분·초와 날짜)를 보여 주어 comma의 CPU를 아낍니다. 왼쪽의 핸들·운전자 감시·종방향 표시는 그대로입니다. 경고가 뜨는 동안에는 시계를 숨겼다가 경고가 사라지면 같은 자리에 다시 보여 주고, 길 안내 중에는 시계 대신 길 안내를 보여 줍니다. 시계는 '시계 시간대' 설정을 따릅니다. 차량 제어에는 영향을 주지 않습니다.",
+        "en": "Driving shows the camera view as before. Clock shows a clock (24 hour time with seconds and the date) where the camera view was, without the camera and its overlays (path, set speed and the like), which saves comma CPU. The steering wheel, driver monitoring and longitudinal icons on the left stay. While an alert is shown the clock is hidden and comes back in the same place, and route guidance replaces the clock while it is shown. The clock follows the Clock time zone setting. It does not affect vehicle control."
+      },
+      "access": "readWrite",
+      "risk": "display",
+      "applyPolicy": "immediate",
+      "applyTiming": "immediate",
+      "savePolicy": "anytime",
+      "availability": "available"
+    },
+    {
+      "key": "display.clock_timezone",
+      "statusTitle": {"ko": "시계 시간대", "en": "Clock time zone"},
+      "offValue": 1,
+      "readers": ["openpilot.kovapilot.display.screen_mode"],
+      "dependencies": [
+        {"setting": "display.onroad_screen_mode", "equals": 1, "title": {"ko": "주행 중 화면 '시계'", "en": "Onroad screen 'Clock'"}}
+      ],
+      "groupId": "display",
+      "order": 95,
+      "type": "enum",
+      "defaultValue": 0,
+      "options": [0, 1],
+      "optionTitles": {
+        "0": {"ko": "한국 (UTC+9)", "en": "Korea (UTC+9)"},
+        "1": {"ko": "comma 시스템 시간대", "en": "comma system time zone"}
+      },
+      "title": {"ko": "시계 시간대", "en": "Clock time zone"},
+      "description": {
+        "ko": "주행 중 화면이 시계일 때 시각·날짜·요일을 어느 시간대로 보여 줄지 고릅니다. 한국은 comma의 시간대 설정과 상관없이 늘 한국 시각(UTC+9)으로 보여 줍니다. comma 시스템 시간대는 comma에 설정된 시간대를 그대로 따릅니다. 시계 화면만 바뀌고 comma의 시스템 시간과 기록 시각은 바뀌지 않습니다. 시각은 GPS나 인터넷으로 맞춰진 뒤에 보입니다. 주행 중 화면이 '시계'일 때만 보이고, '주행'일 때는 숨지만 고른 값은 그대로 저장됩니다. 바로 적용됩니다(1초 안). 차량 제어에는 영향을 주지 않습니다.",
+        "en": "Chooses the time zone of the time, date and weekday when the onroad screen is the clock. Korea always shows Korea time (UTC+9), whatever the comma's time zone is. comma system time zone follows the time zone set on the comma. Only the clock screen changes: the comma's system time and the times in its logs do not. The time shows once it is set by GPS or the internet. It shows only while the onroad screen is Clock; on Driving it is hidden and the chosen value stays saved. Applies at once (within a second). It does not affect vehicle control."
       },
       "access": "readWrite",
       "risk": "display",
@@ -890,8 +981,8 @@
       "defaultValue": 1,
       "title": {"ko": "차선 변경 속도 맞추기", "en": "Lane change speed matching"},
       "description": {
-        "ko": "오픈파일럿이 속도를 제어하고 크루즈가 켜져 있을 때, 방향지시등을 켜고 차선 변경을 기다리는 동안 레이더로 본 옆 차로 앞차(측전방)와 순정 카메라가 알려 주는 옆 차로 뒤차(측후방, 순정 HDA가 켜져 있을 때)의 거리와 속도에 맞춰 들어갈 틈에 맞는 속도로 줄이거나 높입니다. 측전방 차가 가까워지면 줄이고, 측후방 차가 빠르게 다가오면 높이며, 둘 다 있으면 그 사이 속도로 맞춥니다. 높일 때도 크루즈 설정속도와 측전방 차·내 앞차와의 간격을 넘지 않습니다. 페달을 밟거나 방향지시등을 끄거나 차선 변경이 시작되면 바로 멈추고, 레이더 자료가 없으면 아무것도 바꾸지 않습니다. 차선 변경을 시작해도 되는지는 차선 변경 설정의 기준(BSM·레이더·뒤 칸)을 그대로 따릅니다. 차선 변경을 기다리는 중이 아닐 때 바로 적용됩니다.",
-        "en": "When openpilot controls speed with cruise engaged, while the turn signal waits for a lane change it lowers or raises the speed to fit the gap, from the distance and speed of the car ahead in that lane (seen by the radar) and of the car behind in it (from the stock camera, while the stock HDA is on). It slows when the car ahead in that lane gets close, speeds up when the car behind in it closes in fast, and with both keeps a speed between them. It never goes above the cruise set speed or closer than the following gap to the car ahead in that lane and to your own lead. It stops at once when you press a pedal, turn the signal off or the lane change starts, and changes nothing without radar data. Whether the lane change may start still follows the lane change setting (blind-spot monitor, radar, rear cells). Applies at once outside a lane change wait."
+        "ko": "오픈파일럿이 속도를 제어하고 크루즈가 켜져 있을 때, 방향지시등을 켜고 차선 변경을 기다리는 동안 레이더로 본 옆 차로 앞차(측전방)와 순정 카메라가 알려 주는 옆 차로 뒤차(측후방, 순정 HDA가 켜져 있을 때)의 거리와 속도에 맞춰 들어갈 틈에 맞는 속도로 줄이거나 높입니다. 측전방 차가 가까워지면 줄이고, 측후방 차가 빠르게 다가오면 높이며, 둘 다 있으면 그 사이 속도로 맞춥니다. 크루즈 설정속도와 내 앞차와의 차간은 넘지 않고, 측전방 차에는 측후방 차 때문에 높일 때도 차선 변경 허용 거리 + 3 m(10 m와 내 속도×0.7초 중 큰 값에 3 m를 더한 거리, 시속 80 km에서 약 19 m)까지만 다가갑니다. 페달을 밟거나 방향지시등을 끄거나 차선 변경이 시작되면 바로 멈추고, 레이더 자료가 없으면 아무것도 바꾸지 않습니다. 차선 변경을 시작해도 되는지는 차선 변경 설정의 기준(BSM·레이더·뒤 칸)을 그대로 따릅니다. 차선 변경을 기다리는 중이 아닐 때 바로 적용됩니다.",
+        "en": "When openpilot controls speed with cruise engaged, while the turn signal waits for a lane change it lowers or raises the speed to fit the gap, from the distance and speed of the car ahead in that lane (seen by the radar) and of the car behind in it (from the stock camera, while the stock HDA is on). It slows when the car ahead in that lane gets close, speeds up when the car behind in it closes in fast, and with both keeps a speed between them. It never goes above the cruise set speed or closer than the following gap to your own lead, and it comes no closer to the car ahead in that lane, also when it speeds up for the car behind, than the gap a lane change start allows plus 3 m (the larger of 10 m and 0.7 s × your speed, plus 3 m: about 19 m at 80 km/h). It stops at once when you press a pedal, turn the signal off or the lane change starts, and changes nothing without radar data. Whether the lane change may start still follows the lane change setting (blind-spot monitor, radar, rear cells). Applies at once outside a lane change wait."
       },
       "access": "readWrite",
       "risk": "control",
@@ -985,33 +1076,6 @@
       "availability": "available"
     },
     {
-      "key": "labs.small_model_first",
-      "statusTitle": {"ko": "작은 모델 먼저", "en": "Small model first"},
-      "offValue": 0,
-      "readers": ["openpilot.kovapilot.models.small_first"],
-      "dependencies": [
-        {"setting": "labs.enabled", "equals": 1, "title": {"ko": "실험실 기능 '켬'", "en": "Labs features 'On'"}}
-      ],
-      "groupId": "labs",
-      "order": 103,
-      "type": "enum",
-      "control": "switch",
-      "options": [0, 1],
-      "optionTitles": {"0": {"ko": "끔", "en": "Off"}, "1": {"ko": "켬", "en": "On"}},
-      "defaultValue": 0,
-      "title": {"ko": "작은 모델로 먼저 출발", "en": "Start on the small model first"},
-      "description": {
-        "ko": "외장 GPU(eGPU) 큰 모델을 불러오는 동안(약 30초) 기다리지 않고, 시동 뒤 작은 모델로 바로 주행 보조를 시작합니다(준비 중 화면이 짧아짐). 큰 모델은 뒤에서 계속 불러오고, 다 되면 가짜 입력으로 5번 돌려 본 뒤 완전히 섰을 때나 조향·가감속을 둘 다 안 할 때(맞물림 꺼짐)만 넘깁니다. 맞물려 달리는 동안과 핸들을 직접 돌리는 동안은 작은 모델로 계속합니다. 넘길 때 조향 곡률·목표 가속·정차 판단을 2초에 걸쳐 이어 붙여 핸들과 가감속이 갑자기 바뀌지 않게 합니다. 큰 모델을 못 불러오거나 60초가 넘거나 가짜 입력 시험이 느리거나(한 번에 50 ms 넘음) 실패하면 그 시동은 작은 모델로 계속합니다('Big Model Failed' 알림·맞물림 풀림·다시 시도 없음). 큰 모델로 넘어간 뒤 큰 모델 오류는 지금과 같습니다(작은 모델로 바뀌고 알림). 불러오는 동안 작은 모델이 늦어지는지는 차에서 아직 확인 전입니다. 실험실 기능을 켰을 때만 고를 수 있습니다. 다음 시동부터 적용됩니다. 끄면 지금과 똑같습니다.",
-        "en": "Does not wait for the eGPU big model to load (about 30 s) but starts driving assistance on the small model right after the start (a shorter Getting Ready). The big model goes on loading behind; once loaded it is run 5 times on zero inputs and then takes over only at a full standstill or while openpilot neither steers nor controls the speed (not engaged). While engaged and moving, or while you steer, the small model goes on. At the hand-over the steering curvature, the target acceleration and the stop decision are joined over 2 s so the wheel and the speed do not jump. If the big model does not load, takes more than 60 s, or its zero-input runs are slow (over 50 ms a run) or fail, that start goes on with the small model (no 'Big Model Failed' alert, no disengagement, no retry). A big model error after the hand-over is as now (back to the small model with the alert). Whether the small model slows down while the big one loads is not checked on the car yet. Only with Labs features on. Applies from the next start. Off: exactly as now."
-      },
-      "access": "readWrite",
-      "risk": "control",
-      "applyPolicy": "restart",
-      "applyTiming": "reboot",
-      "savePolicy": "anytime",
-      "availability": "available"
-    },
-    {
       "key": "steering.low_speed_curvature",
       "statusTitle": {"ko": "저속 꺾기", "en": "Low-speed steer"},
       "offValue": 0,
@@ -1029,8 +1093,36 @@
       "defaultValue": 0,
       "title": {"ko": "저속에서 필요한 만큼 꺾기", "en": "Steer as much as needed at low speed"},
       "description": {
-        "ko": "시속 9 km 밑에서도 모델이 원하는 만큼 조향합니다. 끄면 지금처럼 시속 9 km 밑에서 꺾는 양을 줄여(시속 5~7 km 에서 모델 계획의 절반쯤) 램프·정체 길 곡선에서 바깥으로 밀릴 수 있습니다. 켜면 실제 속도로 셈하고(시속 6.4 km 보다 느리면 6.4 km 로 셈해 순정의 최대 2배까지만 꺾어, 서기 직전 핸들이 크게 돌지 않게 합니다), 느릴수록 핸들 양을 조금 다듬어 튀지 않게 합니다(시속 3 km 0.4초, 6 km 0.1초, 9 km 부터 0). 시속 9 km 위는 똑같습니다. 각도 조향 차에서 실험실 기능을 켰을 때만 고를 수 있습니다. 바로 적용됩니다(1초 안 — 시속 9 km 밑에서 조향 중이면 9 km 를 넘거나 조향이 꺼질 때). 차에서는 아직 확인 전입니다.",
-        "en": "Steers as much as the model wants below 9 km/h too. Off: as now, below 9 km/h the steering is cut (about half of the model's plan at 5-7 km/h), so the car may go wide in curves on ramps and in queues. On: the real speed is taken (6.4 km/h when slower than 6.4 km/h, so at most 2 times the stock steering and the wheel does not turn much just before a stop), and the slower the car, the more the steering amount is smoothed a little so it does not jump (0.4 s at 3 km/h, 0.1 s at 6 km/h, 0 from 9 km/h). Above 9 km/h it is exactly the same. Only on angle steering cars with Labs features on. Applies at once (within 1 s; while it steers below 9 km/h, once the car passes 9 km/h or the steering goes off). Not checked on a car yet."
+        "ko": "시속 9 km 밑에서도 모델이 원하는 만큼 조향합니다. 끄면 지금처럼 시속 9 km 밑에서 꺾는 양을 줄여(시속 5~7 km 에서 모델 계획의 절반쯤) 램프·정체 길 곡선에서 바깥으로 밀릴 수 있습니다. 켜면 실제 속도로 셈하고(시속 7.3 km 보다 느리면 7.3 km 로 셈해 순정의 최대 1.5배까지만 꺾어, 서기 직전 핸들이 크게 돌지 않게 합니다), 느릴수록 핸들 양을 조금 다듬어 튀지 않게 합니다(시속 3 km 0.4초, 6 km 0.1초, 9 km 부터 0). 시속 9 km 위는 똑같습니다. 각도 조향 차에서 실험실 기능을 켰을 때만 고를 수 있습니다. 바로 적용됩니다(1초 안 — 시속 9 km 밑에서 조향 중이면 9 km 를 넘거나 조향이 꺼질 때). 차에서는 아직 확인 전입니다.",
+        "en": "Steers as much as the model wants below 9 km/h too. Off: as now, below 9 km/h the steering is cut (about half of the model's plan at 5-7 km/h), so the car may go wide in curves on ramps and in queues. On: the real speed is taken (7.3 km/h when slower than 7.3 km/h, so at most 1.5 times the stock steering and the wheel does not turn much just before a stop), and the slower the car, the more the steering amount is smoothed a little so it does not jump (0.4 s at 3 km/h, 0.1 s at 6 km/h, 0 from 9 km/h). Above 9 km/h it is exactly the same. Only on angle steering cars with Labs features on. Applies at once (within 1 s; while it steers below 9 km/h, once the car passes 9 km/h or the steering goes off). Not checked on a car yet."
+      },
+      "access": "readWrite",
+      "risk": "control",
+      "applyPolicy": "immediate",
+      "applyTiming": "immediate",
+      "savePolicy": "anytime",
+      "availability": "available"
+    },
+    {
+      "key": "engagement.hill_rollback_hold",
+      "statusTitle": {"ko": "오르막 밀림 잡기", "en": "Hill rollback brake"},
+      "offValue": 0,
+      "errorValue": 0,
+      "readers": ["openpilot.kovapilot.longitudinal.standstill_hold"],
+      "dependencies": [
+        {"condition": "hillRollbackHold", "title": {"ko": "오르막 밀림 잡기 지원", "en": "Hill rollback brake support"}}
+      ],
+      "groupId": "engagement",
+      "order": 125,
+      "type": "enum",
+      "control": "switch",
+      "options": [0, 1],
+      "optionTitles": {"0": {"ko": "끔", "en": "Off"}, "1": {"ko": "켬", "en": "On"}},
+      "defaultValue": 0,
+      "title": {"ko": "오르막 밀림 잡기 (크루즈 꺼짐)", "en": "Hill rollback brake (cruise off)"},
+      "description": {
+        "ko": "D 기어 오르막에서 크루즈가 꺼졌거나 대기일 때 차가 뒤로 구르기 시작하면 콤마가 브레이크를 잡습니다. 미리 잡지 않아 몇 cm, 가파른 곳에선 수십 cm 밀린 뒤 잡힐 수 있습니다. 브레이크·기어 바꿈·AUTO HOLD 로는 바로, 악셀로는 1초(깊이 밟으면 0.1초) 뒤 놓습니다. 끄면 차 순정 AUTO HOLD·HAC 에 맡깁니다.",
+        "en": "In Drive on an uphill with the cruise off or on standby, comma holds the brake when the car starts to roll back. It does not hold beforehand, so the car may roll back a few cm, or a few tens of cm on a steep hill, before it is held. The brake, a gear change or AUTO HOLD let it go at once; the accelerator lets it go after 1 s (0.1 s when pressed deep). Off: the car's own AUTO HOLD and HAC take care of it."
       },
       "access": "readWrite",
       "risk": "control",
@@ -1162,6 +1254,34 @@
       },
       "access": "readWrite",
       "risk": "behavior",
+      "applyPolicy": "immediate",
+      "applyTiming": "immediate",
+      "savePolicy": "anytime",
+      "availability": "available"
+    },
+    {
+      "key": "cruise.front_green_go",
+      "statusTitle": {"ko": "맨 앞 초록불 출발", "en": "Front green light start"},
+      "offValue": 0,
+      "errorValue": 0,
+      "readers": ["openpilot.kovapilot.longitudinal.front_green"],
+      "dependencies": [
+        {"condition": "openpilotLongitudinalApplied", "setting": "cruise.openpilot_longitudinal", "title": {"ko": "openpilot 종방향 제어", "en": "Openpilot longitudinal control"}}
+      ],
+      "groupId": "cruise",
+      "order": 175,
+      "type": "enum",
+      "control": "switch",
+      "options": [0, 1],
+      "optionTitles": {"0": {"ko": "끔", "en": "Off"}, "1": {"ko": "켬", "en": "On"}},
+      "defaultValue": 1,
+      "title": {"ko": "맨 앞 초록불 출발", "en": "Front green light start"},
+      "description": {
+        "ko": "지원 차량(아이오닉 9, openpilot 종방향)에서 크루즈로 신호 맨 앞(25 m 안 앞차 없음)에 서 있을 때, 앞 카메라로 본 그 빨간불이 꺼지고 같은 신호등의 둥근 초록이 켜진 뒤 모델 경로도 길어지면 콤마가 출발합니다(첫 오름은 지금 출발과 같은 상한). 빨간불·노란불·화살표만 켜진 동안에는 서 있고, 초록이 켜지기 1초 전부터 깜빡이가 켜져 있으면 출발하지 않으며, 한 정차에 한 번만 출발합니다. 페달·브레이크를 밟으면 곧바로 운전자가 이깁니다. 좌회전·유턴 차로에서는 다른 신호의 초록으로 출발할 수 있으니 깜빡이를 켜 두거나 이 설정을 끄세요. 끄면 지금처럼 맨 앞 초록에는 운전자가 출발시킵니다. 주행 중에도 바꿀 수 있고 1초 안에 적용됩니다.",
+        "en": "On supported vehicles (IONIQ 9 with openpilot longitudinal), when the car stands first in line at a light on cruise (no car within 25 m ahead), comma starts once the front camera sees that red light go off and a round green of the same light come on and the model path gets long too (the first rise capped as the start now). It stays standing while red, yellow or only an arrow is lit, does not start when a turn signal has been on since 1 s before the green, and starts once per stop. The pedals and the brake win at once. In a left or U-turn lane it may start on another signal's green: keep the turn signal on there or turn this off. Off: as now, you start the car at a front green. It can be changed while driving and applies within 1 s."
+      },
+      "access": "readWrite",
+      "risk": "control",
       "applyPolicy": "immediate",
       "applyTiming": "immediate",
       "savePolicy": "anytime",

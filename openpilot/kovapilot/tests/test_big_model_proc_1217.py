@@ -60,6 +60,23 @@ def _children() -> list[int]:
   return out
 
 
+def _named_shm_held(pid: int) -> set[str]:
+  held: set[str] = set()
+  with open(f"/proc/{pid}/maps") as f:
+    for line in f:
+      cols = line.rstrip("\n").split(maxsplit=5)
+      if len(cols) == 6 and cols[5].startswith("/dev/shm/"):
+        held.add(cols[5])
+  for fd in os.listdir(f"/proc/{pid}/fd"):
+    try:
+      target = os.readlink(f"/proc/{pid}/fd/{fd}")
+    except OSError:  # closed meanwhile
+      continue
+    if target.startswith("/dev/shm/"):
+      held.add(target)
+  return held
+
+
 def _gone(pid: int, start: int | None, wait: float = 5.) -> bool:
   end = time.monotonic() + wait
   while time.monotonic() < end:
@@ -125,10 +142,13 @@ def test_spawn_loaded_answers_stop_no_zombie_no_shm(pidfile, lines):
     want = ref.run(frames, tf, inputs)
     assert got.keys() == want.keys() and all(np.array_equal(got[k], want[k]) and got[k].dtype == want[k].dtype for k in want)
   assert bp.seq == 30
+  assert _named_shm_held(pid) == set()  # alive: nothing named under /dev/shm mapped or open (its memory is the memfd)
   assert _stop_and_wait(bp) == 0
   assert _gone(pid, start) and pid not in _children()  # reaped: no zombie
   assert not os.path.exists(pidfile)  # removed with the reap
-  assert sorted(os.listdir("/dev/shm")) == shm_before  # memfd: nothing named
+  # Not the whole list as before: msgq queues of tests running alongside (xdist) come and go in it (kova_shmtest_1226).
+  # KOVA: 같이 도는 시험(xdist)의 msgq_ 칸이 통째 견줌에 끼어 흔들림 → 멈춘 뒤 새로 생긴 이름 중 msgq_ 뺀 것만 봄(kova_shmtest_1226).
+  assert {n for n in set(os.listdir("/dev/shm")) - set(shm_before) if not n.startswith("msgq_")} == set()  # memfd: nothing named
   assert [p for p, _ in lines] == ["spawned", "loaded", "ended"]
 
 
@@ -334,7 +354,7 @@ def test_on_the_child_loads_pre_runs_hands_over_and_ends_on_a_fallback(pidfile, 
   monkeypatch.setattr(sf, "PRE_RUN_AT_HANDOVER", False)  # kova_prerunrt_1218: the after-load way (at the hand-over: test_prerun_handover_1218)
   monkeypatch.setattr(sf, "PRE_RUN_MAX_S", 2.0)  # the worker: a round trip to a fresh child, not a comma frame
   monkeypatch.setattr(tsm, "Loads", lambda rec, big_fails=False: fakes.FakeBig)
-  out, rec, _, got = tsm.run_loading(monkeypatch, switch=True)
+  out, rec, _, got = tsm.run_loading(monkeypatch)  # KOVA kova_smallfirst3_1227: always on (was switch=True)
   first = out["small_first"]
   first.watcher.join(60)
   assert first.result is not None and first.result[2] is None, first.result

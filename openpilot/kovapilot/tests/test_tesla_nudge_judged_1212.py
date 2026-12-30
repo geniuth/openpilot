@@ -33,6 +33,7 @@ from openpilot.kovapilot.tests.test_tesla_alc_near_gate_1212 import NEAR, V, Cur
 from openpilot.kovapilot.tests.test_tesla_auto_lane_change_1212 import TDrive, judge, model_ahead, run_full
 from openpilot.kovapilot.tests.test_tesla_steer_hold_1211 import HoldLane
 from openpilot.kovapilot.tests.test_tesla_steer_yield_1211 import RIGHT_HARD, RIGHT_NUDGE
+from openpilot.kovapilot.tests import kova_pins  # KOVA kova_testfix_1225: settings / conditions added after 297117652 (12/25)
 from openpilot.selfdrive.controls.lib.desire_helper import LANE_CHANGE_TIME_MAX
 
 CLEAR_FRAMES = round(BLINDSPOT_CLEAR_TIME / DT_MDL)  # 60 model frames
@@ -347,23 +348,29 @@ JUDGE_CARS = {"tesla_hw45": lambda: hw45_CP(False), "tesla_hw45_long": lambda: h
 # KOVA kova_mobilecam_1215 (janpoo 12/15 09:31:09 '추천대로햐'): the new mobile camera slowdown left out (its row and its name in the
 # longitudinal switch's dependents), so every other setting is held to the same base hash. KOVA: 새 칸 빼고 해시(옛 해시 그대로).
 NEW_1215 = "navigation.mobile_camera_slowdown"
-# KOVA kova_smallfirst_1217: the new small model first switch left out the same way (its row, its name in the labs switch's
-# dependents). KOVA: 작은 모델 먼저 새 칸도 빼고 해시(옛 해시 그대로).
-NEW_1217 = "labs.small_model_first"
+# KOVA kova_smallfirst_1217: the small model first switch was left out the same way (NEW_1217); KOVA kova_smallfirst3_1227: retired
+# (not in the catalog), nothing to leave out. KOVA: 작은 모델 먼저 은퇴 — 뺄 것 없음.
 
 
 # KOVA kova_latdelay_1219: the new steering delay and its condition left out the same way (its row, its condition state).
 # KOVA: 조향 늦음 새 칸·새 조건도 빼고 해시(옛 해시 그대로).
 NEW_1219 = ("steering.lateral_delay", "steering.torque_limit", "steering.low_speed_gain",  # KOVA kova_lowsteer_1219: + low_speed_gain
             "engagement.auto_cruise_no_lead_speed",  # KOVA kova_lowspeedlead_1220: + the speed to start without a lead
-            "steering.low_speed_curvature")  # KOVA kova_lowspeedsteer_1222: + the labs low speed curvature
-NEW_1219_CONDITIONS = ("torqueSteering", "steerTorqueLimitRaisable", "angleSteering")  # KOVA kova_lowspeedsteer_1222: + angleSteering
+            "steering.low_speed_curvature",  # KOVA kova_lowspeedsteer_1222: + the labs low speed curvature
+            # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): + the hill rollback brake. KOVA: + 오르막 밀림 잡기
+            "engagement.hill_rollback_hold")
+NEW_1219_CONDITIONS = ("torqueSteering", "steerTorqueLimitRaisable", "angleSteering",  # KOVA kova_lowspeedsteer_1222: + angleSteering
+                       # KOVA kova_stopgo3_1223 (janpoo 12/23 18:01 'A로하자'): + hillRollbackHold. KOVA: + 오르막 밀림 잡기 차 조건
+                       "hillRollbackHold")
 
 
 def _without_new_1215(judged):
-  new = (NEW_1215, NEW_1217, *NEW_1219)  # KOVA kova_smallfirst_1217: + NEW_1217; KOVA kova_latdelay_1219: + NEW_1219
+  new = (NEW_1215, *NEW_1219)  # KOVA kova_latdelay_1219: + NEW_1219; KOVA kova_smallfirst3_1227: - NEW_1217 (retired)
+  # KOVA kova_testfix_1225: + the settings and conditions added after 297117652 (the pin file). KOVA: 12/25 뒤 새 칸·조건도 빼고 해시
+  new = (*new, *kova_pins.new_settings())
+  conditions = (*NEW_1219_CONDITIONS, *kova_pins.new_conditions())
   def kept(states):  # KOVA kova_latdelay_1219: without the new conditions
-    return {k: v for k, v in states.items() if k not in NEW_1219_CONDITIONS}
+    return {k: v for k, v in states.items() if k not in conditions}
   return {saved: (kept(states), {key: {**item, "dependents": [d for d in item["dependents"] if d not in new]} for key, item in result.items()
                            if key not in new}) for saved, (states, result) in judged.items()}
 

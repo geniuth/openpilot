@@ -99,7 +99,26 @@ struct KovaAutoCruisePress @0xf416ec09499d9d19 {
   driverPressNanos @1 :UInt64;  # the driver's last cruise button (SET, RES, MAIN, CANCEL) or real right wheel frame other than idle, 0 none
 }
 
-struct CustomReserved9 @0xa1680744031fdb2d {
+# KOVA kova_tlgreen_1230 (janpoo 12/30 07:36:09 'master-jh 에 반영해줘'): the reserved struct of Event kovaFrontGreen @116:
+# CustomReserved9 renamed, its ID kept. frontgreend (kovapilot/longitudinal/front_greend.py) sends it for each qcamera frame while the
+# setting 'Front green light start' is on: the front green light start's detector (the frozen v4 of kova_tldetect4_1229); plannerd's
+# launch reads it on the cars it is for (kovapilot/longitudinal/front_green.py).
+# KOVA: 맨 앞 초록불 출발 감지 — frontgreend 가 qcamera 장마다 냄(설정 켬), plannerd 출발 문이 대상 차에서 읽음.
+struct KovaFrontGreen @0xa1680744031fdb2d {
+  go @0 :Bool;                   # the green start (after the turn signal gate) on in this frame
+  state @1 :State;
+  frameTimestampSof @2 :UInt64;  # the frame's qNarrowRoadEncodeData idx.timestampSof (ns)
+  decoded @3 :Bool;              # the frame was decoded (standing, from a keyframe on)
+  computeMs @4 :Float32;         # decoding, candidates and state of the frame (ms)
+  redCount @5 :UInt8;            # the red lights remembered
+  goOnNanos @6 :UInt64;          # timestampSof of the frame the go now on came on (0: none)
+
+  enum State {
+    none @0;         # nothing seen, not standing or not decoded
+    red @1;          # a remembered red light is on
+    go @2;           # the green start
+    blinkerHeld @3;  # a green start the turn signal holds
+  }
 }
 
 struct CustomReserved10 @0xcb9fd56c7057593a {

@@ -6,7 +6,7 @@ an EV5 that the profile does not take is dashcam only. No EV5 has been driven wi
 EV5: 버튼만 0x10B, 나머지는 아이오닉 9 와 같은 표. 0x1CF 를 누르는 기능은 없음. 프로필이 안 맞으면 대시캠. 합성 지문 시험.
 """
 from opendbc.car.hyundai.hyundaicanfd import CanBus
-from opendbc.car.hyundai.values import HyundaiFlags, HyundaiKovaFlags
+from opendbc.car.hyundai.values import HyundaiFlags, HyundaiKovaFlags, HyundaiSafetyFlags
 from opendbc.car.structs import CarParams
 
 from openpilot.kovapilot.config.setting_conditions import facts
@@ -14,6 +14,7 @@ from openpilot.kovapilot.gateway.native_longitudinal import vehicle_capability
 from openpilot.kovapilot.tests.test_ev9_vehicle import (DASHCAM_FACTS, IONIQ9, FakeParams, angle_fingerprint, as_card_publishes,
                                                         car_params, kova_view)
 from openpilot.kovapilot.vehicle.always_lateral import always_on_lateral_supported, lfa_button_engages
+from openpilot.kovapilot.vehicle.cluster_car_icons import FLAG as CAR_ICONS_FLAG, apply_cluster_car_icons
 from openpilot.kovapilot.vehicle.pedal_resume import pedal_resume_supported
 
 EV5 = "KIA_EV5"
@@ -48,6 +49,16 @@ def test_ev5_is_seen_like_the_ioniq9_without_the_button_presses():
       assert ev5_capability == ioniq9_capability, case
       for supported in (always_on_lateral_supported, lfa_button_engages, pedal_resume_supported):
         assert supported(ev5) == supported(ioniq9), (case, supported.__name__)
+
+
+def test_the_cluster_car_icons_do_not_turn_a_car_into_an_ev5():
+  # card sets the icons bit on both cars every start: only the EV5 has the 0x10B buttons bit. 계기판 차 그림 비트와 EV5 버튼 비트는 따로.
+  alt2 = int(HyundaiSafetyFlags.CANFD_ALT2_BUTTONS)
+  for platform, fingerprint, buttons in ((EV5, ev5_fingerprint(side_cells=True), alt2), (IONIQ9, angle_fingerprint(side_cells=True), 0)):
+    CP = car_params(platform, fingerprint, True)
+    assert apply_cluster_car_icons(CP), platform
+    param = CP.safetyConfigs[-1].safetyParam
+    assert param & CAR_ICONS_FLAG and param & alt2 == buttons, (platform, param)
 
 
 def test_ev5_without_the_known_buttons_is_dashcam():

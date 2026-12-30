@@ -21,6 +21,7 @@ import os
 from types import SimpleNamespace
 
 import pytest
+from openpilot.kovapilot.tests import kova_pins  # KOVA kova_testfix_1225: settings / conditions added after 297117652 (12/25)
 
 from opendbc.car.structs import car
 from openpilot.common.params import Params
@@ -335,8 +336,11 @@ def test_7_the_definition():
   assert [(d.get("condition"), d.get("setting")) for d in new["dependencies"]] == [(sc.LONGITUDINAL, "cruise.openpilot_longitudinal")]
   assert sc.parent_of(new) is None and "optionRequires" not in new
   item = sorted((s for s in CATALOG["settings"] if s.get("bundleId") == "navigation.speed_limits"), key=lambda s: s["order"])
-  assert [(s["key"], s["order"], s["groupId"]) for s in item] == [(CAMERA_PROFILE_KEY, 120, "cruise"), (MOBILE_CAMERA_KEY, 121, "cruise"),
-                                                                  (ROAD_LIMIT_SYNC_KEY, 122, "cruise"), (SPEED_BUMP_PROFILE_KEY, 123, "cruise")]
+  # KOVA kova_testfix_1225: + the settings of this item added after 297117652 (the pin file). KOVA: 12/25 뒤 이 묶음 새 설정(핀 파일)
+  added = [(key, order, "cruise") for key, order, bundle, _ in kova_pins.new_tree_rows("cruise") if bundle == "navigation.speed_limits"]
+  assert [(s["key"], s["order"], s["groupId"]) for s in item] == sorted([(CAMERA_PROFILE_KEY, 120, "cruise"), (MOBILE_CAMERA_KEY, 121, "cruise"),
+                                                                         (ROAD_LIMIT_SYNC_KEY, 122, "cruise"), (SPEED_BUMP_PROFILE_KEY, 123, "cruise"),
+                                                                         *added], key=lambda row: row[1])
   assert all(sc.parent_of(s) is None for s in item)  # rule 3: no parent or child in an item
   orders = [s["order"] for s in CATALOG["settings"] if s["groupId"] == "cruise"]
   assert len(orders) == len(set(orders))  # rule 4
@@ -375,7 +379,8 @@ def test_7_kovalink_draws_the_cruise_group_as_before():
   base["settings"] = [s for s in base["settings"] if s["key"] != MOBILE_CAMERA_KEY]
   by_base = {s["key"]: s for s in base["settings"]}
   by_base[ROAD_LIMIT_SYNC_KEY]["order"], by_base[SPEED_BUMP_PROFILE_KEY]["order"] = 121, 122
-  cruise = [("cruise.accelerator_sync", 0), ("navigation.speed_limits", 0), ("cruise.curve_slowdowns", 0)]
+  # KOVA kova_tlgreen_1230 (janpoo 12/30 07:36:09): + cruise.front_green_go (the cruise group's 4th row, order 175). KOVA: 크루즈 묶음 넷째 줄
+  cruise = [("cruise.accelerator_sync", 0), ("navigation.speed_limits", 0), ("cruise.curve_slowdowns", 0), ("cruise.front_green_go", 0)]
   for camera in (0, 2):
     before = kovalink_groups(gateway_items(base, {**DEFAULTS, CAMERA_PROFILE_KEY: camera}, MET), base)
     assert before["cruise"] == cruise

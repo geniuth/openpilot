@@ -187,7 +187,8 @@ class Store:
     return dict(self._values)
 
 
-@pytest.mark.parametrize("value,got", [(0, 0.0), (5, 5.0), (25, 25.0), (40, 40.0), (-5, 25.0), (45, 25.0), ("abc", 25.0), (12, 25.0),
+# KOVA kova_minspeed_1227 (janpoo 12/27 14:47:03 '1. A 2. A'): 45 is a choice now - the out of range example is 65. KOVA: 45 는 이제 고를 값 → 범위 밖 예 65
+@pytest.mark.parametrize("value,got", [(0, 0.0), (5, 5.0), (25, 25.0), (40, 40.0), (-5, 25.0), (65, 25.0), ("abc", 25.0), (12, 25.0),
                                        (None, 25.0), (True, 25.0), (2.5, 25.0)])
 def test_reader_odd_values_run_25(value, got):
   assert read_auto_cruise_no_lead_speed(None, Store({AUTO_CRUISE_NO_LEAD_SPEED_KEY: value})) == got
@@ -223,7 +224,7 @@ def test_definition():
   catalog = load_bundled_catalog()
   s = {x["key"]: x for x in catalog["settings"]}[AUTO_CRUISE_NO_LEAD_SPEED_KEY]
   assert (s["groupId"], s["order"], s["type"], s["options"], s["defaultValue"], s["offValue"]) == (
-    "engagement", 121, "enum", [0, 5, 10, 15, 20, 25, 30, 35, 40], 25, 0)
+    "engagement", 121, "enum", [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60], 25, 0)  # KOVA kova_minspeed_1227 (janpoo 12/27 14:47:03 '1. A 2. A'): up to 60 (was 40)
   assert s["title"]["ko"] == s["statusTitle"]["ko"] == "앞차 없이 켜는 속도"
   assert s["description"]["ko"].startswith("이 속도 밑에서는 콤마가 앞차를 볼 때만 자동 크루즈를 켭니다. 0이면 속도·앞차와 상관없이 켭니다.")
   assert "언덕 멈춤은 그대로" in s["description"]["ko"]

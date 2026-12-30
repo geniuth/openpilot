@@ -97,6 +97,13 @@ where the driver leaves it. Until 2026-11-30
 the return steered to the model's current lane at once with the 2 m/s^2 limit; drive 000007ba segment 25 (1540.35 s,
 51 km/h): the car drifted 0.24 m past the line after the cancel, the model then called the target lane current
 (1540.55 s) and the return turned from 20.0 degrees left to 13.6 degrees right while the driver pushed left.
+A return whose car has gone on into the lane it was changing to (kova_lccancel2_1228, janpoo 2026-12-28 09:39:10 'A': the
+line crossed after the cancel, track_crossing, and the original lane the model lane beside the current one on the other
+side) ends when the driver, having steered back, lets go there with the car within RETURN_LANDED_OFFSET of the current
+lane centre and both of its lines seen above RETURN_LANDED_LINE_PROB: openpilot keeps the lane the car is in (the model
+curvature) instead of planning back across the line (drive 00000869 segment 70, 2026-12-28 08:20:28, 50 km/h: cancelled
+by the driver 1.2 m before the line, the car crossed 1.6 s later while the driver pushed back, and on letting go in the
+middle of the new lane the new plan turned the wheel from 11.2 to 15.2 degrees back left until the driver held it).
 
 The new-lane settle (kova_lcsettle_1204, janpoo 2026-12-04 10:15 'B', plan 11:07 / 11:08): once a lane change has crossed
 (the car centre CROSSED_PAST past the line or the model relabelling the lines, track_crossing) the new lane is followed
@@ -197,12 +204,15 @@ started the lane change still close to it; 15:49 'A'): a start, automatic or by 
 ahead in that lane (not standing still, not coming the other way) is nearer than max(RADAR_FRONT_GAP_MIN,
 RADAR_FRONT_GAP_TIME x the own speed) now or RADAR_FRONT_GAP_HORIZON from now at its relative speed
 (radar_front_gap_short), for RADAR_HOLD_FRAMES, and RADAR_CLEAR_TIME after it no longer is (radar_tracks_wait; 80 km/h:
-22.2 m, 100 km/h: 27.8 m, 10 m below 36 km/h). Before, only the near or closing rule above (3 m, 3 s) held the start: at
+15.6 m, 100 km/h: 19.4 m, 120 km/h: 23.3 m, 10 m below 51 km/h). Before, only the near or closing rule above (3 m, 3 s) held the start: at
 80 km/h a car 8 m ahead at the same speed (0.36 s) let it start 1 s after the turn signal. The gap only keeps the start
 waiting: the side is not occupied, so it shows no laneChangeBlocked alert, does not cancel a lane change in progress and
 is not the blind-spot input of DesireHelper. Objects standing still or coming the other way, cars without radar tracks
 and stale or faulted radar data are as before. The speed side, kovapilot/longitudinal/lane_change_speed.py, is as before:
 while the start waits it slows for that car, to go in behind it (openpilot longitudinal only; stock cruise does not).
+kova_lcgapab_1223 (janpoo 2026-12-23 15:51:22 '가', to be decided again after a test on the car): RADAR_FRONT_GAP_TIME
+1.0 -> 0.7 s (80 km/h 22.2 -> 15.6 m, 100 km/h 27.8 -> 19.4 m), and that speed now aims at this gap plus
+lane_change_speed.SIDE_FRONT_GAP_MARGIN (3 m) instead of the following gap of the distance level.
 
 On cars that send the stock camera's surrounding-vehicle cells (carState.sideCells, Hyundai CAN-FD CCNC_0x162, flag
 CANFD_SIDE_CELLS) the rear cell of the target side also blocks like a blind-spot warning (RearCellSource): a car in it
@@ -226,8 +236,8 @@ the trusted front cell of the target side (carState.sideCells leftFront / rightF
 status 1) has a car nearer than the side front gap of the radar, max(RADAR_FRONT_GAP_MIN, RADAR_FRONT_GAP_TIME x the own
 speed), now or RADAR_FRONT_GAP_HORIZON from now at the closing speed from the cell distance (front_cell_gap_short; the
 closing speed as rear_cell_closing, REAR_CELL_RATE_FRAMES and REAR_CELL_JUMP), for REAR_CELL_HOLD_FRAMES, and
-RADAR_CLEAR_TIME after it no longer has, also once the cells stop being trusted (FrontCellSource; 80 km/h: 22.2 m,
-100 km/h: 27.8 m, 10 m below 36 km/h). The cell distance is used as the camera reports it: in 207 recorded segments
+RADAR_CLEAR_TIME after it no longer has, also once the cells stop being trusted (FrontCellSource; 80 km/h: 15.6 m,
+100 km/h: 19.4 m, 10 m below 51 km/h; 1.0 s until kova_lcgapab_1223). The cell distance is used as the camera reports it: in 207 recorded segments
 (2026-12-03 to 12-09, IONIQ 9) its difference to the nearest moving radar car of that lane at 0-40 m was 0.0 m (median),
 0.4 m (median of the size) and 2.2 m (90th percentile of the size) over 72,775 frames. It only keeps the start waiting, as
 the radar side front gap: the side is not occupied (no laneChangeBlocked alert, no cancel of a lane change in progress, not
@@ -381,11 +391,14 @@ RADAR_LOST_KEEP_MIN, RADAR_LOST_KEEP_MAX = 2.0, 8.0  # s
 # for RADAR_HOLD_FRAMES keeps a start waiting until it has not been for RADAR_CLEAR_TIME (radar_front_gap_short). Not
 # occupied: no laneChangeBlocked alert, no cancel of a lane change in progress (abort_reason reads occupied only). Before
 # only RADAR_NEAR_DIST / RADAR_HORIZON (3 m, 3 s) held the start: at 80 km/h a car 8 m ahead at the same speed (0.36 s)
-# or 15 m ahead 1 m/s slower (0.68 s) let it start 1 s after the turn signal. 50 km/h: 13.9 m, 80 km/h: 22.2 m,
-# 100 km/h: 27.8 m, 10 m below 36 km/h; 80 km/h with a car 15 m ahead 3 m/s slower: 9 m 2 s from now, it waits.
-# KOVA: 옆 차로 앞차(움직이는 차)와의 간격이 지금이나 2초 뒤 max(10 m, 1.0초 x 내 속도)보다 짧으면 시작 차단(기다림), 벗어나고 1초 뒤 허용.
+# or 15 m ahead 1 m/s slower (0.68 s) let it start 1 s after the turn signal. 50 km/h: 10.0 m, 80 km/h: 15.6 m,
+# 100 km/h: 19.4 m, 120 km/h: 23.3 m, 10 m below 51 km/h; 80 km/h with a car 15 m ahead 3 m/s slower: 9 m 2 s from now, it waits.
+# kova_lcgapab_1223 (janpoo 2026-12-23 15:51:22 '가', to be decided again after a test on the car): 1.0 -> 0.7 s (80 km/h
+# 22.2 -> 15.6 m). lane_change_speed imports RADAR_FRONT_GAP_TIME and RADAR_FRONT_GAP_MIN: its side front target is this gap + 3 m.
+# KOVA: 옆 차로 앞차(움직이는 차)와의 간격이 지금이나 2초 뒤 max(10 m, 0.7초 x 내 속도)보다 짧으면 시작 차단(기다림), 벗어나고 1초 뒤 허용.
+# KOVA: 12/23 장푸님 '가'로 1.0초 -> 0.7초(실차 시험 뒤 다시 정함), 기다리는 동안 늦춤 목표도 이 거리 + 3 m(lane_change_speed).
 # KOVA: 차 있음(occupied)이 아니라 경고·진행 중 취소는 그대로, 서 있는 물체·맞은편 차는 지금처럼 3 m 안일 때만.
-RADAR_FRONT_GAP_TIME = 1.0  # s at the own speed
+RADAR_FRONT_GAP_TIME = 0.7  # s at the own speed (1.0 until kova_lcgapab_1223)
 RADAR_FRONT_GAP_MIN = 10.0  # m from the front bumper to the car rear, as RADAR_NEAR_DIST
 RADAR_FRONT_GAP_HORIZON = 2.0  # s
 
@@ -527,6 +540,11 @@ RETURN_DONE_OFFSET = 0.3  # m from the lane centre
 RETURN_DONE_TIME = 1.0  # s
 RETURN_DONE_PROB = 0.02  # model lane change probability, as DesireHelper
 RETURN_TIME_MAX = 10.0  # s
+# kova_lccancel2_1228 (janpoo 2026-12-28 09:39:10 'A'): the return ends when the driver lets go with the car already in the lane
+# it was changing to (crossed, the original lane the model lane beside), centred in it and both of its lines seen
+# KOVA: 취소 뒤 가려던 차로로 이미 넘어가 그 차로 가운데(±0.5 m)·두 선 확률 0.5 넘게 보이면 운전자가 손 놓는 순간 되돌리기 끝(지금 차로 유지)
+RETURN_LANDED_OFFSET = 0.5  # m: the car this near the centre of the model's current lane. KOVA: 지금 차로 가운데에서 이만큼 안
+RETURN_LANDED_LINE_PROB = 0.5  # laneLineProbs of both lines of that lane above this. KOVA: 그 차로 두 선 확률 모두 이것 넘게
 
 # kova_lcsettle_1204 (janpoo 2026-12-04 10:15 B): the new-lane settle after crossing (module docstring). Lane changes that
 # settled (kova_mergelc2_1204, 61 lane changes 12/02-12/04): 35 of 38 without hands had the model path 4 s ahead more than
@@ -986,7 +1004,7 @@ def front_cell_gap_short(distances, v_ego: float) -> bool:
   of radar_front_gap_short from the stock front cell: min(d, d - closing x RADAR_FRONT_GAP_HORIZON) below
   max(RADAR_FRONT_GAP_MIN, RADAR_FRONT_GAP_TIME x v_ego), d the last cell distance as the camera reports it and closing the
   rear_cell_closing of the distances (+ closing in, 0 before REAR_CELL_RATE_FRAMES readings in a row).
-  KOVA: 옆앞 칸 거리가 지금이나 2초 뒤 max(10 m, 1.0초 x 내 속도)보다 짧으면 참(레이더 측전방 간격과 같은 기준)."""
+  KOVA: 옆앞 칸 거리가 지금이나 2초 뒤 max(10 m, 0.7초 x 내 속도)보다 짧으면 참(레이더 측전방 간격과 같은 기준)."""
   if not distances:
     return False
   distance = distances[-1]
@@ -2072,6 +2090,23 @@ class AutoLaneChange:
         self.blinker_crossed = True  # kova_blinkerresume_1204: this blinker changes no lane again on engaging
     self.prev_offset = offset
 
+  def return_landed(self, model) -> bool:
+    """kova_lccancel2_1228: the driver has just let go after steering back (return_curvature drops the plan while the driver
+    steers back and plans again on the frame after: no plan and no push now), the car has crossed into the lane it was changing
+    to (track_crossing after the cancel, and the original lane matched to the model lane beside the current one on the other
+    side), within RETURN_LANDED_OFFSET of the centre of the current lane with both of its lines seen above
+    RETURN_LANDED_LINE_PROB. KOVA: 밀던 운전자가 막 손 놓음 · 가려던 차로로 넘어감 · 그 차로 가운데 · 두 선 잘 보임."""
+    if self.path is None or self.plan is not None or not self.crossed or self.return_dir == LaneChangeDirection.none:
+      return False
+    back = LaneChangeDirection.left if self.return_dir == LaneChangeDirection.right else LaneChangeDirection.right
+    beside = (0, 1) if self.return_dir == LaneChangeDirection.right else (2, 3)  # the original lane, one lane back
+    if self.driver_pushes(back) or self.path.pair != beside:
+      return False
+    offset = lane_centre_offset(model)
+    probs = list(getattr(model, "laneLineProbs", []))
+    return (offset is not None and abs(offset) < RETURN_LANDED_OFFSET and len(probs) >= 4 and
+            min(float(probs[1]), float(probs[2])) > RETURN_LANDED_LINE_PROB)
+
   def update_return(self, model, CS) -> None:
     self.return_frames += 1
     if self.rear_car_fast(self.return_dir):
@@ -2085,7 +2120,9 @@ class AutoLaneChange:
     self.centred_frames = self.centred_frames + 1 if centred else 0
     # the driver steers back towards the cancelled side: the driver wins, the return stops pulling
     driver_wins = self.return_dir != LaneChangeDirection.none and self.push_frames[_side(self.return_dir)] == 0
-    if self.centred_frames * DT_MDL >= RETURN_DONE_TIME or self.return_frames * DT_MDL > RETURN_TIME_MAX or driver_wins:
+    # KOVA kova_lccancel2_1228: let go in the lane it was changing to: the same end (reset). KOVA: 넘어간 차로에서 손 놓음 = 같은 끝
+    landed = self.return_landed(model)
+    if self.centred_frames * DT_MDL >= RETURN_DONE_TIME or self.return_frames * DT_MDL > RETURN_TIME_MAX or driver_wins or landed:
       self.reset()
 
   def return_curvature(self, model, v_ego: float, last: float | None = None) -> float | None:

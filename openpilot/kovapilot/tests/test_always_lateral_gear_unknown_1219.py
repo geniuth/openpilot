@@ -100,6 +100,10 @@ def test_unknown_with_a_real_fault_warns_at_once(fault):
   # c: a real fault (SOFT_DISABLE or IMMEDIATE_DISABLE) at the same moment: off with "TAKE CONTROL" at once, as before
   assert ET.SOFT_DISABLE in EVENTS[fault] or ET.IMMEDIATE_DISABLE in EVENTS[fault]
   d = _braking_slow()
+  # KOVA kova_steerfix_1223 (janpoo 12/23 07:47:24 '1. A', 07:55:18 'A'): a SOFT_DISABLE fault counts after 0.5 s in a row - it lasts
+  # that long first, the asserted step is the one past 0.5 s. KOVA: SOFT 오류는 0.5초 넘게 이어 줌(그다음 걸음이 끄는 걸음)
+  if ET.SOFT_DISABLE in EVENTS[fault]:
+    d.step(EventName.pedalPressed, fault, n=alr.SOFT_FAULT_HOLD_NS // alr.STEP_NS)
   assert _gear(d, "unknown", EventName.pedalPressed, fault) == [EventName.alwaysLateralUnavailable]
   assert not d.rt.engaged
 
@@ -149,6 +153,11 @@ def test_off_stays_off_quietly():
 def test_constant_zero_is_the_old_behavior(monkeypatch):
   # f: GEAR_UNKNOWN_PAUSE_NS = 0 gives the 61126d615 behavior: the drive's lever warns once at the first unknown frame
   monkeypatch.setattr(alr, "GEAR_UNKNOWN_PAUSE_NS", 0)
+  # KOVA kova_steerfix_1223 (janpoo 12/23 07:47:24 '1. A', 07:55:18 'A'): the unknown frame's wrongGear (SOFT_DISABLE) counts after 0.5 s
+  # now - the 61126d615 behavior is both constants at 0 (SOFT_FAULT_HOLD_NS = 0: one step is a fault, as then)
+  # KOVA: 그 판 동작 = 두 상수 모두 0(SOFT 한 걸음 = 오류)
+  monkeypatch.setattr(alr, "SOFT_FAULT_HOLD_NS", 0)
+  monkeypatch.setattr(alr, "FAULT_REARM_NS", 0)  # KOVA kova_steerfix_1223 (janpoo 12/23 10:00:03 '11. A'): no turning on again then
   d = _braking_slow()
   alerts = []
   for gear, n in DRIVE_TO_PARK:

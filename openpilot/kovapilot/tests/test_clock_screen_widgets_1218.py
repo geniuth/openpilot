@@ -141,7 +141,7 @@ def test_every_place_of_the_clock_keeps_clear_of_the_bar_the_icons_and_the_ball(
   width, height = clock_view.block_size
   places = [(dx, dy) for dx in range(CLOCK_MARGIN, int(CLOCK_AREA.width) - CLOCK_MARGIN - width + 1)
             for dy in range(CLOCK_MARGIN, int(CLOCK_AREA.height) - CLOCK_MARGIN - height + 1)]
-  assert len(places) == 2444  # every whole pixel place of the two line block in the F1 area (47 x 52)
+  assert len(places) == 1880  # every whole pixel place of the two line block in the F1 area (47 x 40)
   touching = []
   for dx, dy in places:
     left, top = int(CLOCK_AREA.x) + dx + x0, int(CLOCK_AREA.y) + dy + y0

@@ -20,7 +20,7 @@ from opendbc.car.tesla.tests.test_gen2_layout import gen2_fingerprint, get_param
 from opendbc.car.tesla.values import CAR, TeslaKovaFlags, TeslaSafetyFlags
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from openpilot.cereal import custom, log
-from openpilot.kovapilot.bridges.always_lateral_runtime import TX_BLOCKED_LIMIT, AlwaysLateralRuntime
+from openpilot.kovapilot.bridges.always_lateral_runtime import SOFT_FAULT_HOLD_NS, STEP_NS, TX_BLOCKED_LIMIT, AlwaysLateralRuntime
 from openpilot.kovapilot.gateway import native_longitudinal
 from openpilot.kovapilot.vehicle.always_lateral import (always_on_lateral_enabled, always_on_lateral_supported, apply_always_on_lateral,
                                                         lfa_button_engages, tesla_always_on_lateral)
@@ -411,6 +411,9 @@ def test_door_or_belt_while_stopped_pauses(event):
 
 def test_faults_and_panda_blocking_end_as_before():
   d = _alone()
+  # KOVA kova_steerfix_1223 (janpoo 12/23 07:47:24 '1. A', 07:55:18 'A'): a SOFT_DISABLE fault counts after 0.5 s in a row - it lasts
+  # that long first, the asserted step is the one past 0.5 s. KOVA: SOFT 오류는 0.5초 넘게 이어 줌(그다음 걸음이 끄는 걸음)
+  d.step(EventName.steerTempUnavailable, n=SOFT_FAULT_HOLD_NS // STEP_NS)
   assert d.step(EventName.steerTempUnavailable) == TAKE_CONTROL
   assert not d.rt.engaged
   d = _alone()

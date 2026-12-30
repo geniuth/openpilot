@@ -175,34 +175,38 @@ const helpOpen = new Set();  // the settings whose ⓘ box is open (kept through
 // here). Every number is the code's (RESULT.md 4 table: file:line). A setting without a line shows no example.
 const HELP_EXAMPLE = {
   "steering.always_on": "켬: 크루즈로 달리다 브레이크를 밟아 크루즈가 꺼져도 핸들은 콤마가 계속 잡습니다. 현대·기아 CAN 순정 크루즈 차는 시동 뒤 D에서 20초 지나고 첫 가속 페달부터 조향합니다.",
+  "steering.always_on_min_speed": "30: 크루즈가 꺼진 채 항시 조향만 켜져 있으면 시속 30 밑에서 조향을 조용히 쉬고(경고 없음), 시속 33부터 다시 잡습니다(짧은 소리). 크루즈가 켜져 있으면 속도와 상관없이 그대로 조향합니다.",
   "steering.stock_hands_off_clear": "켬: 콤마가 조향하는 동안에는 계기판의 순정 손 놓음 경고(소리·표시)가 나오지 않습니다. 콤마 화면의 운전자 감시 경고는 그대로 나옵니다.",
   "steering.lane_centering": "켬: 시속 60 곧은 길에서 차가 차로 한쪽으로 치우쳐 달리면, 1초에 걸쳐 가운데 쪽으로 살짝(옆 가속 최대 0.15 m/s²) 당깁니다. 핸들을 직접 돌리면 그동안과 놓은 뒤 1초는 쉽니다.",
   "steering.lane_centering_low": "켬: 시속 20으로 막히는 길에서 차가 늘 가운데보다 10 cm 오른쪽에 있으면, 그만큼을 천천히 배워 목표를 1초에 1 cm씩 가운데로 옮깁니다(최대 30 cm). 시속 25~30에서 줄어 시속 30부터는 0입니다.",
   "steering.lane_change_mode": "자동(주행 성향 표준): 시속 30 넘게 달리며 방향지시등을 켜면 1.0초 뒤 핸들을 밀지 않아도 옆 차로로 옮깁니다. 그쪽 후측방 경고가 3초 동안 없어야 시작합니다.",
   "steering.lane_change_one_touch_hold": "켬: 레버를 살짝 눌러 방향지시등을 켰는데 옆 차로가 막혀 있으면, 순정 깜빡임(약 5초)이 끝나도 콤마가 방향지시등을 이어 켜고 누른 때부터 20초까지 빈 틈을 기다립니다.",
   "steering.auto_blinker": "시속 40에서 TMAP이 앞 우회전을 안내하면 지점 약 78 m 앞(40 km/h × 7초)에서 오른쪽 방향지시등이 켜지고, 돌고 나서 핸들이 20도 안으로 돌아오면 꺼집니다.",
-  "steering.lateral_delay": "자동: 시속 80 넘게 달리는 동안 배운 값을 씁니다. 0.35초로 고르면 재부팅 뒤 첫 시동부터 조향 계획과 제어가 모두 0.35초로 고정됩니다.",
+  "steering.lateral_delay": "자동: 시속 80 넘게 달리는 동안 배운 값을 씁니다. 0.35초로 고르면 재부팅 뒤 첫 시동부터 배운 값 대신 0.35초를 조향 늦음으로 넘깁니다(배우기는 계속).",
   "steering.torque_limit": "288(+13%)을 고르면 급커브에서 핸들을 지금(255)보다 13% 세게 돌릴 수 있습니다. 계기판에 조향 장치 경고가 뜨면 255로 되돌리세요.",
   "steering.low_speed_gain": "75%를 고르면 시속 30까지는 차로를 되잡는 힘이 75%, 시속 40에서는 약 85%, 시속 55부터는 100%입니다.",
   "engagement.auto_cruise": "켬: D에서 가속 페달을 밟으면 크루즈가 저절로 켜지고, 브레이크로 꺼진 뒤 다시 밟으면 다시 켜집니다. 테슬라 모델 Y HW4.5는 가속 페달을 뗄 때와 달리다 브레이크를 뗄 때 켜집니다('앞차 없이 켜는 속도' 이상이거나 앞차가 보일 때).",
   "engagement.auto_cruise_no_lead_speed": "25(기본): 시속 25 밑에서는 콤마가 앞차를 볼 때만 크루즈를 켭니다(서 있어도 앞차가 보이면 켬). 시속 25부터는 앞차가 없어도 지금처럼 켭니다. 0이면 속도·앞차와 상관없이 켭니다. 서서 0.6초 넘게 밟았다 뗀 언덕 멈춤은 그대로입니다.",
+  "engagement.auto_cruise_min_speed_lead": "켬 + '앞차 없이 켜는 속도' 25: 시속 15에서 앞차가 보여도 크루즈를 스스로 켜지 않고, 시속 25부터 켭니다. 서서 0.6초 넘게 밟았다 뗀 언덕 멈춤은 그대로 켜집니다.",
   "engagement.lane_departure_haptic": "켬: 시속 60에서 방향지시등 없이 선을 넘으려 하면 핸들이 1초 떨리고, 3초 쉰 뒤에도 계속 넘으려 하면 다시 떨립니다. 방향지시등을 끈 뒤 5초 동안은 떨리지 않습니다.",
   "navigation.speed_camera_profile": "목표 60 km/h 카메라 안내를 600 m 앞에서 받으면 여유는 450 m 앞, 균형은 300 m 앞, 근접은 100 m 앞에서 60이 됩니다(늦어도 100 m 앞). 지난 뒤 빨라지는 세기는 여유 0.35·균형 0.55·근접 0.8 m/s²입니다.",
   "navigation.mobile_camera_slowdown": "켬(카메라 감속 프로필 균형): TMAP이 이동식 카메라를 알려 주면 고정식 카메라와 같은 지점에서 줄입니다. 끔: 이동식 카메라에서는 속도를 줄이지 않습니다.",
   "navigation.road_speed_limit_lower": "설정 100으로 달리다 제한 80이 3초 이어지면 설정이 80으로 내려갑니다. 그 뒤 제한 100이 3초 이어지면 다시 100으로 올라가고, 제한 110이어도 운전자가 정한 100 위로는 올리지 않습니다.",
   "navigation.speed_bump_profile": "과속방지턱 안내를 200 m 앞에서 받으면 여유는 150 m 앞, 균형은 100 m 앞, 근접은 20 m 앞에서 시속 35가 됩니다. 지난 뒤 빨라지는 세기는 여유 0.35·균형 0.55·근접 0.8 m/s²입니다.",
   "display.onroad_screen_mode": "시계: 주행 중 카메라 화면 자리에 시·분·초와 날짜가 크게 보입니다. 길 안내가 시작되면 그 자리에 길 안내가 나옵니다. 차 제어는 같습니다.",
+  "display.clock_timezone": "한국: 콤마가 세계 표준시 08:00이어도 시계는 한국 시각 17:00으로, 세계 표준시 15:30이면 다음 날 00:30(요일도 다음 날)으로 보입니다. 콤마 시스템 시간대: 콤마에 설정된 시간대를 그대로 따릅니다.",
   "display.onroad_brightness_mode": "자동(어둡게): 밤처럼 주변이 어두우면 기본 자동보다 더 어둡게, 최저 10%까지 낮춥니다. 고정: 아래 '화면 밝기' 값을 그대로 씁니다.",
   "display.onroad_brightness_fixed": "고정 + 60: 밤낮 상관없이 늘 60%. 자동 + 60: 주변 밝기에 따라 바뀌지만 60%를 넘지 않습니다.",
   "cruise.accelerator_sync": "설정 80에서 가속 페달로 95까지 밟으면 밟는 동안 설정 속도가 따라 올라 95가 되고, 페달을 놓아도 95로 이어 갑니다. 0.15초보다 짧게 밟거나 1 km/h도 안 빨라지면 그대로입니다.",
   "cruise.curve_slowdown": "켬: 앞에 반경 200 m 커브가 보이면 약 72 km/h(옆 가속 2 m/s² 기준)로 미리 줄이고, 벗어나면 0.5 m/s²로 설정 속도까지 다시 올립니다.",
   "cruise.nav_turn_slowdown": "켬: TMAP이 앞 우회전을 안내하면 그 지점에서 약 20 km/h(유턴은 약 12 km/h)가 되게 미리 줄이고, 지나면 설정 속도로 돌아옵니다.",
   "cruise.lane_change_speed": "시속 80에서 방향지시등을 켜고 기다리는데 옆 차로 앞차가 가까우면 그 뒤로 들어가게 줄이되 60까지만(켤 때보다 20 아래, 시속 35 밑으로는 안 감), 뒤차가 빠르게 다가오면 95까지만 높입니다(설정 속도는 넘지 않음).",
-  "labs.enabled": "켬: 이 칸 밑에 '순정 ACC 동기화 진단'·'작은 모델로 먼저 출발' 같은 시험 기능이 보입니다. 끄면 숨고 차에서도 꺼지며, 다시 켜면 전에 고른 값 그대로입니다.",
+  "cruise.front_green_go": "켬: 아이오닉 9 크루즈로 신호 맨 앞(25 m 안 앞차 없음)에 서 있다가 그 빨간불이 꺼지고 같은 신호등의 둥근 초록이 켜진 뒤 모델 경로가 길어지면 콤마가 출발합니다. 초록 1초 전부터 깜빡이가 켜져 있으면 출발하지 않습니다.",
+  "labs.enabled": "켬: 이 칸 밑에 '순정 ACC 동기화 진단' 같은 시험 기능이 보입니다. 끄면 숨고 차에서도 꺼지며, 다시 켜면 전에 고른 값 그대로입니다.",
   "cruise.accelerator_sync_stock_shadow": "켬: 순정 크루즈로 달리다 가속 페달을 놓을 때마다 그때의 동기화 후보 속도와 차의 설정 속도가 주행 기록에 남습니다. 기록만 하고 설정 속도는 바꾸지 않습니다.",
   "steering.lane_change_one_touch_tap_off": "끔: 유지 중 같은 쪽을 다시 살짝 누르면 그때부터 20초를 다시 기다립니다. 켬: 같은 누름이면 기다림이 끝나고, 차가 깜빡이는 동안(최대 7초) 자동 차선 변경을 하지 않습니다.",
-  "labs.small_model_first": "켬: 시동 뒤 큰 모델을 기다리지 않고 작은 모델로 바로 출발합니다. 큰 모델이 준비되면 신호 대기처럼 완전히 섰을 때 넘기고, 핸들·가감속은 2초에 걸쳐 이어 붙입니다. 60초 안에 못 불러오면 그 시동은 작은 모델로 갑니다.",
-  "steering.low_speed_curvature": "켬: 시속 6 km 로 굽은 램프를 돌 때 핸들을 지금의 약 2.2배(모델이 원하는 만큼) 돌립니다. 느릴수록 0.1~0.4초 다듬어 튀지 않게 하고, 시속 9 km 위는 지금과 같습니다.",
+  "steering.low_speed_curvature": "켬: 시속 7 km 밑 굽은 램프에서는 핸들을 지금의 1.5배까지 돌립니다(시속 7~9 km 는 차츰 줄어듦). 느릴수록 0.1~0.4초 다듬어 튀지 않게 하고, 시속 9 km 위는 지금과 같습니다.",
+  "engagement.hill_rollback_hold": "켬: 크루즈를 끈 채 D 로 3° 오르막에서 브레이크를 떼어 차가 뒤로 구르기 시작하면(시속 0.18 km 넘게) 콤마가 그 자리에서 브레이크를 잡습니다. 브레이크·기어 바꿈·오토 홀드는 바로, 가속 페달은 1초 뒤 놓습니다.",
   "power.auto_power_off_minutes": "2시간을 고르면 시동을 끄고 2시간 뒤 콤마가 꺼집니다. 30분을 골라도 시동을 끈 뒤 5분 안에는 꺼지지 않습니다.",
   "cruise.openpilot_longitudinal": "켬: 앞차 따라가기·멈춤·출발의 가속과 감속을 콤마가 맡습니다. 끔: 차의 순정 크루즈가 맡고, 콤마는 조향만 돕습니다.",
   "software.auto_update": "켬: 저녁에 시동을 끄면 그동안 새 판을 받아 두고, 다음에 켤 때 새 판으로 바뀝니다. 끔: 받던 것과 받아 둔 판을 버려 다음에 켜도 지금 판 그대로입니다.",
@@ -300,6 +304,9 @@ function settingRow(setting, revision) {
   const readOnly = setting.access !== "readWrite";
   row.className = "kw-row kw-setting" + (reservedNow ? " kw-reserved" : "") + (readOnly ? " kw-readonly" : "");
   row.dataset.key = setting.key;
+  row.id = settingRowId(setting.key);
+  row.setAttribute("role", "group");
+  row.setAttribute("aria-label", title(setting.title));
   const head = document.createElement("div");
   head.className = "kw-head";
   const name = document.createElement("span");
@@ -313,7 +320,7 @@ function settingRow(setting, revision) {
   info.setAttribute("aria-label", title(setting.title) + " 설명");
   info.setAttribute("aria-controls", helpId);
   info.setAttribute("aria-expanded", String(helpOpen.has(setting.key)));
-  head.append(name, info);
+  head.append(name, info, favoriteButton(setting));
   const meta = document.createElement("div");
   meta.className = "kw-meta";
   const timing = document.createElement("span");
@@ -387,6 +394,7 @@ function reservedApplyText(doc) {
 }
 
 function renderSettings(doc) {
+  loadFavorites();
   kw.settings = doc;
   const apply = $("kw-settings-apply");
   apply.textContent = reservedApplyText(doc);
@@ -409,7 +417,7 @@ function renderSettings(doc) {
     const card = document.createElement("details");
     card.className = "kw-card kw-category";
     card.dataset.group = group.id;
-    card.open = expanded.has(group.id);
+    card.open = (settingsView.filtered ? settingsView.expanded : expanded).has(group.id);
     const summary = document.createElement("summary");
     const label = document.createElement("span");
     const h = document.createElement("span");
@@ -425,6 +433,275 @@ function renderSettings(doc) {
     for (const s of items) card.appendChild(settingRow(s, doc.revision));
     list.appendChild(card);
   }
+  filterSettings();
+}
+
+// Presentation only: search never creates settings absent from the server document.
+// KOVA kovaweb_ux1_1230: kept right after renderSettings - test_kovaweb_ui_contract_1217 runs that span on its own.
+// The pinned session exposes offroad/parked, not a stable device ID. Origin is the
+// namespace; LAN/VPN addresses intentionally have independent favorites.
+const settingsView = { favorites: new Set(), storageKey: null, storageFailed: false,
+  favoritesOnly: false, filtered: false, expanded: new Set(), highlighted: null, jumpsOpen: null };
+const SETTINGS_ALIASES = { "핸들": "조향", "깜빡이": "방향지시등", "차선": "차로", "브레이크": "감속" };
+// KOVA kovaweb_ux1b_1230 F3: more results than this (+1) fold on a phone behind one '나머지 N개 보기' button
+const SETTINGS_JUMPS_SHORT = 4;
+
+function searchText(text) {
+  return String(text || "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+function settingMatches(setting, query) {
+  const words = searchText(query).split(" ");
+  const text = searchText([title(setting.title), title(setting.description), setting.key].join(" "));
+  return words.every((word) => text.includes(word) ||
+    Object.entries(SETTINGS_ALIASES).some(([alias, canonical]) =>
+      (word.includes(alias) && text.includes(word.replace(alias, canonical))) ||
+      (word.includes(canonical) && text.includes(word.replace(canonical, alias)))));
+}
+
+function loadFavorites() {
+  if (settingsView.storageKey !== null) return;
+  try {
+    // no window or storage (blocked storage, a page without them) = favorites kept in this screen only
+    settingsView.storageKey = "kovaweb:favorites:v1:" + window.location.origin;
+    const saved = JSON.parse(window.localStorage.getItem(settingsView.storageKey) || "[]");
+    if (!Array.isArray(saved)) throw new Error("invalid favorites");
+    settingsView.favorites = new Set(saved.filter((key) => typeof key === "string" &&
+      /^[a-z0-9][a-z0-9_.-]{0,127}$/i.test(key)).slice(0, 512));
+  } catch (e) { settingsView.storageFailed = true; }
+}
+
+function favoriteButton(setting) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "kw-favorite";
+  function update() {
+    const selected = settingsView.favorites.has(setting.key);
+    button.textContent = selected ? "★" : "☆";
+    button.setAttribute("aria-pressed", String(selected));
+    button.setAttribute("aria-label", title(setting.title) + " 즐겨찾기");
+    button.title = selected ? "즐겨찾기 해제" : "즐겨찾기 추가";
+  }
+  update();
+  button.addEventListener("click", () => {
+    if (settingsView.favorites.has(setting.key)) settingsView.favorites.delete(setting.key);
+    else settingsView.favorites.add(setting.key);
+    try {
+      // Store identifiers only: never values, session data, credentials, or search text.
+      window.localStorage.setItem(settingsView.storageKey, JSON.stringify(Array.from(settingsView.favorites)));
+      settingsView.storageFailed = false;
+    } catch (e) { settingsView.storageFailed = true; }
+    update();
+    filterSettings();
+    if (settingsView.favoritesOnly && !settingsView.favorites.has(setting.key)) $("kw-settings-favorites").focus();
+  });
+  return button;
+}
+
+function settingRowId(key) { return "kw-setting-" + encodeURIComponent(key); }
+
+function jumpToSetting(key) {
+  const setting = kw.settings && kw.settings.settings.find((s) => s.key === key);
+  if (!setting) return;
+  $("kw-settings-search").value = "";
+  settingsView.favoritesOnly = false;
+  settingsView.highlighted = key;
+  filterSettings();
+  const row = $(settingRowId(key));
+  const card = row.closest("details");
+  card.open = true;
+  // KOVA (B8): the row is focusable only for this move and only until focus leaves it, so a mouse press on a setting name
+  // focuses nothing and draws no ring, as in eb97f3b4a; the move highlight stays.
+  row.setAttribute("tabindex", "-1");
+  row.addEventListener("blur", () => row.removeAttribute("tabindex"), { once: true });
+  row.focus({ preventScroll: true });
+  row.scrollIntoView({ block: "center", behavior: "auto" });
+}
+
+function filterSettings() {
+  const search = $("kw-settings-search");
+  if (!kw.settings || !search) return;  // a page without the search tools lists every setting as before
+  const query = searchText(search.value);
+  const searching = Array.from(query).length >= 2;
+  const filtered = searching || settingsView.favoritesOnly;
+  const cards = Array.from($("kw-settings-list").querySelectorAll("details"));
+  if (filtered && !settingsView.filtered) settingsView.expanded = new Set(cards.filter((c) => c.open).map((c) => c.dataset.group));
+  if (!filtered && settingsView.filtered) for (const card of cards) card.open = settingsView.expanded.has(card.dataset.group);
+  settingsView.filtered = filtered;
+  const visible = kw.settings.settings.filter((s) => (!searching || settingMatches(s, query)) &&
+    (!settingsView.favoritesOnly || settingsView.favorites.has(s.key)));
+  const keys = new Set(visible.map((s) => s.key));
+  for (const setting of kw.settings.settings) {
+    const row = $(settingRowId(setting.key));
+    row.hidden = !keys.has(setting.key);
+    row.classList.toggle("kw-setting-highlight", settingsView.highlighted === setting.key);
+  }
+  for (const card of cards) {
+    card.hidden = !visible.some((s) => s.groupId === card.dataset.group);
+    if (filtered && !card.hidden) card.open = true;
+  }
+  $("kw-settings-all").setAttribute("aria-pressed", String(!settingsView.favoritesOnly));
+  $("kw-settings-favorites").setAttribute("aria-pressed", String(settingsView.favoritesOnly));
+  $("kw-settings-clear").disabled = !$("kw-settings-search").value;
+  $("kw-settings-count").textContent = (query && !searching ? "2글자 이상 입력해 주세요. · " : "") +
+    (searching ? "검색 결과 " : settingsView.favoritesOnly ? "즐겨찾기 " : "전체 ") + visible.length + "개";
+  $("kw-settings-empty").textContent = searching ? "일치하는 설정이 없습니다. 검색어를 바꾸거나 전체에서 찾아보세요." :
+    settingsView.favoritesOnly ? "즐겨찾기가 없습니다. 전체에서 설정 옆 ☆ 단추를 눌러 추가하세요." : "표시할 설정이 없습니다.";
+  show($("kw-settings-empty"), visible.length === 0);
+  $("kw-settings-storage").textContent = "브라우저 보관함을 사용할 수 없습니다. 즐겨찾기는 이 화면을 닫기 전까지만 유지됩니다.";
+  show($("kw-settings-storage"), settingsView.storageFailed);
+  // KOVA kovaweb_ux1b_1230 D2 ②: results found only through a similar word (SETTINGS_ALIASES) - one short line under the count
+  const alias = $("kw-settings-alias");
+  if (alias) {
+    const similar = searching ? similarWords(visible, query) : [];
+    alias.textContent = similar.length ? "비슷한 말 " + similar.map((word) => "‘" + word + "’").join("·") + "도 찾음" : "";
+    show(alias, similar.length > 0);
+  }
+  const jumps = $("kw-settings-jumps");
+  jumps.replaceChildren();
+  // KOVA kovaweb_ux1b_1230 F3: many results - the ones after the first SETTINGS_JUMPS_SHORT are marked; under 600px the CSS
+  // hides them until '나머지 N개 보기' opens the list (the same words keep it open through a redraw, new words fold it again)
+  const many = searching && visible.length > SETTINGS_JUMPS_SHORT + 1;
+  const open = many && settingsView.jumpsOpen === query;
+  jumps.classList.toggle("kw-jumps-open", open);
+  if (searching) visible.forEach((setting, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    if (many && index >= SETTINGS_JUMPS_SHORT) button.className = "kw-jump-extra";
+    button.textContent = title(setting.title) + " → 원래 위치";
+    button.addEventListener("click", () => jumpToSetting(setting.key));
+    jumps.appendChild(button);
+  });
+  if (many) jumps.appendChild(jumpsMoreButton(jumps, query, visible.length - SETTINGS_JUMPS_SHORT, open));
+}
+
+// KOVA kovaweb_ux1b_1230 F3: the one button that opens/closes the folded results in place (aria-expanded); opening moves the
+// focus to the first result that was folded away, closing keeps it on this button
+function jumpsMoreButton(jumps, query, rest, open) {
+  const more = document.createElement("button");
+  more.type = "button";
+  more.className = "kw-jumps-more";
+  more.setAttribute("aria-controls", "kw-settings-jumps");
+  function update(isOpen) {
+    more.textContent = "나머지 " + rest + "개 " + (isOpen ? "접기" : "보기");
+    more.setAttribute("aria-expanded", String(isOpen));
+  }
+  update(open);
+  more.addEventListener("click", () => {
+    const opening = !jumps.classList.contains("kw-jumps-open");
+    settingsView.jumpsOpen = opening ? query : null;
+    jumps.classList.toggle("kw-jumps-open", opening);
+    update(opening);
+    if (opening) jumps.children[SETTINGS_JUMPS_SHORT].focus();
+  });
+  return more;
+}
+
+// KOVA kovaweb_ux1b_1230 D2 ②: the similar words a shown result needed (its text has the other word, not the typed one)
+function similarWords(visible, query) {
+  const found = new Set();
+  for (const word of searchText(query).split(" ")) {
+    for (const [alias, canonical] of Object.entries(SETTINGS_ALIASES)) {
+      for (const [from, to] of [[alias, canonical], [canonical, alias]]) {
+        if (!word.includes(from)) continue;
+        const other = word.replace(from, to);
+        if (visible.some((s) => {
+          const text = searchText([title(s.title), title(s.description), s.key].join(" "));
+          return !text.includes(word) && text.includes(other);
+        })) found.add(to);
+      }
+    }
+  }
+  return Array.from(found);
+}
+
+function bindSettingsTools() {
+  const search = $("kw-settings-search");
+  const clearButton = $("kw-settings-clear");
+  const views = [["kw-settings-all", false], ["kw-settings-favorites", true]];
+  // KOVA kovaweb_ux1b_1230 F4: an older index.html without the search tools (a cached page) with this script - nothing to bind
+  // here, so the rest of DOMContentLoaded (pairing, Git, VPN, tabs) still binds and the page starts as before
+  if (!search || !clearButton || views.some(([id]) => !$(id))) return;
+  // Outside the recreated list: focus, caret and Korean IME composition survive refreshes.
+  search.addEventListener("input", (event) => { if (!event.isComposing) { settingsView.highlighted = null; filterSettings(); } });
+  search.addEventListener("compositionend", () => { settingsView.highlighted = null; filterSettings(); });
+  function clear() { search.value = ""; settingsView.highlighted = null; filterSettings(); search.focus(); }
+  search.addEventListener("keydown", (event) => { if (event.key === "Escape" && !event.isComposing) { event.preventDefault(); clear(); } });
+  clearButton.addEventListener("click", clear);
+  for (const [id, favoritesOnly] of views) {
+    $(id).addEventListener("click", () => { settingsView.favoritesOnly = favoritesOnly; settingsView.highlighted = null; filterSettings(); });
+  }
+}
+
+// KOVA kovaweb_ux1c_1230 D4 (부모 12/30 12:37·14:12; 장푸님 11:50 '이미 구현된 기능들은 모두 잘 동작'): a save or a reservation cancel the
+// comma surely did not take (a 4xx but 409, or one never sent) redraws only that row from the last document the comma confirmed
+// (kw.settings), with one short line in it; the other rows' unsent input, open help and the search stay. No answer, or a 5xx but 503:
+// it may have been written, so the page is read again as for 409 (the whole list - a row-only redraw with a new revision would skip
+// the other rows' 409 check), then a line in that row; only when that read fails too, the row goes back to the last confirmed
+// document (so the same choice can be sent again). 409 and 503 read the page again, as before.
+// KOVA: 거절이 확실한 것만 그 행 되돌림 · 끊김·5xx 는 409 처럼 다시 읽고 그 행에 글 · 다시 읽기도 못 하면 그때만 되돌림 · 보내는 요청 손 0.
+function lostConnection(e) { return !e.status && e.name === "TypeError"; }  // the request itself failed: no answer came back
+function resultUnknown(e) { return lostConnection(e) || e.status >= 500; }  // written or not, unknown (409 and 503 are taken before)
+
+function rowLine(row, text, kind, focused) {
+  const line = document.createElement("p");
+  line.className = "kw-small " + kind;
+  line.setAttribute("role", "status");
+  line.textContent = text;
+  row.appendChild(line);
+  if (focused) {  // keyboard place kept on the redrawn row, focusable only until focus leaves it (as the B8 move)
+    row.setAttribute("tabindex", "-1");
+    row.addEventListener("blur", () => row.removeAttribute("tabindex"), { once: true });
+    row.focus({ preventScroll: true });
+  }
+}
+
+function restoreFailedRow(key, text) {
+  const old = $(settingRowId(key));
+  const setting = kw.settings && kw.settings.settings.find((s) => s.key === key);
+  if (!old || !setting) return;
+  const fresh = settingRow(setting, kw.settings.revision);
+  fresh.hidden = old.hidden;
+  fresh.classList.toggle("kw-setting-highlight", old.classList.contains("kw-setting-highlight"));
+  const focused = old.contains(document.activeElement);
+  old.replaceWith(fresh);
+  rowLine(fresh, text, "kw-row-failed", focused);
+}
+
+const UNKNOWN_TEXT = {  // [top line, row line] while reading again / once read again / when that read failed too
+  save: {
+    wait: "저장됐는지 몰라 다시 읽는 중입니다…",
+    read: ["저장됐는지 몰라 다시 읽었습니다. 지금 보이는 값이 저장된 값입니다.", "다시 읽었습니다 — 지금 값이 저장된 값"],
+    unread: ["저장됐는지 확인하지 못했습니다.", "저장됐는지 확인 못 함"],
+  },
+  cancel: {
+    wait: "예약이 취소됐는지 몰라 다시 읽는 중입니다…",
+    read: ["예약이 취소됐는지 몰라 다시 읽었습니다. 지금 보이는 것이 실제 예약 상태입니다.", "다시 읽었습니다 — 지금 보이는 것이 실제 예약 상태"],
+    unread: ["예약이 취소됐는지 확인하지 못했습니다.", "취소됐는지 확인 못 함"],
+  },
+};
+
+async function readAgain(key, e, what) {
+  const text = UNKNOWN_TEXT[what];
+  const cause = lostConnection(e) ? "연결이 끊겨 " : e.message + " — ";
+  const old = $(settingRowId(key));
+  const focused = Boolean(old && old.contains(document.activeElement));
+  const top = old ? old.getBoundingClientRect().top : null;  // that row's place on the screen
+  message(cause + text.wait, "waiting");
+  try {
+    await loadSettings();
+  } catch (err) {  // not read either: only now that row goes back to the last confirmed document
+    const lost = lostConnection(err);
+    message((lost ? "연결이 끊겨 " : err.message + " — ") + text.unread[0] + (lost ? " 연결되면 다시 해 주세요." : " 잠시 뒤 다시 해 주세요."), "error");
+    restoreFailedRow(key, (lost ? "연결이 끊겨 " : "") + text.unread[1] + (lost ? " — 연결되면 다시 해 주세요" : " — 잠시 뒤 다시 해 주세요"));
+    return;
+  }
+  message(cause + text.read[0], "warning");
+  const row = $(settingRowId(key));
+  if (!row) return;
+  rowLine(row, (lostConnection(e) ? "연결이 끊겨 " : "서버 오류로 ") + text.read[1], "kw-row-reread", focused);
+  // the whole list was drawn again (the page may have jumped): that row back to its place, its line in sight
+  if (top !== null) window.scrollBy(0, row.getBoundingClientRect().top - top);
 }
 
 async function loadSettings() { renderSettings(await api("/api/settings")); }
@@ -444,7 +721,8 @@ async function saveSetting(key, value) {
   } catch (e) {
     if (e.status === 409) { message("다른 곳에서 먼저 바뀌었습니다. 다시 읽었습니다.", "warning"); await loadSettings(); }
     else if (e.status === 503) await saveFailed(e);
-    else message(e.message, "error");
+    else if (resultUnknown(e)) await readAgain(key, e, "save");  // no answer or a 5xx: read what is saved now
+    else { message(e.message, "error"); restoreFailedRow(key, "저장 못 함 — 이전 값으로 돌렸습니다"); }  // surely not taken
   }
 }
 
@@ -456,7 +734,8 @@ async function cancelSetting(key) {
   } catch (e) {
     if (e.status === 409) { message("다른 곳에서 먼저 바뀌었습니다. 다시 읽었습니다.", "warning"); await loadSettings(); }
     else if (e.status === 503) await saveFailed(e);
-    else message(e.message, "error");
+    else if (resultUnknown(e)) await readAgain(key, e, "cancel");  // no answer or a 5xx: read what is reserved now
+    else { message(e.message, "error"); restoreFailedRow(key, "예약 취소 못 함 — 예약은 그대로입니다"); }  // surely not taken
   }
 }
 
@@ -1012,6 +1291,7 @@ async function connectPage() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  bindSettingsTools();
   $("kw-pair-start").addEventListener("click", pairStart);
   $("kw-pair-add").addEventListener("click", () => pairConfirm("add"));
   $("kw-pair-recover").addEventListener("click", () => pairConfirm("recover"));
