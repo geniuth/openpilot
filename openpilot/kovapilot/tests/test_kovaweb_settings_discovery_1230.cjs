@@ -584,3 +584,22 @@ test('D4 again: after a refused cancel, the cancel pressed again sends the same 
   assert.deepEqual(sent(f), [['POST', '/api/settings/cancel'], ['POST', '/api/settings/cancel']]);
   assert.deepEqual(f.calls[1].options, f.calls[0].options);
 });
+
+// ---- KOVA kovaweb_ux1r_1230 (장푸님 12/30 15:08 글 1587713920465109014 '너무 두꺼워 굳이 표시 안해도 될듯'): a setting row draws no
+// focus ring at all - after a move, after a failed save, from the keyboard too; the row still takes focus (B8 and D4 above) ----
+// KOVA: 설정 줄 테두리 선 없음(키보드일 때도) · .kw-setting:focus 는 outline: none 하나뿐 · 줄에 outline 을 주는 다른 :focus 규칙 0.
+test('ux1r B: a setting row draws no focus ring - .kw-setting:focus is outline: none, no other focus rule outlines a row', () => {
+  const css = fs.readFileSync(path.join(staticDir, 'kovaweb.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selectors: m[1].split(',').map((s) => s.trim()), body: m[2].trim() }));
+  // the compound a selector styles (after its last combinator) is a setting row taking focus
+  const focusedRow = (s) => {
+    const last = s.split(/\s*[>+~]\s*|\s+/).pop();
+    return /\.kw-setting(?![\w-])/.test(last) && /:focus(-visible|-within)?(?![\w-])/.test(last);
+  };
+  const own = rules.filter((r) => r.selectors.includes('.kw-setting:focus'));
+  assert.equal(own.length, 1);
+  assert.deepEqual(own[0].selectors, ['.kw-setting:focus']);
+  assert.equal(own[0].body, 'outline: none;');
+  const others = rules.filter((r) => r !== own[0] && r.selectors.some(focusedRow) && /(^|[;\s])outline(-[a-z]+)?\s*:/.test(r.body));
+  assert.deepEqual(others.map((r) => r.selectors.join(', ')), []);
+});
