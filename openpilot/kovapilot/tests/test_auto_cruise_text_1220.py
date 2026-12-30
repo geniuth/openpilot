@@ -97,6 +97,14 @@ LAGD_TEXTS_1230 = (
             " steering cars always run Automatic. Applies from the first start after a reboot."))),
 )
 
+# KOVA kova_lagd_status_1230 (janpoo 12/30 10:45:55 '4. A', 14:43:30 'A 해'): the steering delay (steering.lateral_delay) has the
+# KovaLink status row's own off value after its offValue ("statusOffValue": "none") - (the old lines, the new lines), put back before
+# the hash. KOVA: 조향 늦음 상태 줄 끔 값 한 줄 되돌리고 해시.
+LAGD_STATUS_1230 = (
+  ('      "offValue": 0,\n      "readers": ["openpilot.kovapilot.lateral.lateral_delay"],\n',
+   '      "offValue": 0,\n      "statusOffValue": "none",\n      "readers": ["openpilot.kovapilot.lateral.lateral_delay"],\n'),
+)
+
 # KOVA kova_smallfirst2_1227 (janpoo 12/27 19:31:39 글 1586693036279079082 '아예 실험실이라는 구분을 제거'): the labs switch
 # labs.small_model_first left the catalog (retired) - its 2f440d113 block put back where it was (right before the low speed
 # curvature block, which LATER_BLOCKS takes out) before the hash. KOVA: 은퇴한 작은 모델 먼저 덩이를 제자리에 되돌리고 해시.
@@ -229,6 +237,9 @@ def test_3_undoing_the_spots_in_the_file_gives_the_2f440d113_file():
     assert raw.count(new) == 1 and raw.count(old) == 0, new
     raw = raw.replace(new, old)
   for old, new in LAGD_TEXTS_1230:  # KOVA kova_sunny_lagd_1230: the steering delay description put back / 조향 늦음 설명 되돌림
+    assert raw.count(new) == 1 and raw.count(old) == 0, new
+    raw = raw.replace(new, old)
+  for old, new in LAGD_STATUS_1230:  # KOVA kova_lagd_status_1230: the status row's off value line put back / 상태 줄 끔 값 줄 되돌림
     assert raw.count(new) == 1 and raw.count(old) == 0, new
     raw = raw.replace(new, old)
   assert _sha(raw.encode("utf-8")) == BASE_FILE_SHA256
