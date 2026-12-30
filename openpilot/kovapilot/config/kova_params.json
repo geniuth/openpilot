@@ -475,8 +475,8 @@
       "defaultValue": 0,
       "title": {"ko": "조향 늦음", "en": "Steering delay"},
       "description": {
-        "ko": "콤마가 조향을 시킨 뒤 차가 실제로 따라오기까지의 시간입니다. 자동은 시속 80 km 넘게 달리는 동안 스스로 배운 값을 씁니다(배우기 전에는 차 기본값). 값을 고르면 그 값으로 고정합니다(조향 계획·토크 제어·토크 학습이 모두 같은 값을 씀). 배우기는 계속하지만 고른 값이 배운 값으로 저장되지는 않습니다. 각도 조향 차는 늘 자동입니다. 재부팅 뒤 첫 시동부터 적용됩니다.",
-        "en": "The time from comma's steering request until the car actually follows. Automatic uses the value learned while driving above 80 km/h (the car's default before that). A chosen value is used fixed instead (the steering plan, the torque control and the torque learning all take it); learning goes on, and the chosen value is never saved as the learned one. Angle steering cars always run Automatic. Applies from the first start after a reboot."
+        "ko": "콤마가 조향을 시킨 뒤 차가 실제로 따라오기까지의 시간입니다. 자동은 시속 80 km 넘게 달리는 동안 스스로 배운 값을 씁니다(배우기 전에는 차 기본값: 현대·기아·제네시스 대부분 0.30초, 일부 0.40초). 값을 고르면 배운 값 대신 고른 값을 조향 늦음으로 넘깁니다(차 기본값에 더하는 값이 아니라 그 값 자체). 고른 동안에도 배우기와 배운 값 저장은 이어 가고, 고른 값이 배운 값으로 저장되지는 않습니다. 각도 조향 차는 늘 자동입니다. 재부팅 뒤 첫 시동부터 적용됩니다.",
+        "en": "The time from comma's steering request until the car actually follows. Automatic uses the value learned while driving above 80 km/h (before that the car's default: 0.30 s on most Hyundai, Kia and Genesis cars, 0.40 s on some). A chosen value is handed on as the steering delay instead of the learned one (the value itself, not added to the car's default). Learning and saving the learned value go on meanwhile, and the chosen value is never saved as the learned one. Angle steering cars always run Automatic. Applies from the first start after a reboot."
       },
       "access": "readWrite",
       "risk": "control",
