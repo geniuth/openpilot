@@ -31,6 +31,7 @@ from openpilot.kovapilot.longitudinal.curve_slowdown import CurveLimits, MIN_MOV
 # KOVA kova_limitexactimpl_1214: the set speed's wheel / cluster ratio for the camera and bump caps. KOVA: 카메라·방지턱 상한 = 계기판 기준.
 from openpilot.kovapilot.longitudinal.cluster_speed import set_speed_ratio
 from openpilot.kovapilot.longitudinal.free_accel import SmallModelDrives, TurnAhead
+from openpilot.kovapilot.longitudinal.front_green import FrontGreenInput, FrontGreenPath, front_green_car  # KOVA kova_tlgreen_1230
 from openpilot.kovapilot.longitudinal.lane_change_speed import LaneChangeSpeed
 from openpilot.kovapilot.longitudinal.limit_display import limit_targets  # KOVA kova_limitshow_1215: 상한 최종 목표(콤마 화면 숫자만)
 from openpilot.kovapilot.longitudinal.stock_plan import longitudinal_addons  # KOVA kova_teslalongimpl_1210: 테슬라는 우리 종방향 덧붙임 0
@@ -158,6 +159,13 @@ def _plannerd_addon(CP, params, sm):
   if lead_go_only(CP) and not CP.pcmCruise and not CP.notCar:
     # KOVA kova_id4leadgo_1222: a VW MEB runs it only to follow the lead off (stock_plan.lead_go_only). KOVA: MEB 는 앞차 따라 출발만.
     launch_runtime = LaunchRuntime(lead_go_only=True)
+  # KOVA kova_tlgreen_1230 (janpoo 12/30 07:36:09 'master-jh 에 반영해줘'): the front green light start on the
+  # cars it is for (front_green.py) - the detector's message from its own conflated socket (the SubMaster and its checks as they are).
+  # KOVA: 맨 앞 초록불 출발(대상 차만 · SubMaster 밖 소켓 — longitudinalPlan.valid·alive·freq 판정 그대로)
+  front_green_input = None
+  if launch_runtime is not None and front_green_car(CP) and not getattr(launch_runtime, "lead_go_only", False):
+    launch_runtime.front_green_path = FrontGreenPath()
+    front_green_input = FrontGreenInput(params, CP)
   # Lane change speed (cruise.lane_change_speed): the side radar tracks while the turn signal waits for a lane change.
   lane_change_speed = LaneChangeSpeed(CP, params) if longitudinal_supported and not CP.radarUnavailable else None
   radar_tracks_sock = messaging.sub_sock('radarTracks', conflate=True) if lane_change_speed is not None else None
@@ -244,6 +252,8 @@ def _plannerd_addon(CP, params, sm):
     small_drives = small_model is not None and small_model.update(now_ns)  # KOVA kova_id4smallraise_1227
     if small_model is not None and launch_runtime is not None:
       launch_runtime.model_switched_ns = small_model.switched_ns  # KOVA kova_id4newmodel_1228: 모델이 바뀐 직후엔 출발 안 함
+    if front_green_input is not None:  # KOVA kova_tlgreen_1230: 감지 최신 메시지(설정 끔이면 None)
+      launch_runtime.front_green = front_green_input.poll(now_ns)
     small_drives = small_drives and small_raise  # KOVA kova_hknewmodel_1229: the planner's value on a VW MEB only. KOVA: MEB 만 그대로
     yield dict(camera_speed_cap=camera_cap, camera_eligible=camera is not None and cruise_speed is not None,  # noqa: C408  (the planner's keyword call as it was)
                curve_speed_cap=curve_cap, curve_eligible=curve_eligible, launch=launch_runtime, now_ns=now_ns,

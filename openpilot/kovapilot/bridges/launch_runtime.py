@@ -6,6 +6,7 @@ from openpilot.kovapilot.longitudinal.launch_profile import LaunchProfile, LeadG
 from openpilot.kovapilot.longitudinal.lead_restart import LeadObservation
 from openpilot.kovapilot.longitudinal.lead_restart import LEAD_GO_ALERT_MAX_DISTANCE_M, LEAD_GO_ALERT_MAX_LATERAL_M  # KOVA kova_drive10_1216
 from openpilot.kovapilot.longitudinal.meb_lead_go import MebLaunchProfile, first_in_line, model_end_distance  # KOVA kova_id4impalago_1223
+from openpilot.kovapilot.longitudinal.front_green import FrontGreenPath, green_message  # KOVA kova_tlgreen_1230: 맨 앞 초록불 출발
 from openpilot.kovapilot.longitudinal.standstill_hold import pitch_deg  # KOVA kova_stopgo2_1223 ②: the hold's pitch
 from openpilot.kovapilot.longitudinal.stop_go import stop_go_available  # KOVA kova_stopgo2_1223 ②: Hyundai/Kia CAN-FD only
 from openpilot.kovapilot.longitudinal.stop_go import stop_go_hyundai_kia  # KOVA kova_sorstopfix_1229: Hyundai/Kia CAN and CAN-FD
@@ -64,6 +65,11 @@ class LaunchRuntime:
     self.lead_go_only = lead_go_only
     self.model_switched_ns: int | None = None  # kova_id4newmodel_1228: plannerd, free_accel.SmallModelDrives.switched_ns
     self.stopped = False  # the last constrain gave a stop (lead_go_only)
+    # KOVA kova_tlgreen_1230 (janpoo 12/30 07:36:09 'master-jh 에 반영해줘'): the front green light start
+    # (front_green.py) - plannerd makes front_green_path on the cars it is for and sets front_green (the detector's latest message)
+    # every frame; None: as before. KOVA: 맨 앞 초록불 출발 — plannerd 가 대상 차에서만 채움(None = 지금 그대로)
+    self.front_green_path: FrontGreenPath | None = None
+    self.front_green = None
 
   @property
   def lead_go_state(self) -> int:
@@ -161,6 +167,13 @@ class LaunchRuntime:
         new_model = self._new_model(now_ns)  # KOVA kova_id4newmodel_1228
         lead_go = lead_go._replace(model_end_distance=float('nan') if new_model else model_end_distance(sm),
                                    first_in_line=allowed and not new_model and first_in_line(sm, now_ns))
+      elif getattr(self, "front_green_path", None) is not None:
+        # KOVA kova_tlgreen_1230 (janpoo 12/30 07:36:09 'master-jh 에 반영해줘'): the detector's green start with
+        # the model path (front_green.FrontGreenPath = the frozen mc4 mc_one), first in line (meb_lead_go.first_in_line) and not just
+        # after the model switched (NEW_MODEL_NS). KOVA: 감지 '초록 출발' + 모델 길(얼린 mc4) + 맨 앞 + 모델 바뀐 뒤 2초 아님
+        go, go_on_s = green_message(getattr(self, "front_green", None), now_ns)
+        path = self.front_green_path.update(sm.logMonoTime["modelV2"] * 1e-9, model_end_distance(sm), standing, go, go_on_s)
+        lead_go = lead_go._replace(front_green=bool(allowed and path and not self._new_model(now_ns) and first_in_line(sm, now_ns)))
     # KOVA kova_stopgo2_1223 ②: with the go cap also the standstill hold's pitch (CarControl.orientationNED) and rolling back.
     # KOVA: 출발 묶음이 켜진 차만 밀림 방지와 같은 경사·뒤로 굴러감을 넘김(그 밖은 지금 그대로).
     go_cap = {}

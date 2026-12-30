@@ -343,6 +343,9 @@ class LeadGoInputs(NamedTuple):
   # KOVA kova_id4impalago_1223: a VW MEB only (meb_lead_go.py; launch_runtime fills them). KOVA: MEB 만 씀
   model_end_distance: float = float('nan')  # modelV2.position.x[-1], m in 10 s
   first_in_line: bool = False
+  # KOVA kova_tlgreen_1230 (janpoo 12/30 07:36:09 'master-jh 에 반영해줘'): the front green light start (front_green.py; launch_runtime
+  # fills it on the cars it is for, False elsewhere: as before). KOVA: 맨 앞 초록불 출발(대상 차만 채움, 그 밖 False = 지금 그대로)
+  front_green: bool = False
 
 
 def turn_accel_limit(lat_accel: float) -> float:
@@ -699,10 +702,14 @@ class LaunchProfile:
       # KOVA: 따라 출발 증거가 그 앞차를 세는 동안 알림만은 3 m/s(겹 소리 0), 번호가 바뀌어 셀 수 없는 앞차의 알림만은 바탕 5 m/s.
       counted = self.lead_go_departure.baseline_distance is not None or self.lead_go_same_departure.baseline_distance is not None
       path_stays = not path_goes if counted else not alert_path_goes
-      if path_goes and not self.lead_go_went and follows:
-        evidence = self.lead_go_same_departure if self.lead_go_same_departure.confirmed else self.lead_go_follow_departure
+      # KOVA kova_tlgreen_1230 (janpoo 12/30 07:36:09 'master-jh 에 반영해줘'): or, first in line, the front green
+      # light (inputs.front_green, front_green.py): the car starts where following a departing lead starts (as MEB's green,
+      # meb_lead_go.py), no lead to follow. KOVA: 맨 앞 초록불도 따라 출발과 같은 자리에서 출발(따라갈 앞차 없음)
+      if path_goes and not self.lead_go_went and (follows or inputs.front_green):
+        evidence = ((self.lead_go_same_departure if self.lead_go_same_departure.confirmed else self.lead_go_follow_departure)
+                    if follows else None)
         self.lead_go_following, self.lead_go_went, self.lead_go_alert = True, True, False
-        self.lead_go_track = evidence.track.track_id
+        self.lead_go_track = evidence.track.track_id if evidence is not None else None
       # KOVA kova_drive10_1216 (janpoo 12/16 21:35:54 '2. A'): the alert only also from its own evidence (never a departure)
       # KOVA: 알림만은 옛 증거 또는 알림 증거(0.5 m/s·옆 1.8 m·30 m·이어 봄)로 — 12/23 '1. B' 부터 따라 출발은 같은 번호 증거
       elif path_stays and not self.lead_go_alerted and departed:

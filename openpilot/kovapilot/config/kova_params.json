@@ -1257,6 +1257,34 @@
       "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
+    },
+    {
+      "key": "cruise.front_green_go",
+      "statusTitle": {"ko": "맨 앞 초록불 출발", "en": "Front green light start"},
+      "offValue": 0,
+      "errorValue": 0,
+      "readers": ["openpilot.kovapilot.longitudinal.front_green"],
+      "dependencies": [
+        {"condition": "openpilotLongitudinalApplied", "setting": "cruise.openpilot_longitudinal", "title": {"ko": "openpilot 종방향 제어", "en": "Openpilot longitudinal control"}}
+      ],
+      "groupId": "cruise",
+      "order": 175,
+      "type": "enum",
+      "control": "switch",
+      "options": [0, 1],
+      "optionTitles": {"0": {"ko": "끔", "en": "Off"}, "1": {"ko": "켬", "en": "On"}},
+      "defaultValue": 1,
+      "title": {"ko": "맨 앞 초록불 출발", "en": "Front green light start"},
+      "description": {
+        "ko": "지원 차량(아이오닉 9, openpilot 종방향)에서 크루즈로 신호 맨 앞(25 m 안 앞차 없음)에 서 있을 때, 앞 카메라로 본 그 빨간불이 꺼지고 같은 신호등의 둥근 초록이 켜진 뒤 모델 경로도 길어지면 콤마가 출발합니다(첫 오름은 지금 출발과 같은 상한). 빨간불·노란불·화살표만 켜진 동안에는 서 있고, 초록이 켜지기 1초 전부터 깜빡이가 켜져 있으면 출발하지 않으며, 한 정차에 한 번만 출발합니다. 페달·브레이크를 밟으면 곧바로 운전자가 이깁니다. 좌회전·유턴 차로에서는 다른 신호의 초록으로 출발할 수 있으니 깜빡이를 켜 두거나 이 설정을 끄세요. 끄면 지금처럼 맨 앞 초록에는 운전자가 출발시킵니다. 주행 중에도 바꿀 수 있고 1초 안에 적용됩니다.",
+        "en": "On supported vehicles (IONIQ 9 with openpilot longitudinal), when the car stands first in line at a light on cruise (no car within 25 m ahead), comma starts once the front camera sees that red light go off and a round green of the same light come on and the model path gets long too (the first rise capped as the start now). It stays standing while red, yellow or only an arrow is lit, does not start when a turn signal has been on since 1 s before the green, and starts once per stop. The pedals and the brake win at once. In a left or U-turn lane it may start on another signal's green: keep the turn signal on there or turn this off. Off: as now, you start the car at a front green. It can be changed while driving and applies within 1 s."
+      },
+      "access": "readWrite",
+      "risk": "control",
+      "applyPolicy": "immediate",
+      "applyTiming": "immediate",
+      "savePolicy": "anytime",
+      "availability": "available"
     }
   ]
 }

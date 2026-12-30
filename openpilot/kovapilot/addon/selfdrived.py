@@ -18,6 +18,7 @@ from openpilot.cereal import custom, log
 from opendbc.car.structs import car
 from openpilot.common.realtime import DT_CTRL
 from openpilot.common.swaglog import cloudlog
+from openpilot.kovapilot.longitudinal.front_green import FRONT_GREEN_PROCESS  # KOVA kova_tlgreen_1230
 from openpilot.kovapilot.bridges.always_lateral_runtime import AlwaysLateralRuntime
 from openpilot.kovapilot.bridges.auto_cruise_press import AutoCruisePressReader, driver_buttons  # KOVA kova_engagesound_1220
 from openpilot.kovapilot.bridges.auto_engage_runtime import (QUIET_BRAKE_ALERT_TYPES, QUIET_ENGAGE_ALERT_TYPES, AutoEngageRuntime,
@@ -329,7 +330,10 @@ class SelfdriveDAddon:
     """The processes that should run and do not, from the current managerState (looked at once per message)."""
     msg = self.sm['managerState']
     if msg is not self._manager_state_msg:
-      self._not_running_names = {p.name for p in msg.processes if not p.running and p.shouldBeRunning}
+      # KOVA kova_tlgreen_1230 (janpoo 12/30 07:36:09 'master-jh 에 반영해줘'): the front green light start's
+      # detector (frontgreend) is left out - its stop only ends the green start (plannerd sees no fresh message), driving and its
+      # alerts stay as they are. KOVA: 맨 앞 초록불 감지 프로세스는 빼고 봄(죽어도 초록 출발만 꺼짐)
+      self._not_running_names = {p.name for p in msg.processes if not p.running and p.shouldBeRunning and p.name != FRONT_GREEN_PROCESS}
       self._manager_state_msg = msg
     return self._not_running_names
 
