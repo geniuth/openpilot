@@ -379,7 +379,8 @@ def test_7_kovalink_draws_the_cruise_group_as_before():
   base["settings"] = [s for s in base["settings"] if s["key"] != MOBILE_CAMERA_KEY]
   by_base = {s["key"]: s for s in base["settings"]}
   by_base[ROAD_LIMIT_SYNC_KEY]["order"], by_base[SPEED_BUMP_PROFILE_KEY]["order"] = 121, 122
-  cruise = [("cruise.accelerator_sync", 0), ("navigation.speed_limits", 0), ("cruise.curve_slowdowns", 0)]
+  # KOVA kova_tlgreen_1230 (janpoo 12/30 07:36:09): + cruise.front_green_go (the cruise group's 4th row, order 175). KOVA: 크루즈 묶음 넷째 줄
+  cruise = [("cruise.accelerator_sync", 0), ("navigation.speed_limits", 0), ("cruise.curve_slowdowns", 0), ("cruise.front_green_go", 0)]
   for camera in (0, 2):
     before = kovalink_groups(gateway_items(base, {**DEFAULTS, CAMERA_PROFILE_KEY: camera}, MET), base)
     assert before["cruise"] == cruise

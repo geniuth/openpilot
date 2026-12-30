@@ -70,6 +70,8 @@ KEY_TEXT = {
   "engagement.hill_rollback_hold": {"openpilot/kovapilot/longitudinal/standstill_hold.py"},
   # KOVA kova_clocktzpush_1225 (janpoo 12/25 22:59:29 '시간대 설정도 올려줘'): the new key (its constant). KOVA: 새 키(그 모듈 상수)
   "display.clock_timezone": {"openpilot/kovapilot/display/screen_mode.py"},
+  # KOVA kova_tlgreen_1230 (janpoo 12/30 07:36:09): + cruise.front_green_go (front_green.py FRONT_GREEN_KEY). KOVA: 새 키 하나
+  "cruise.front_green_go": {"openpilot/kovapilot/longitudinal/front_green.py"},
   # KOVA kova_minspeed_1227 (janpoo 12/27 14:47:03 '1. A 2. A'): the two new keys (their constants). KOVA: 새 키 둘(그 모듈 상수)
   "steering.always_on_min_speed": {"openpilot/kovapilot/vehicle/always_lateral.py"},
   "engagement.auto_cruise_min_speed_lead": {"openpilot/kovapilot/config/auto_engage_settings.py"},
@@ -125,7 +127,8 @@ def test_t1_keys_are_unique_and_written_only_where_they_were():
   # KOVA kova_clocktzpush_1225 (janpoo 12/25 22:59:29 '시간대 설정도 올려줘'): + display.clock_timezone (32 + 2). KOVA: 새 키 하나 더함
   # KOVA kova_minspeed_1227 (janpoo 12/27 14:47:03 '1. A 2. A'): + steering.always_on_min_speed, engagement.auto_cruise_min_speed_lead (32 + 4). KOVA: 새 키 둘 더함
   # KOVA kova_smallfirst2_1227 (janpoo 12/27 19:31:39): - labs.small_model_first (retired, 32 + 3). KOVA: 작은 모델 먼저 은퇴로 하나 뺌
-  assert len(KEYS) == len(set(KEYS)) == 32 + 3
+  # KOVA kova_tlgreen_1230 (janpoo 12/30 07:36:09): + cruise.front_green_go (32 + 4). KOVA: 새 키 하나
+  assert len(KEYS) == len(set(KEYS)) == 32 + 4
   assert not set(KEYS) & RETIRED_KEYS and not set(KEYS) & set(RENAMED_KEYS)
   found = defaultdict(set)
   for path, text in _sources():
@@ -188,6 +191,7 @@ def _readers():
   from openpilot.kovapilot.longitudinal.standstill_hold import read_hill_rollback
   # KOVA kova_clocktzpush_1225 (janpoo 12/25 22:59:29 '시간대 설정도 올려줘'): the new key's reader. KOVA: 새 키 읽기
   from openpilot.kovapilot.display.screen_mode import load_clock_timezone
+  from openpilot.kovapilot.longitudinal.front_green import read_front_green_saved  # KOVA kova_tlgreen_1230 (janpoo 12/30 07:36:09): + cruise.front_green_go
   # KOVA kova_minspeed_1227 (janpoo 12/27 14:47:03 '1. A 2. A'): the new keys' readers. KOVA: 새 키 읽기 둘
   from openpilot.kovapilot.vehicle.always_lateral import read_always_on_min_speed
   from openpilot.kovapilot.config.auto_engage_settings import read_auto_cruise_min_speed_lead
@@ -233,6 +237,7 @@ def _readers():
     "engagement.hill_rollback_hold": read_hill_rollback,
     # KOVA kova_clocktzpush_1225 (janpoo 12/25 22:59:29 '시간대 설정도 올려줘'): the new key. KOVA: 새 키
     "display.clock_timezone": load_clock_timezone,
+    "cruise.front_green_go": read_front_green_saved,  # KOVA kova_tlgreen_1230 (janpoo 12/30 07:36:09): + cruise.front_green_go
     # KOVA kova_minspeed_1227 (janpoo 12/27 14:47:03 '1. A 2. A'): the new keys. KOVA: 새 키 둘
     "steering.always_on_min_speed": stored(read_always_on_min_speed),
     "engagement.auto_cruise_min_speed_lead": read_auto_cruise_min_speed_lead,
@@ -378,7 +383,8 @@ def test_t6_hidden_exactly_when_a_condition_does_not_hold():
   brings = [s["key"] for s in SETTINGS if any(d.get("condition") == sc.LONGITUDINAL for d in s.get("dependencies", ()))]
   # kova_paramstree_1208: the road speed limit profile retired; kova_paramstree2_1208: the stock MAIN/LFA sync and HDA road class
   # KOVA kova_mobilecam_1215: + the mobile camera slowdown (8)
-  assert longitudinal["dependents"] == brings and len(brings) == 8
+  # KOVA kova_tlgreen_1230 (janpoo 12/30 07:36:09): + cruise.front_green_go (9). KOVA: 콤마 종방향에 걸린 설정 하나 더
+  assert longitudinal["dependents"] == brings and len(brings) == 9
   assert all(shown[key]["parent"] is None for key in brings if not any("condition" not in d for d in BY_KEY[key]["dependencies"]))
 
 

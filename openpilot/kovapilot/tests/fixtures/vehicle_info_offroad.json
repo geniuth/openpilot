@@ -301,6 +301,16 @@
       "guide": null
     },
     {
+      "id": "cruise.front_green_go",
+      "name": "맨 앞 초록불 출발",
+      "state": "supported",
+      "reason": null,
+      "guide": {
+        "ko": "'맨 앞 초록불 출발' 설정이 보이려면: ① 'openpilot 종방향 제어'를 켜고(P에서 정차) 다시 시동하기",
+        "en": "To show 'Front green light start': 1. turn on 'openpilot longitudinal control' (stopped in Park) and start the car again"
+      }
+    },
+    {
       "id": "cruise.openpilot_longitudinal",
       "name": null,
       "state": "supported",
