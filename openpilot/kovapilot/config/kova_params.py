@@ -571,12 +571,14 @@ def _validate_conditions(catalog: dict[str, Any], locales: set[str]) -> set[str]
 
 
 def _validate_definition_fields(setting: dict[str, Any], locales: set[str]) -> None:
-  """Optional fields of kova_settingsfix_1204: statusTitle, offValue, errorValue, storage, readers."""
+  """Optional fields of kova_settingsfix_1204: statusTitle, offValue, statusOffValue (kova_lagd_status_1230), errorValue, storage, readers."""
   key = setting["key"]
   if "statusTitle" in setting:
     _validate_localized_text(setting["statusTitle"], locales, f"setting {key} statusTitle")
   if "offValue" in setting and setting["offValue"] != OFF_NONE:
     _validate_value(setting, setting["offValue"])
+  if "statusOffValue" in setting and setting["statusOffValue"] != OFF_NONE:  # KOVA kova_lagd_status_1230: the status row's off value
+    _validate_value(setting, setting["statusOffValue"])
   if "errorValue" in setting:
     _validate_value(setting, setting["errorValue"])
   if "storage" in setting:

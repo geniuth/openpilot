@@ -313,22 +313,23 @@ def test_t4_conditions_name_existing_things_and_parents_come_just_before():
     validate_catalog(missing)
 
 
-# ---- T5 the off value of every setting is 'off' in KovaLink; no two rows share a title ----------------------------
+# ---- T5 the status off value (statusOffValue, else offValue) of every setting is 'off' in KovaLink; no two rows share a title ---
 def test_t5_every_setting_off_is_off_and_status_titles_are_unique():
   from openpilot.kovapilot.gateway import runtime_states
   titles = [setting["statusTitle"]["ko"] for setting in SETTINGS]
   assert len(titles) == len(set(titles)), titles
   for setting in SETTINGS:
+    off = setting.get("statusOffValue", setting["offValue"])
     row = {**setting, "availability": "available", "applyStatus": "available", "applyState": "applied",
            "dependencies": [{**d, "state": "met"} for d in setting.get("dependencies", ())]}
-    if setting["offValue"] == OFF_NONE:
+    if off == OFF_NONE:
       assert all(runtime_states.row_state({**row, "value": v, "appliedValue": v}) == "active" for v in _values_of(setting))
       continue
-    assert runtime_states.row_state({**row, "value": setting["offValue"], "appliedValue": setting["offValue"]}) == "off", setting["key"]
+    assert runtime_states.row_state({**row, "value": off, "appliedValue": off}) == "off", setting["key"]
     for value in _values_of(setting):
-      if value != setting["offValue"]:
+      if value != off:
         assert runtime_states.row_state({**row, "value": value, "appliedValue": value}) == "active", (setting["key"], value)
-    rows = [{**row, "value": setting["offValue"]}]
+    rows = [{**row, "value": off}]
     runtime_states.add_runtime_states(rows)
     assert rows[0]["runtimeStates"] == [{"title": setting["statusTitle"], "state": "off"}]
   assert not hasattr(runtime_states, "TITLES") and not hasattr(runtime_states, "OFF_VALUES")

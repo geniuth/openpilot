@@ -463,6 +463,7 @@
       "key": "steering.lateral_delay",
       "statusTitle": {"ko": "조향 늦음", "en": "Steering delay"},
       "offValue": 0,
+      "statusOffValue": "none",
       "readers": ["openpilot.kovapilot.lateral.lateral_delay"],
       "dependencies": [
         {"condition": "torqueSteering", "title": {"ko": "토크 조향 차", "en": "Torque steering car"}}

@@ -2,11 +2,11 @@
 22:27: "the text is to tell supported from unsupported on this car; when supported, showing whether it is on and the
 chosen value is enough; do not spend CPU reading states every time"; 22:36 the automatic cruise the same way).
 
-KovaLink (kovalink 76aa132 feature_activity.dart) shows '선택값: <saved value> · <text>'. The text is '작동 중' only when every
-row is 'active', the setting's availability is available, its applyState is none or applied, all its dependencies are
-met and it is on (settingIsRunning); with no row, or rows of different states, '작동 확인 안 됨'; otherwise the one state:
-off 꺼짐, waiting 대기, unsupported 미지원 (and paused, preparing, awaitingAuthority, manualRequired, not sent here).
-'active' has no text of its own there, so it is sent exactly when settingIsRunning holds.
+KovaLink (kovalink 52a310a1 feature_activity.dart, as read for kova_lagd_status_1230) shows '선택값: <chosen option> · <text>'.
+The text is '작동 중' when the status is fresh and every row is 'active' (settingIsRunning: the saved value and the off value
+are not looked at there); otherwise the row's state: off 꺼짐, waiting 대기, unsupported 미지원, and a state it does not know
+'작동 확인 안 됨'. So on or off is decided here, and 'active' is sent exactly when the setting runs (the older kovalink
+76aa132 also looked at the value of a boolean or a 0/1 switch).
 
 The row uses only what the document already has (saved value, appliedValue, applyState, dependencies, availability;
 the session CarParams went into applyState in apply_states.py): nothing is read for it.
@@ -17,8 +17,8 @@ the session CarParams went into applyState in apply_states.py): nothing is read 
 - active: otherwise (supported, on, applied, every dependency met)
 
 kova_settingsfix_1204 (janpoo 12/04 11:15): the row title and the off value are the definition's (kova_params.json
-statusTitle and offValue; 'none' = never off), so a new setting needs no list here (the TITLES and OFF_VALUES tables are
-gone; kovapilot/tests/test_settings_structure.py checks every setting).
+statusTitle, and statusOffValue - the status row's own, kova_lagd_status_1230 - else offValue; 'none' = never off), so a new
+setting needs no list here (the TITLES and OFF_VALUES tables are gone; kovapilot/tests/test_settings_structure.py checks every setting).
 """
 from __future__ import annotations
 
@@ -36,6 +36,11 @@ def _numeric_switch(setting: dict[str, Any]) -> bool:
 
 
 def is_on(setting: dict[str, Any], value: Any) -> bool:
+  # KOVA kova_lagd_status_1230 (janpoo 12/30 10:45:55 '4. A', 14:43:30 'A 해'): the status row's own off value first
+  # (statusOffValue; steering.lateral_delay "none": Automatic is on too) - the car still runs by offValue (setting_conditions).
+  # KOVA: 상태 줄만의 끔 값 먼저(조향 늦음 "none" = 자동도 켬), 차는 offValue 그대로.
+  if "statusOffValue" in setting:
+    return setting["statusOffValue"] == OFF_NONE or value != setting["statusOffValue"]
   if "offValue" in setting:
     return setting["offValue"] == OFF_NONE or value != setting["offValue"]
   # a definition without the field (a test catalog): a boolean or a switch is off at false / 0, anything else always on
