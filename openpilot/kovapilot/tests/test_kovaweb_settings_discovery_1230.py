@@ -1,5 +1,6 @@
 """kovaweb settings discovery (코바웹 1단계: 설정 검색·즐겨찾기·원래 위치로 이동) — kovaweb_ux1_1230 인계 새 시험(settings-discovery)
-가운데 행동 시험 12개 + kovaweb_ux1b_1230 에서 더한 것(F2 안내 글·F3 원래 위치 목록 접기·F4 옛 index.html·D2 지우기 하나·비슷한 말 한 줄·B8 이동 때만 포커스).
+가운데 행동 시험 12개 + kovaweb_ux1b_1230 에서 더한 것(F2 안내 글·F3 원래 위치 목록 접기·F4 옛 index.html·D2 지우기 하나·비슷한 말 한 줄·B8 이동 때만 포커스)
++ kovaweb_ux1c_1230 D4(저장·예약 취소 실패: 확실한 거절은 그 행만 되돌림 · 끊김·5xx 는 다시 읽음 · 다시 읽기도 못 하면 되돌림).
 
 The page parts run the real kovaweb.js in node on a fake page (as test_kovaweb_ui_contract_1217 / test_kovaweb_compact_help_1220);
 the cases are node:test cases in test_kovaweb_settings_discovery_1230.cjs next to this file, run here with `node --test`. The only

@@ -367,3 +367,11 @@ nav.kw-nav button { min-height: 40px; padding: 4px; }
 @media (prefers-color-scheme: dark) { #kw-settings-search::placeholder { color: var(--kova-muted); } }
 #kw-settings .kw-setting .kw-badge.kw-ro { background: var(--kova-surface); box-shadow: inset 0 0 0 1px currentColor; }
 #kw-settings .kw-setting-highlight .kw-muted { color: var(--kova-ink); }
+/* KOVA kovaweb_ux1c_1230 D4: the short line a failed save or cancel leaves in its row (kovaweb.js rowLine), under the row's controls
+   across the row, on its own face as the top line (error: not taken or not known / warning: read again) - so it reads at 4.5:1 or
+   more on a plain and on a moved-to row, light and dark (14:12: the danger ink on the dark jump highlight was 3.9:1) */
+#kw-settings .kw-setting .kw-row-failed, #kw-settings .kw-setting .kw-row-reread {
+  grid-column: 1 / -1; justify-self: start; margin: 4px 0 0; padding: 2px 8px; border-radius: var(--kova-radius-tooltip); font-weight: 600;
+}
+#kw-settings .kw-setting .kw-row-failed { background: var(--kova-dangerTint); color: var(--kova-onDangerTint); }
+#kw-settings .kw-setting .kw-row-reread { background: var(--kova-surfaceHigh); color: var(--kova-warning); }

@@ -408,3 +408,179 @@ test('B8: a setting row takes focus only when moved to (not by a press on its na
   assert.equal(row.getAttribute('tabindex'), undefined); assert(row.classList.contains('kw-setting-highlight'));
   assert(f.rows().every((r) => r === row || r.getAttribute('tabindex') === undefined)); assert.equal(f.calls.length, 0);
 });
+
+// ---- KOVA kovaweb_ux1c_1230 (D4, 부모 14:12): a save or a reservation cancel the comma surely refused (a 4xx but 409) redraws only
+// its row at the last confirmed value with a line in it; no answer or a 5xx (but 503) reads the page again (written or not is
+// unknown) and that row gets a line; only when that read fails too, the row goes back ----
+function liveRows(f) {
+  // the element calls the row redraw uses (old.replaceWith(fresh), old.contains(focus), a row's place on the screen) - on this
+  // fixture's elements only; the page scroll that keeps a redrawn row in its place is noted in f.scrolls
+  const proto = Object.getPrototypeOf(f.byId('kw-settings-list'));
+  proto.replaceWith = function (node) {
+    const parent = this.parentElement; parent.children[parent.children.indexOf(this)] = node; node.parentElement = parent; this.parentElement = null;
+  };
+  proto.contains = function (node) { return f.all(this).includes(node); };
+  proto.getBoundingClientRect = function () { return { top: 0, bottom: 0 }; };
+  f.scrolls = []; f.context.window.scrollBy = (x, y) => f.scrolls.push([x, y]);
+}
+function failWith(f, kind, read) {
+  // a POST fails as `kind` (a status, or 'lost' = no answer); GET /api/settings answers `read` (the comma's document now), or no
+  // answer for 'lost'
+  f.context.fetch = async (url, options = {}) => {
+    f.calls.push({ url, options });
+    const answer = options.method === 'POST' ? kind : read;
+    if (answer === 'lost') throw new TypeError('Failed to fetch');
+    if (answer && typeof answer === 'object') return { ok: true, json: async () => answer };
+    return { ok: false, status: answer, json: async () => ({ error: { message: '가짜 실패 ' + answer } }) };
+  };
+}
+function commaNow(f, change) {  // the document the comma has after it wrote the change
+  const doc = structuredClone(f.context.doc); doc.revision = 8; change(doc.settings.reduce((m, s) => ({ ...m, [s.key]: s }), {})); return doc;
+}
+const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve)); };
+const sent = (f) => f.calls.map((c) => [c.options.method || 'GET', c.url]);
+const checked = (f, key) => f.all(f.row(key)).filter((e) => e.tagName === 'input' && e.checked).map((e) => e.value);
+const pressOn = (f) => {  // the lane centering switch to 1
+  const radio = f.all(f.row('steering.lane_centering')).find((e) => e.tagName === 'input' && e.value === '1');
+  radio.checked = true; radio.fire('change');
+};
+const SAVE_BODY = { key: 'steering.lane_centering', value: 1, expectedRevision: 7 };
+const CANCEL_BODY = { key: 'steering.signal', expectedRevision: 7 };
+
+function othersStay(f) {
+  // another row's unsent input and open help, and the search, before the failure
+  const input = f.all(f.row('display.brightness')).find((n) => n.tagName === 'input');
+  input.value = '73';
+  f.part('display.brightness', 'kw-info').click();
+  f.query('차로');
+  const shown = f.visible();
+  return () => {
+    assert.strictEqual(f.all(f.row('display.brightness')).find((n) => n.tagName === 'input'), input); assert.equal(input.value, '73');
+    assert.equal(f.part('display.brightness', 'kw-info').getAttribute('aria-expanded'), 'true');
+    assert.equal(f.byId('kw-settings-search').value, '차로'); assert.deepEqual(f.visible(), shown);
+  };
+}
+function rowSays(f, key, cls, text) {
+  const line = f.part(key, cls);
+  assert.equal(line && line.textContent, text); assert.equal(line.getAttribute('role'), 'status');
+  assert.equal(f.part(key, cls === 'kw-row-failed' ? 'kw-row-reread' : 'kw-row-failed'), undefined);
+}
+function topSays(f, text, kind) { assert.equal(f.byId('kw-message').textContent, text); assert.match(f.byId('kw-message').className, kind); }
+
+async function refusedSave(kind) {
+  const f = fixture(); liveRows(f); failWith(f, kind);
+  const check = othersStay(f);
+  const old = f.row('steering.lane_centering');
+  pressOn(f);
+  await settle();
+  assert.deepEqual(sent(f), [['POST', '/api/settings/save']]); assert.deepEqual(JSON.parse(f.calls[0].options.body), SAVE_BODY);
+  assert.notStrictEqual(f.row('steering.lane_centering'), old);
+  assert.deepEqual(checked(f, 'steering.lane_centering'), ['0']);  // the last confirmed value
+  rowSays(f, 'steering.lane_centering', 'kw-row-failed', '저장 못 함 — 이전 값으로 돌렸습니다');
+  topSays(f, '가짜 실패 ' + kind, /error/);
+  assert.equal(f.run('kw.settings.revision'), 7);
+  check();
+  f.run('renderSettings(doc)');  // a later redraw (another save, a read) keeps the search and drops the line
+  assert.deepEqual(f.visible(), ['steering.lane_centering', 'steering.signal']);
+  assert.equal(f.part('steering.lane_centering', 'kw-row-failed'), undefined);
+  return f;
+}
+
+async function unknownSave(kind) {
+  const f = fixture(); liveRows(f);
+  failWith(f, kind, commaNow(f, (s) => { s['steering.lane_centering'].current = 1; }));  // the comma did write it
+  f.query('차로'); const shown = f.visible();
+  pressOn(f);
+  await settle();
+  assert.deepEqual(sent(f), [['POST', '/api/settings/save'], ['GET', '/api/settings']]);  // one read again, as for 409
+  assert.deepEqual(JSON.parse(f.calls[0].options.body), SAVE_BODY);
+  assert.equal(f.run('kw.settings.revision'), 8);  // the whole page from that read
+  assert.deepEqual(checked(f, 'steering.lane_centering'), ['1']);  // what the comma has
+  const cause = kind === 'lost' ? '연결이 끊겨 ' : '가짜 실패 500 — ';
+  rowSays(f, 'steering.lane_centering', 'kw-row-reread', (kind === 'lost' ? '연결이 끊겨 ' : '서버 오류로 ') + '다시 읽었습니다 — 지금 값이 저장된 값');
+  topSays(f, cause + '저장됐는지 몰라 다시 읽었습니다. 지금 보이는 값이 저장된 값입니다.', /warning/);
+  assert.equal(f.byId('kw-settings-search').value, '차로'); assert.deepEqual(f.visible(), shown);
+  assert.deepEqual(f.scrolls, [[0, 0]]);  // that row put back to its place on the screen once
+}
+
+async function unknownCancel(kind) {
+  const f = fixture(); liveRows(f);
+  failWith(f, kind, commaNow(f, (s) => { s['steering.signal'].reserved = null; }));  // the comma did cancel it
+  f.query('차로'); const shown = f.visible();
+  f.part('steering.signal', 'kw-cancel').click();
+  await settle();
+  assert.deepEqual(sent(f), [['POST', '/api/settings/cancel'], ['GET', '/api/settings']]);
+  assert.deepEqual(JSON.parse(f.calls[0].options.body), CANCEL_BODY);
+  assert.equal(f.run('kw.settings.revision'), 8);
+  assert.equal(f.part('steering.signal', 'reserved'), undefined); assert.equal(f.part('steering.signal', 'kw-cancel'), undefined);
+  rowSays(f, 'steering.signal', 'kw-row-reread', (kind === 'lost' ? '연결이 끊겨 ' : '서버 오류로 ') + '다시 읽었습니다 — 지금 보이는 것이 실제 예약 상태');
+  topSays(f, (kind === 'lost' ? '연결이 끊겨 ' : '가짜 실패 500 — ') + '예약이 취소됐는지 몰라 다시 읽었습니다. 지금 보이는 것이 실제 예약 상태입니다.', /warning/);
+  assert.equal(f.byId('kw-settings-search').value, '차로'); assert.deepEqual(f.visible(), shown);
+  assert.deepEqual(f.scrolls, [[0, 0]]);
+}
+
+async function refusedCancel(kind) {
+  const f = fixture(); liveRows(f); failWith(f, kind);
+  const check = othersStay(f);
+  const old = f.row('steering.signal');
+  f.part('steering.signal', 'kw-cancel').click();
+  await settle();
+  assert.deepEqual(sent(f), [['POST', '/api/settings/cancel']]); assert.deepEqual(JSON.parse(f.calls[0].options.body), CANCEL_BODY);
+  assert.notStrictEqual(f.row('steering.signal'), old);
+  assert.match(f.part('steering.signal', 'reserved').textContent, /^예약: /); assert(f.part('steering.signal', 'kw-cancel'));
+  rowSays(f, 'steering.signal', 'kw-row-failed', '예약 취소 못 함 — 예약은 그대로입니다');
+  topSays(f, '가짜 실패 ' + kind, /error/);
+  check();
+  return f;
+}
+
+test('D4 403: a refused save redraws only its row at the last confirmed value, with a line in it; one POST', () => refusedSave(403));
+test('D4 401: a refused save redraws only its row at the last confirmed value, with a line in it; one POST', () => refusedSave(401));
+test('D4 400: a refused save redraws only its row at the last confirmed value, with a line in it; one POST', () => refusedSave(400));
+test('D4 403: a refused reservation cancel keeps the reservation in its row, with a line in it; one POST', () => refusedCancel(403));
+test('D4 401: a refused reservation cancel keeps the reservation in its row, with a line in it; one POST', () => refusedCancel(401));
+test('D4 400: a refused reservation cancel keeps the reservation in its row, with a line in it; one POST', () => refusedCancel(400));
+test('D4 500: a save that may have been written reads the page again (one GET) and shows what the comma has', () => unknownSave(500));
+test('D4 lost: a save with no answer reads the page again (one GET) and shows what the comma has', () => unknownSave('lost'));
+test('D4 500: a cancel that may have gone through reads the page again (one GET) and shows the reservation the comma has', () => unknownCancel(500));
+test('D4 lost: a cancel with no answer reads the page again (one GET) and shows the reservation the comma has', () => unknownCancel('lost'));
+
+test('D4 lost twice: no answer to the save nor to the read - only then the row goes back, with "확인 못 함"', async () => {
+  const f = fixture(); liveRows(f); failWith(f, 'lost', 'lost');
+  const check = othersStay(f);
+  pressOn(f);
+  await settle();
+  assert.deepEqual(sent(f), [['POST', '/api/settings/save'], ['GET', '/api/settings']]);
+  assert.deepEqual(checked(f, 'steering.lane_centering'), ['0']); assert.equal(f.run('kw.settings.revision'), 7);
+  rowSays(f, 'steering.lane_centering', 'kw-row-failed', '연결이 끊겨 저장됐는지 확인 못 함 — 연결되면 다시 해 주세요');
+  topSays(f, '연결이 끊겨 저장됐는지 확인하지 못했습니다. 연결되면 다시 해 주세요.', /error/);
+  check(); assert.deepEqual(f.scrolls, []);  // only that row drawn again: the page keeps its place by itself
+});
+
+test('D4 lost twice: no answer to the cancel nor to the read - the reservation stays in its row, with "확인 못 함"', async () => {
+  const f = fixture(); liveRows(f); failWith(f, 'lost', 'lost');
+  const check = othersStay(f);
+  f.part('steering.signal', 'kw-cancel').click();
+  await settle();
+  assert.deepEqual(sent(f), [['POST', '/api/settings/cancel'], ['GET', '/api/settings']]);
+  assert.match(f.part('steering.signal', 'reserved').textContent, /^예약: /); assert(f.part('steering.signal', 'kw-cancel'));
+  rowSays(f, 'steering.signal', 'kw-row-failed', '연결이 끊겨 취소됐는지 확인 못 함 — 연결되면 다시 해 주세요');
+  topSays(f, '연결이 끊겨 예약이 취소됐는지 확인하지 못했습니다. 연결되면 다시 해 주세요.', /error/);
+  check();
+});
+
+test('D4 again: after a refused save, the same choice pressed again sends the same POST as the first', async () => {
+  const f = await refusedSave(403);
+  pressOn(f);
+  await settle();
+  assert.deepEqual(sent(f), [['POST', '/api/settings/save'], ['POST', '/api/settings/save']]);
+  assert.deepEqual(f.calls[1].options, f.calls[0].options);  // body, CSRF and the rest
+});
+
+test('D4 again: after a refused cancel, the cancel pressed again sends the same POST as the first', async () => {
+  const f = await refusedCancel(403);
+  f.part('steering.signal', 'kw-cancel').click();
+  await settle();
+  assert.deepEqual(sent(f), [['POST', '/api/settings/cancel'], ['POST', '/api/settings/cancel']]);
+  assert.deepEqual(f.calls[1].options, f.calls[0].options);
+});

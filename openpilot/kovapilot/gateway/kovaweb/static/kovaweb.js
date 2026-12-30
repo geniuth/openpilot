@@ -633,6 +633,77 @@ function bindSettingsTools() {
   }
 }
 
+// KOVA kovaweb_ux1c_1230 D4 (부모 12/30 12:37·14:12; 장푸님 11:50 '이미 구현된 기능들은 모두 잘 동작'): a save or a reservation cancel the
+// comma surely did not take (a 4xx but 409, or one never sent) redraws only that row from the last document the comma confirmed
+// (kw.settings), with one short line in it; the other rows' unsent input, open help and the search stay. No answer, or a 5xx but 503:
+// it may have been written, so the page is read again as for 409 (the whole list - a row-only redraw with a new revision would skip
+// the other rows' 409 check), then a line in that row; only when that read fails too, the row goes back to the last confirmed
+// document (so the same choice can be sent again). 409 and 503 read the page again, as before.
+// KOVA: 거절이 확실한 것만 그 행 되돌림 · 끊김·5xx 는 409 처럼 다시 읽고 그 행에 글 · 다시 읽기도 못 하면 그때만 되돌림 · 보내는 요청 손 0.
+function lostConnection(e) { return !e.status && e.name === "TypeError"; }  // the request itself failed: no answer came back
+function resultUnknown(e) { return lostConnection(e) || e.status >= 500; }  // written or not, unknown (409 and 503 are taken before)
+
+function rowLine(row, text, kind, focused) {
+  const line = document.createElement("p");
+  line.className = "kw-small " + kind;
+  line.setAttribute("role", "status");
+  line.textContent = text;
+  row.appendChild(line);
+  if (focused) {  // keyboard place kept on the redrawn row, focusable only until focus leaves it (as the B8 move)
+    row.setAttribute("tabindex", "-1");
+    row.addEventListener("blur", () => row.removeAttribute("tabindex"), { once: true });
+    row.focus({ preventScroll: true });
+  }
+}
+
+function restoreFailedRow(key, text) {
+  const old = $(settingRowId(key));
+  const setting = kw.settings && kw.settings.settings.find((s) => s.key === key);
+  if (!old || !setting) return;
+  const fresh = settingRow(setting, kw.settings.revision);
+  fresh.hidden = old.hidden;
+  fresh.classList.toggle("kw-setting-highlight", old.classList.contains("kw-setting-highlight"));
+  const focused = old.contains(document.activeElement);
+  old.replaceWith(fresh);
+  rowLine(fresh, text, "kw-row-failed", focused);
+}
+
+const UNKNOWN_TEXT = {  // [top line, row line] while reading again / once read again / when that read failed too
+  save: {
+    wait: "저장됐는지 몰라 다시 읽는 중입니다…",
+    read: ["저장됐는지 몰라 다시 읽었습니다. 지금 보이는 값이 저장된 값입니다.", "다시 읽었습니다 — 지금 값이 저장된 값"],
+    unread: ["저장됐는지 확인하지 못했습니다.", "저장됐는지 확인 못 함"],
+  },
+  cancel: {
+    wait: "예약이 취소됐는지 몰라 다시 읽는 중입니다…",
+    read: ["예약이 취소됐는지 몰라 다시 읽었습니다. 지금 보이는 것이 실제 예약 상태입니다.", "다시 읽었습니다 — 지금 보이는 것이 실제 예약 상태"],
+    unread: ["예약이 취소됐는지 확인하지 못했습니다.", "취소됐는지 확인 못 함"],
+  },
+};
+
+async function readAgain(key, e, what) {
+  const text = UNKNOWN_TEXT[what];
+  const cause = lostConnection(e) ? "연결이 끊겨 " : e.message + " — ";
+  const old = $(settingRowId(key));
+  const focused = Boolean(old && old.contains(document.activeElement));
+  const top = old ? old.getBoundingClientRect().top : null;  // that row's place on the screen
+  message(cause + text.wait, "waiting");
+  try {
+    await loadSettings();
+  } catch (err) {  // not read either: only now that row goes back to the last confirmed document
+    const lost = lostConnection(err);
+    message((lost ? "연결이 끊겨 " : err.message + " — ") + text.unread[0] + (lost ? " 연결되면 다시 해 주세요." : " 잠시 뒤 다시 해 주세요."), "error");
+    restoreFailedRow(key, (lost ? "연결이 끊겨 " : "") + text.unread[1] + (lost ? " — 연결되면 다시 해 주세요" : " — 잠시 뒤 다시 해 주세요"));
+    return;
+  }
+  message(cause + text.read[0], "warning");
+  const row = $(settingRowId(key));
+  if (!row) return;
+  rowLine(row, (lostConnection(e) ? "연결이 끊겨 " : "서버 오류로 ") + text.read[1], "kw-row-reread", focused);
+  // the whole list was drawn again (the page may have jumped): that row back to its place, its line in sight
+  if (top !== null) window.scrollBy(0, row.getBoundingClientRect().top - top);
+}
+
 async function loadSettings() { renderSettings(await api("/api/settings")); }
 
 // KOVA kova_kovaweb_1216_fix3 [검토 고침 S4]: a save the comma did not write (503) - its line, then the page reads what is saved now
@@ -650,7 +721,8 @@ async function saveSetting(key, value) {
   } catch (e) {
     if (e.status === 409) { message("다른 곳에서 먼저 바뀌었습니다. 다시 읽었습니다.", "warning"); await loadSettings(); }
     else if (e.status === 503) await saveFailed(e);
-    else message(e.message, "error");
+    else if (resultUnknown(e)) await readAgain(key, e, "save");  // no answer or a 5xx: read what is saved now
+    else { message(e.message, "error"); restoreFailedRow(key, "저장 못 함 — 이전 값으로 돌렸습니다"); }  // surely not taken
   }
 }
 
@@ -662,7 +734,8 @@ async function cancelSetting(key) {
   } catch (e) {
     if (e.status === 409) { message("다른 곳에서 먼저 바뀌었습니다. 다시 읽었습니다.", "warning"); await loadSettings(); }
     else if (e.status === 503) await saveFailed(e);
-    else message(e.message, "error");
+    else if (resultUnknown(e)) await readAgain(key, e, "cancel");  // no answer or a 5xx: read what is reserved now
+    else { message(e.message, "error"); restoreFailedRow(key, "예약 취소 못 함 — 예약은 그대로입니다"); }  // surely not taken
   }
 }
 
